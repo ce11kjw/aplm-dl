@@ -1,0 +1,108 @@
+package com.aplm123.dl.util;
+
+import android.content.ContentResolver;
+import android.content.ContentValues;
+import android.content.Context;
+import android.net.Uri;
+import android.os.Environment;
+import android.provider.MediaStore;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+
+/** 下载 + 写入相册。抖音 CDN 要 Referer 才给内容，直接裸请求会 403。 */
+public final class Media {
+    private Media() {}
+
+    private static final String UA =
+        "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36";
+    private static final int TIMEOUT = 20000;
+    // ponytail: 单次全量读进内存，短视频/实况够用；长视频要改流式转存临时文件
+    private static final int MAX_BYTES = 200 * 1024 * 1024;
+
+    public static byte[] fetch(String url, String referer) throws IOException {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        try {
+            c.setRequestProperty("User-Agent", UA);
+            if (referer != null) c.setRequestProperty("Referer", referer);
+            c.setConnectTimeout(TIMEOUT);
+            c.setReadTimeout(TIMEOUT);
+            c.setInstanceFollowRedirects(true);
+            int code = c.getResponseCode();
+            if (code / 100 != 2) throw new IOException("HTTP " + code + " for " + url);
+
+            InputStream in = c.getInputStream();
+            ByteArrayOutputStream buf = new ByteArrayOutputStream(1 << 16);
+            byte[] tmp = new byte[1 << 15];
+            int n, total = 0;
+            while ((n = in.read(tmp)) > 0) {
+                total += n;
+                if (total > MAX_BYTES) throw new IOException("file too large: " + total);
+                buf.write(tmp, 0, n);
+            }
+            in.close();
+            return buf.toByteArray();
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    /** 存视频到 Movies/aplm-dl/ */
+    public static Uri saveVideo(Context ctx, String name, byte[] data) throws IOException {
+        return save(ctx, MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                Environment.DIRECTORY_MOVIES, name, "video/mp4", data);
+    }
+
+    /** 存图片到 Pictures/aplm-dl/ */
+    public static Uri saveImage(Context ctx, String name, String mime, byte[] data)
+            throws IOException {
+        return save(ctx, MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                Environment.DIRECTORY_PICTURES, name, mime, data);
+    }
+
+    /**
+     * 实况：合成 Motion Photo 后按图片入库，相册即可识别为实况。
+     * 合成失败（如非 JPEG 封面）时回退成图 + 视频两个文件，不让整个保存失败。
+     */
+    public static void saveLivePhoto(Context ctx, String base, byte[] jpeg, byte[] mp4)
+            throws IOException {
+        try {
+            ByteArrayOutputStream mp = new ByteArrayOutputStream(jpeg.length + mp4.length + 512);
+            MotionPhoto.write(mp, jpeg, mp4);
+            saveImage(ctx, base + ".jpg", "image/jpeg", mp.toByteArray());
+        } catch (IOException e) {
+            saveImage(ctx, base + ".jpg", "image/jpeg", jpeg);
+            saveVideo(ctx, base + ".mp4", mp4);
+            throw new IOException("Motion Photo 合成失败，已分开保存", e);
+        }
+    }
+
+    private static Uri save(Context ctx, Uri collection, String dir,
+                            String name, String mime, byte[] data) throws IOException {
+        ContentResolver cr = ctx.getContentResolver();
+        ContentValues v = new ContentValues();
+        v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+        v.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+        v.put(MediaStore.MediaColumns.RELATIVE_PATH, dir + "/aplm-dl");
+        v.put(MediaStore.MediaColumns.IS_PENDING, 1);
+
+        Uri uri = cr.insert(collection, v);
+        if (uri == null) throw new IOException("MediaStore insert 失败: " + name);
+        OutputStream out = cr.openOutputStream(uri);
+        if (out == null) throw new IOException("openOutputStream 失败: " + name);
+        try {
+            out.write(data);
+            out.flush();
+        } finally {
+            out.close();
+        }
+        v.clear();
+        v.put(MediaStore.MediaColumns.IS_PENDING, 0);
+        cr.update(uri, v, null, null);
+        return uri;
+    }
+}

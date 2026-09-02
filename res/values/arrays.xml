@@ -1,11 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string-array name="scopes" translatable="false">
+        <!-- 抖音系（共用账号体系与大部分客户端代码） -->
         <item>com.ss.android.ugc.aweme</item>
-        <item>com.smile.gifmaker</item>
-        <item>com.xingin.xhs</item>
+        <item>com.ss.android.ugc.aweme.lite</item>
+        <item>com.ss.android.ugc.aweme.mobile</item>
+        <item>com.ss.android.ugc.live</item>
+        <!-- TikTok 系 -->
         <item>com.zhiliaoapp.musically</item>
         <item>com.ss.android.ugc.trill</item>
+        <!-- 快手系 -->
+        <item>com.smile.gifmaker</item>
+        <item>com.kuaishou.nebula</item>
+        <item>com.kwai.thanos</item>
+        <!-- 其他 -->
+        <item>com.xingin.xhs</item>
         <item>tv.danmaku.bili</item>
         <item>com.sina.weibo</item>
     </string-array>
