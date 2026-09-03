@@ -19,7 +19,8 @@ $BT/aapt2 link -o $OUT/base.apk -I $PLATFORM \
 
 echo "[3/6] javac (xposed jar 仅 classpath)"
 javac -source 8 -target 8 -bootclasspath $PLATFORM -classpath $XP \
-    -d $OUT/classes $(find src -name "*.java") 2>&1 | grep -v "bootstrap class path" || true
+    -d $OUT/classes $(find src -name "*.java") 2>&1 | tee $OUT/javac.log
+if grep -q "error:" $OUT/javac.log; then exit 1; fi
 
 echo "[4/6] d8 dex (不含 xposed 类)"
 $BT/d8 --lib $PLATFORM --lib $XP --release --output $OUT $(find $OUT/classes -name "*.class")
