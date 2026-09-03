@@ -1,6 +1,8 @@
 package com.aplm123.dl.test;
 
+import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
 import android.os.SystemClock;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -9,40 +11,54 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * 直接写宿主自己的外部私有目录，不走广播。
- * Android 11+ 包可见性会让宿主看不到测试版包，显式广播被静默丢弃。
- * 宿主对 getExternalFilesDir() 永远有权限，无需任何运行时权限。
+ * 双写：宿主自身外部目录（root 可直接取，最可靠）+ 广播给测试版 UI。
+ * ponytail: 广播路径仅为方便 App 内查看；分析一律用外部目录文件。
  */
 final class Reporter {
+    private static final String TOKEN = "aplm-test-report-v1-8hosts";
     private static final Map<String,Long> LAST = new HashMap<>();
     private static Context context;
-    private static File dir;
     private Reporter() {}
 
-    static synchronized void setContext(Context c) {
-        if (context != null || c == null) return;
-        context = c;
+    static synchronized void setContext(Context c) { context = c; }
+
+    static synchronized void send(Context ignored, String kind, String payload, long minGap) {
+        Context c = context;
+        if (c == null || payload == null || kind == null) return;
+        long now = SystemClock.elapsedRealtime();
+        String key = kind;
+        Long last = LAST.get(key);
+        if (last != null && minGap > 0 && now - last < minGap) return;
+        LAST.put(key, now);
+        writeLocal(c, kind, payload);
+        broadcast(c, kind, payload);
+    }
+
+    private static void writeLocal(Context c, String kind, String payload) {
         try {
-            File base = c.getExternalFilesDir("aplm-report");
-            if (base == null) base = new File(c.getFilesDir(), "aplm-report");
-            base.mkdirs();
-            dir = base;
+            File base = c.getExternalFilesDir(null);
+            if (base == null) return;
+            File dir = new File(base, "aplm-dl-report");
+            if (!dir.isDirectory() && !dir.mkdirs()) return;
+            File f = new File(dir, safe(kind) + ".jsonl");
+            FileOutputStream out = new FileOutputStream(f, true);
+            out.write((payload + "\n").getBytes(StandardCharsets.UTF_8));
+            out.close();
         } catch (Throwable ignored) {}
     }
 
-    static synchronized void send(Context ignored, String kind, String payload, long minGap) {
-        if (dir == null || payload == null) return;
-        long now = SystemClock.elapsedRealtime();
-        Long last = LAST.get(kind);
-        if (last != null && minGap > 0 && now - last < minGap) return;
-        LAST.put(kind, now);
-        FileOutputStream out = null;
+    private static void broadcast(Context c, String kind, String payload) {
         try {
-            out = new FileOutputStream(new File(dir, kind + ".jsonl"), true);
-            out.write((payload + "\n").getBytes(StandardCharsets.UTF_8));
-        } catch (Throwable ignored2) {
-        } finally {
-            if (out != null) try { out.close(); } catch (Throwable ignored3) {}
-        }
+            Intent i = new Intent("com.aplm123.dl.test.REPORT");
+            i.setComponent(new ComponentName("com.aplm123.dl.test", "com.aplm123.dl.test.ReportReceiver"));
+            i.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
+            i.putExtra("token", TOKEN);
+            i.putExtra("host", c.getPackageName());
+            i.putExtra("kind", kind);
+            i.putExtra("payload", payload);
+            c.sendBroadcast(i);
+        } catch (Throwable ignored) {}
     }
+
+    private static String safe(String s) { return s.replaceAll("[^A-Za-z0-9._-]", "_"); }
 }
