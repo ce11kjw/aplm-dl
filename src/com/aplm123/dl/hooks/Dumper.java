@@ -109,11 +109,19 @@ public final class Dumper {
         XposedBridge.log(TAG + " 无参方法共 " + n + " 个");
     }
 
-    /** 值的简短表示。List 打大小和首元素类型，长字符串截断。 */
+    /**
+     * 值的简短表示。
+     * List 里的字符串元素要打出内容 —— urlList 就是 List&lt;String&gt;，
+     * 只打 "first=String" 等于什么都没说，而地址正是我们要找的东西。
+     */
     private static String brief(Object v) {
         if (v instanceof List) {
             List<?> l = (List<?>) v;
-            String first = l.isEmpty() ? "" : (" first=" + l.get(0).getClass().getSimpleName());
+            if (l.isEmpty()) return "List[0]";
+            Object f = l.get(0);
+            String first = (f instanceof String)
+                    ? " first=" + brief(f)                       // 打内容
+                    : " first=" + f.getClass().getSimpleName();  // 对象只打类型
             return "List[" + l.size() + "]" + first;
         }
         String s;
