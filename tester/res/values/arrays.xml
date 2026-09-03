@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources><string-array name="scopes" translatable="false">
+    <item>com.ss.android.ugc.aweme</item>
+    <item>com.ss.android.ugc.aweme.lite</item>
+    <item>com.ss.android.ugc.aweme.mobile</item>
+    <item>com.zhiliaoapp.musically</item>
+    <item>com.ss.android.ugc.trill</item>
+    <item>com.smile.gifmaker</item>
+    <item>com.kuaishou.nebula</item>
+    <item>com.kwai.thanos</item>
+</string-array></resources>
