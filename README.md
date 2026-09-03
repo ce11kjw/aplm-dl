@@ -35,12 +35,18 @@
 
 ## 实现要点
 
-**不 hook 宿主混淆类。** 旧宿主每次更新都会换混淆类名，硬编码必挂。本模块只 hook 两个
-系统类：
+**取当前作品：hook Aweme 数据模型的 getter。** 谁被调用就说明它是正在展示的那条。
+数据模型类名不混淆（序列化需要 keep），所以按已知类名找即可。思路来自
+[refimpl](https://github.com/ldykxmm/refimpl)（MIT），差别在于只 hook 4 个
+getter 而非全部无参方法，字段读取走已知候选名而非全字段递归猜测。
 
-1. `JSONObject(String)` 构造器 —— 旧宿主解析接口返回时必经此处，在这里嗅探带
-   `aweme_id` + `video`/`images` 的节点并缓存（LRU 32 条）。
-2. `Activity.onResume` —— 往 DecorView 挂悬浮球，不依赖宿主任何 View id 或布局层级。
+**曾经走过的弯路**：先试过 hook `JSONObject(String)` 嗅探接口返回，真机实测
+一条都抓不到 —— 旧宿主不走 `org.json`。这条路已废弃。
+
+**悬浮球**：`Activity.onResume` 往 DecorView 挂，不依赖宿主任何 View id 或布局层级。
+
+**只在主进程注入**：旧宿主会起 `:minigame0` / `:sandboxed_process0` 等子进程，
+那里没有作品数据。
 
 **去水印**：旧宿主带水印地址路径含 `/wm/`，替换为 `/play/` 即得无水印源。
 
@@ -64,6 +70,17 @@ javac -d /tmp/mt src/com/aplm123/dl/util/MotionPhoto.java test/MotionPhotoTest.j
 
 xposed-api 只进 `javac -classpath` 和 `d8 --lib`（compileOnly），运行时由框架提供，
 不会打进 dex。
+
+## 真机验证状态
+
+测试机 Redmi K70 / Android 16 / APatch + LSPosed。
+
+| 项 | 状态 |
+|----|------|
+| 模块被 LSPosed 加载 | ✅ 旧宿主国内版与港澳版均确认 |
+| 取到当前作品数据 | ⏳ v0.3.0 待测 |
+| 保存视频 / 图集 / 实况 | ⏳ 待测 |
+| 相册识别 Motion Photo 为实况 | ⏳ 待测 |
 
 ## 声明
 仅学习研究用途，尊重创作者版权，勿商用或未经授权传播。

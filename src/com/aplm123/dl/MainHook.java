@@ -16,6 +16,10 @@ public class MainHook implements IXposedHookLoadPackage {
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpp) {
         String pkg = lpp.packageName;
+        // 只在主进程干活。抖音会起 :minigame0 / :sandboxed_process0 等子进程，
+        // 那里没有作品数据，注入进去纯属浪费（还会多挂几个悬浮球）。
+        if (!pkg.equals(lpp.processName)) return;
+
         if (isDouyinFamily(pkg)) {
             run(pkg, lpp);
         }
