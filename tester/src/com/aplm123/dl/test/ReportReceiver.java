@@ -9,7 +9,7 @@ import java.nio.charset.StandardCharsets;
 
 public final class ReportReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context c, Intent i) {
-        if (!"com.aplm123.dl.test.REPORT".equals(i.getAction())) return;
+        if (!"com.aplm123.dl.test.REPORT".equals(i.getAction()) || !"aplm-test-report-v1-8hosts".equals(i.getStringExtra("token"))) return;
         String host = safe(i.getStringExtra("host"));
         String kind = safe(i.getStringExtra("kind"));
         String payload = i.getStringExtra("payload");
