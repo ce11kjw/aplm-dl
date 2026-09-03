@@ -9,13 +9,13 @@ import java.util.Map;
 
 final class Reporter {
     private static final Map<String,Long> LAST = new HashMap<>();
-    private Reporter() {}
     private static Context context;
-    static void setContext(Context c) { context=c; }
+    private Reporter() {}
+    static synchronized void setContext(Context c) { context=c; }
     static synchronized void send(Context ignored,String kind,String payload,long minGap) {
-        Context c=context; if(c==null)return;
+        Context c=context; if(c==null || payload==null)return;
         long now=SystemClock.elapsedRealtime(); String key=c.getPackageName()+kind; Long last=LAST.get(key);
-        if(last!=null && now-last<minGap)return; LAST.put(key,now);
+        if(last!=null && minGap>0 && now-last<minGap)return; LAST.put(key,now);
         Intent i=new Intent("com.aplm123.dl.test.REPORT");
         i.setComponent(new ComponentName("com.aplm123.dl.test","com.aplm123.dl.test.ReportReceiver"));
         i.putExtra("host",c.getPackageName());i.putExtra("kind",kind);i.putExtra("payload",payload);c.sendBroadcast(i);
