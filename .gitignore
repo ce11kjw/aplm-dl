@@ -1,3 +1,8 @@
 out/
 reports/inbox/
 tester/out/
+
+# 签名材料：绝不入库
+*.keystore
+*.jks
+signing.env

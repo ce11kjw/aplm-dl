@@ -1,5 +1,16 @@
 #!/bin/bash
 set -e
+
+# 签名配置外置：signing.properties 已 gitignore，不入库。
+# CI 或换机时可改用同名环境变量，无需落盘。
+SIGN_CONF=./signing.properties
+if [ -f "$SIGN_CONF" ]; then
+    set -a; . "$SIGN_CONF"; set +a
+fi
+: "${STORE_FILE:?签名未配置：缺 signing.properties 或 STORE_FILE 环境变量}"
+: "${STORE_PASS:?签名未配置：缺 STORE_PASS}"
+: "${KEY_ALIAS:?签名未配置：缺 KEY_ALIAS}"
+: "${KEY_PASS:?签名未配置：缺 KEY_PASS}"
 SDK=/opt/android-sdk
 BT=$SDK/build-tools/34.0.0
 PLATFORM=$SDK/platforms/android-34/android.jar
@@ -46,8 +57,8 @@ zip -j -q base.apk classes*.dex
 $BT/zipalign -f 4 base.apk aligned.apk
 
 echo "[7/7] sign"
-$BT/apksigner sign --ks ../aplm-dl.keystore \
-    --ks-pass pass:aplmdl123 --key-pass pass:aplmdl123 \
+$BT/apksigner sign --ks "./$STORE_FILE" --ks-pass "pass:$STORE_PASS" \
+    --key-alias "$KEY_ALIAS" --key-pass "pass:$KEY_PASS" \
     --out aplm-dl-v$VER.apk aligned.apk
 echo "产物: out/aplm-dl-v$VER.apk"
 ls -la aplm-dl-v*.apk

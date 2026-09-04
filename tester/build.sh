@@ -10,5 +10,6 @@ javac -source 8 -target 8 -bootclasspath "$PLATFORM" -classpath libs/xposed-api-
 $BT/d8 --lib "$PLATFORM" --lib libs/xposed-api-82.jar --release --output "$OUT" $(find "$OUT/classes" -name '*.class')
 (cd "$OUT" && zip -j -q base.apk classes.dex)
 $BT/zipalign -f 4 "$OUT/base.apk" "$OUT/aligned.apk"
-$BT/apksigner sign --ks ../aplm-dl.keystore --ks-pass pass:aplmdl123 --key-pass pass:aplmdl123 --out "$OUT/aplm-dl-test-v$VER.apk" "$OUT/aligned.apk"
+$BT/apksigner sign --ks "../$STORE_FILE" --ks-pass "pass:$STORE_PASS" \
+    --key-alias "$KEY_ALIAS" --key-pass "pass:$KEY_PASS" --out "$OUT/aplm-dl-test-v$VER.apk" "$OUT/aligned.apk"
 echo "OK: $OUT/aplm-dl-test-v$VER.apk"
