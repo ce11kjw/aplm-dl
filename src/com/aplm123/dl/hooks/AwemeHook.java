@@ -101,6 +101,7 @@ public class AwemeHook {
             android.content.pm.PackageInfo pi =
                     a.getPackageManager().getPackageInfo(a.getPackageName(), 0);
             ver = pi.versionName + "/" + pi.versionCode;
+            Diag.hostVersion = ver;
         } catch (Throwable ignored) {}
         try {
             ClassFinder.init(a.getApplicationContext(), loader, ver);
@@ -108,6 +109,7 @@ public class AwemeHook {
             installModelHooks();
         } catch (Throwable t) {
             finderReady = false;
+            Diag.error("finder-init", t);
             XposedBridge.log(TAG + ": ClassFinder init failed " + t);
         }
     }
@@ -145,8 +147,10 @@ public class AwemeHook {
             }
         }
         XposedBridge.log(TAG + ": hooked " + hooked + " 个 getter");
+        Diag.awemeGetters = hooked;
         if (hooked == 0) {
             XposedBridge.log(TAG + ": 一个 getter 都没 hook 上，拿不到当前作品");
+            Diag.error("aweme", "getter 全部 hook 失败");
         }
         return hooked > 0;
     }
@@ -170,7 +174,10 @@ public class AwemeHook {
         lastSeen = aweme;
         try {
             String vid = AwemeModel.videoId(aweme);
-            if (vid != null) CACHE.put(vid, aweme);
+            if (vid != null) {
+                CACHE.put(vid, aweme);
+                Diag.cacheSize = CACHE.size();
+            }
         } catch (Throwable ignored) {
             // 读不出 videoId 不影响 lastSeen 退路
         }
@@ -201,6 +208,9 @@ public class AwemeHook {
             }
         });
     }
+
+    /** 当前作品是否取得到。给面板判断按钮文案用。 */
+    public static boolean hasCurrent() { return pickCurrent() != null; }
 
     /** 供 UI 层取当前作品；没有就是 null。 */
     public static Object current() { return pickCurrent(); }
@@ -370,11 +380,13 @@ public class AwemeHook {
                 saveItems(ctx, aweme, id, items);
                 return;
             }
-            String url = AwemeModel.videoUrl(aweme, false);
+            String url = AwemeModel.videoUrl(aweme, Settings.preferSmall(ctx));
             if (url == null) throw new Exception("没找到视频地址");
             Media.saveVideo(ctx, Hosts.current().filePrefix + id + ".mp4", Media.fetch(url, Hosts.current().referer));
+            Diag.lastSave = "视频 " + id;
             toast(ctx, "已保存：" + brief(aweme));
         } catch (Throwable t) {
+            Diag.error("save", t);
             XposedBridge.log(TAG + ": save failed " + t);
             // 读不出地址说明字段名猜错了，把真实结构打出来供适配
             if (!dumped) {
@@ -404,6 +416,7 @@ public class AwemeHook {
                 XposedBridge.log(TAG + ": item " + i + " failed " + t);
             }
         }
+        Diag.lastSave = "图集 " + ok + "/" + items.size() + (live > 0 ? "（含 " + live + " 实况）" : "");
         toast(ctx, "已保存 " + ok + " 项" + (live > 0 ? "（含 " + live + " 实况）" : "")
                 + " · " + brief(aweme));
     }

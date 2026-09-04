@@ -65,13 +65,16 @@ final class PlayerTracker {
             int n = hookClass(engine);
             total += n;
             XposedBridge.log(TAG + ": " + engine.getName() + " -> hooked " + n);
+            if (n > 0 && Diag.playerClass.equals("-")) Diag.playerClass = engine.getName();
         }
 
         if (total == 0) {
             XposedBridge.log(TAG + ": 一个 setter 都没 hook 上，候选类=[" + tried.toString().trim() + "]");
+            Diag.error("player", "候选类全部落空: " + tried.toString().trim());
             dumpCandidates(cl);
             XposedBridge.log(TAG + ": 回退到 getter 顺序判定（可能取到预加载的下一条）");
         }
+        Diag.playerSetters = total;
         return total > 0;
     }
 
@@ -161,7 +164,10 @@ final class PlayerTracker {
     private static void record(String arg) {
         if (arg == null || arg.isEmpty()) return;
         String id = arg.startsWith("http") ? UrlUtil.videoIdFrom(arg) : arg;
-        if (id != null && !id.isEmpty()) playingId = id;
+        if (id != null && !id.isEmpty()) {
+            playingId = id;
+            Diag.playingId = id;
+        }
     }
 
     /** 正在播放的 videoId；拿不到返回 null。 */

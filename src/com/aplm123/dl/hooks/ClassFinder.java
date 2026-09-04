@@ -107,15 +107,28 @@ public final class ClassFinder {
         Class<?> hit = RESOLVED.get(m);
         if (hit != null) return hit;
 
+        String source = null;
         hit = fromCache(m);
-        if (hit == null) hit = fromKnownNames(m);
-        if (hit == null) hit = fromDexKit(m);
+        if (hit != null) source = "cache";
+        if (hit == null) {
+            hit = fromKnownNames(m);
+            if (hit != null) source = "known";
+        }
+        if (hit == null) {
+            hit = fromDexKit(m);
+            if (hit != null) source = "dexkit";
+        }
 
         if (hit != null) {
             RESOLVED.put(m, hit);
             remember(m, hit.getName());
+            if (m == Model.AWEME) {
+                Diag.awemeClass = hit.getName();
+                Diag.awemeSource = source;
+            }
         } else {
             XposedBridge.log(TAG + ": " + m.key + " not found by any strategy");
+            if (m == Model.AWEME) Diag.error("finder", m.key + " 三级策略全部失败");
         }
         return hit;
     }
