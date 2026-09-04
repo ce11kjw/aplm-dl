@@ -21,9 +21,9 @@ import de.robv.android.xposed.XposedHelpers;
 import de.robv.android.xposed.callbacks.XC_LoadPackage;
 
 import com.aplm123.dl.util.Media;
-import com.aplm123.dl.ui.dyyds.db.WardDatabase;
-import com.aplm123.dl.ui.dyyds.db.WardEntity;
-import com.aplm123.dl.ui.AwemePanel;
+import com.aplm123.dl.store.WardDatabase;
+import com.aplm123.dl.store.WardEntity;
+import com.aplm123.dl.ui.SharePanelHook;
 
 /**
  * 抖音系与 TikTok 系（共用字节 aweme 代码库）。
@@ -45,7 +45,9 @@ import com.aplm123.dl.ui.AwemePanel;
 public class AwemeHook {
 
     private static final String TAG = "aplm-dl/aweme";
-    private static boolean uiHooksInstalled;
+    private static boolean activityHookInstalled;
+    private static volatile boolean modelHooksInstalled;
+    private static volatile boolean playerHookAttempted;
 
     /**
      * 探针 getter 数量上限。命中任一即认为该 Aweme 正在展示。
@@ -54,7 +56,7 @@ public class AwemeHook {
      * 所以改为按返回类型筛 —— 返回宿主对象或 List/String 的无参方法都算，
      * 取前 N 个即可，不必全 hook。
      */
-    private static final int MAX_PROBES = 12;
+    private static final int MAX_PROBES = 256;
 
     /**
      * 见过的作品，按 videoId 存。容量有限防内存涨。
@@ -71,11 +73,16 @@ public class AwemeHook {
     /** dump 只做一次，否则反复点悬浮球会把日志刷爆 */
     private static volatile boolean dumped;
 
-    public static void init(XC_LoadPackage.LoadPackageParam lpp) {
+    public static void install(XC_LoadPackage.LoadPackageParam lpp) {
         loader = lpp.classLoader;
-        hookAweme(lpp.classLoader);
-        PlayerTracker.install(lpp.classLoader);
-        hookActivityForUi();
+        ClassFinder.prepare(loader);
+        installModelHooks();
+        if (!playerHookAttempted) {
+            playerHookAttempted = true;
+            PlayerTracker.install(loader);
+        }
+        SharePanelHook.install();
+        hookActivityLifecycle();
     }
 
     /** 宿主 ClassLoader，给 ClassFinder 用。 */
@@ -87,9 +94,8 @@ public class AwemeHook {
      */
     private static volatile boolean finderReady;
 
-    private static void ensureFinder(Activity a) {
+    private static synchronized void ensureFinder(Activity a) {
         if (finderReady || loader == null) return;
-        finderReady = true;
         String ver = "unknown";
         try {
             android.content.pm.PackageInfo pi =
@@ -98,25 +104,33 @@ public class AwemeHook {
         } catch (Throwable ignored) {}
         try {
             ClassFinder.init(a.getApplicationContext(), loader, ver);
+            finderReady = true;
+            installModelHooks();
         } catch (Throwable t) {
+            finderReady = false;
             XposedBridge.log(TAG + ": ClassFinder init failed " + t);
         }
     }
 
+    private static synchronized void installModelHooks() {
+        if (modelHooksInstalled || loader == null) return;
+        modelHooksInstalled = hookAweme(loader);
+    }
+
     /** hook Aweme 的少量 getter，被调用即视为当前展示的作品。 */
-    private static void hookAweme(ClassLoader cl) {
+    private static boolean hookAweme(ClassLoader cl) {
         // ClassFinder 三级回落：缓存 → 已知类名 → DexKit 特征搜索。
         // 此处 Context 还拿不到，ClassFinder 会以无缓存模式工作，仍可用已知名和 DexKit。
         Class<?> aweme = ClassFinder.find(ClassFinder.Model.AWEME);
         if (aweme == null) {
-            XposedBridge.log(TAG + ": Aweme 类未找到，抖音版本可能变了");
-            return;
+            XposedBridge.log(TAG + ": Aweme 类未找到，等 Context 就绪后重试");
+            return false;
         }
         XposedBridge.log(TAG + ": Aweme = " + aweme.getName());
 
         int hooked = 0;
         // getMethods() 含继承链；getDeclaredMethods() 会漏掉父类的 getter
-        for (Method m : aweme.getMethods()) {
+        for (Method m : aweme.getDeclaredMethods()) {
             if (hooked >= MAX_PROBES) break;
             if (!isProbe(m)) continue;
             try {
@@ -134,6 +148,7 @@ public class AwemeHook {
         if (hooked == 0) {
             XposedBridge.log(TAG + ": 一个 getter 都没 hook 上，拿不到当前作品");
         }
+        return hooked > 0;
     }
 
     /** 无参 + 返回引用类型（宿主对象 / List / String），且不是 Object 自带的。 */
@@ -175,22 +190,14 @@ public class AwemeHook {
         return lastSeen;
     }
 
-    /** 只观察抖音已有界面，向匹配到的原生容器插入功能项。 */
-    private static void hookActivityForUi() {
-        if (uiHooksInstalled) return;
-        uiHooksInstalled = true;
+    /** Activity 只用于取得宿主 Context，按钮由 SharePanelHook 负责。 */
+    private static void hookActivityLifecycle() {
+        if (activityHookInstalled) return;
+        activityHookInstalled = true;
         XposedHelpers.findAndHookMethod(Activity.class, "onResume", new XC_MethodHook() {
             @Override protected void afterHookedMethod(MethodHookParam p) {
                 Activity a = (Activity) p.thisObject;
                 ensureFinder(a);
-                // 保底通路：悬浮球 + 自绘面板，不依赖宿主任何 View
-                try { com.aplm123.dl.ui.dyyds.Entry.attach(a); } catch (Throwable t) {
-                    XposedBridge.log(TAG + ": entry attach failed " + t);
-                }
-                // 可选便利：匹配到宿主容器才插按钮，失败不影响上面
-                try { AwemePanel.observe(a); } catch (Throwable t) {
-                    XposedBridge.log(TAG + ": ui observe failed " + t);
-                }
             }
         });
     }

@@ -1,13 +1,27 @@
 package com.aplm123.dl;
 
-/**
- * 模块入口。
- *
- * 1:1 对齐 Dyyds：它的 META-INF/xposed/java_init.list 只写一个入口类
- * com.ss.android.ugc.awemes.ModuleMain，该类继承 wrapper.ModuleMainWrapper。
- *
- * aplm-dl 侧同构 —— 真正逻辑在 ui.dyyds.ModuleMain（继承 ui.dyyds.ModuleMainWrapper）。
- * 本类只作为 assets/xposed_init 声明的稳定入口名，避免改包名影响已装模块。
- */
-public class MainHook extends com.aplm123.dl.ui.dyyds.ModuleMain {
+import com.aplm123.dl.hooks.AwemeHook;
+import com.aplm123.dl.hooks.Hosts;
+
+import de.robv.android.xposed.IXposedHookLoadPackage;
+import de.robv.android.xposed.XposedBridge;
+import de.robv.android.xposed.callbacks.XC_LoadPackage;
+
+/** Minimal module entry. Host-specific work stays behind AwemeHook. */
+public final class MainHook implements IXposedHookLoadPackage {
+    private static final String TAG = "aplm-dl";
+
+    @Override
+    public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpp) {
+        if (!lpp.packageName.equals(lpp.processName)) return;
+        if (!Hosts.supported(lpp.packageName)) return;
+
+        Hosts.bind(lpp.packageName);
+        try {
+            AwemeHook.install(lpp);
+            XposedBridge.log(TAG + ": ready " + lpp.packageName);
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + ": install failed " + t);
+        }
+    }
 }

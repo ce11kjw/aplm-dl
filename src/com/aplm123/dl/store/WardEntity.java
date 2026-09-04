@@ -1,4 +1,4 @@
-package com.aplm123.dl.ui.dyyds.db;
+package com.aplm123.dl.store;
 
 /**
  * 1:1 对应 Dyyds WardDatabase 里的插眼实体。

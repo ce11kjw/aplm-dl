@@ -72,14 +72,24 @@ public final class ClassFinder {
 
     private ClassFinder() {}
 
+    /** Package load 阶段先提供宿主 ClassLoader；此时还没有 Context。 */
+    public static synchronized void prepare(ClassLoader cl) {
+        if (loader != cl) {
+            loader = cl;
+            RESOLVED.clear();
+            prefs = null;
+        }
+    }
+
     /** 注入时调一次。ctx 用宿主 Context，缓存落在宿主私有目录。 */
     public static synchronized void init(Context ctx, ClassLoader cl, String hostVersion) {
-        loader = cl;
+        prepare(cl);
         try {
             prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
             String cached = prefs.getString(KEY_VERSION, null);
             if (!hostVersion.equals(cached)) {
                 // 宿主升级了，上次找到的类名可能已失效
+                RESOLVED.clear();
                 prefs.edit().clear().putString(KEY_VERSION, hostVersion).apply();
                 XposedBridge.log(TAG + ": host version changed to " + hostVersion + ", cache cleared");
             }
@@ -90,6 +100,10 @@ public final class ClassFinder {
 
     /** 找类；找不到返回 null，调用方静默降级，不崩宿主。 */
     public static synchronized Class<?> find(Model m) {
+        if (loader == null) {
+            XposedBridge.log(TAG + ": classloader unavailable for " + m.key);
+            return null;
+        }
         Class<?> hit = RESOLVED.get(m);
         if (hit != null) return hit;
 
