@@ -1,0 +1,378 @@
+package com.aplm123.dl.hooks;
+
+import android.app.Activity;
+import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+import android.widget.Toast;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.TextView;
+
+import java.lang.reflect.Method;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import de.robv.android.xposed.XC_MethodHook;
+import de.robv.android.xposed.XposedBridge;
+import de.robv.android.xposed.XposedHelpers;
+import de.robv.android.xposed.callbacks.XC_LoadPackage;
+
+import com.aplm123.dl.util.Media;
+import com.aplm123.dl.store.Picks;
+import com.aplm123.dl.ui.AwemePanel;
+
+/**
+ * 抖音系与 TikTok 系（共用字节 aweme 代码库）。
+ *
+ * 取"当前作品"分两步（思路参考 dou-plus, MIT，但判定方式不同）：
+ *
+ * 1. hook Aweme getter，把见到的作品按 videoId 存进 LRU 缓存
+ * 2. hook 播放器拿正在播的 videoId，用它去缓存里精确取
+ *
+ * 为什么不能只靠第 1 步：抖音会预加载下一条，看 A 时 B 的 getter 已经被调用
+ * （预取封面、预缓冲）。"最后调用 getter 的那条"≠"屏幕上那条" ——
+ * dou-plus 的 setCurrentAweme 就是这么做的，实测会存到下一个视频。
+ *
+ * 与 dou-plus 的差别：
+ * - 探针 getter 按返回类型筛并限量（见 MAX_PROBES），不是无脑 hook 全部方法
+ * - 读字段走已知候选名，不做全字段递归猜测，避免误判
+ * - 不改宿主返回值，只读；下载与去水印都在自己这边做
+ */
+public class AwemeHook {
+
+    private static final String TAG = "aplm-dl/aweme";
+    private static boolean uiHooksInstalled;
+
+    /** 抖音各版本可能的 Aweme 类名 */
+    private static final String[] AWEME_CLASSES = {
+        "com.ss.android.ugc.aweme.feed.model.Aweme",
+        "com.ss.ugc.aweme.Aweme",
+    };
+    /**
+     * 探针 getter 数量上限。命中任一即认为该 Aweme 正在展示。
+     *
+     * 上一版硬编码 4 个名字，真机实测只中 1 个（其余被混淆或不存在），
+     * 所以改为按返回类型筛 —— 返回宿主对象或 List/String 的无参方法都算，
+     * 取前 N 个即可，不必全 hook。
+     */
+    private static final int MAX_PROBES = 12;
+
+    /**
+     * 见过的作品，按 videoId 存。容量有限防内存涨。
+     * 用 LinkedHashMap 的 LRU 模式：新的挤掉最老的。
+     */
+    private static final Map<String, Object> CACHE =
+        Collections.synchronizedMap(new LinkedHashMap<String, Object>(24, 0.75f, true) {
+            @Override protected boolean removeEldestEntry(Map.Entry<String, Object> e) {
+                return size() > 16;
+            }
+        });
+    /** 播放器 hook 失败时的退路：最后见到的那条 */
+    private static volatile Object lastSeen;
+    /** dump 只做一次，否则反复点悬浮球会把日志刷爆 */
+    private static volatile boolean dumped;
+
+    public static void init(XC_LoadPackage.LoadPackageParam lpp) {
+        hookAweme(lpp.classLoader);
+        PlayerTracker.install(lpp.classLoader);
+        hookActivityForUi();
+    }
+
+    /** hook Aweme 的少量 getter，被调用即视为当前展示的作品。 */
+    private static void hookAweme(ClassLoader cl) {
+        Class<?> aweme = null;
+        for (String name : AWEME_CLASSES) {
+            try {
+                aweme = Class.forName(name, false, cl);
+                break;
+            } catch (ClassNotFoundException ignored) {
+                // 试下一个
+            }
+        }
+        if (aweme == null) {
+            XposedBridge.log(TAG + ": Aweme 类未找到，抖音版本可能变了");
+            return;
+        }
+        XposedBridge.log(TAG + ": Aweme = " + aweme.getName());
+
+        int hooked = 0;
+        // getMethods() 含继承链；getDeclaredMethods() 会漏掉父类的 getter
+        for (Method m : aweme.getMethods()) {
+            if (hooked >= MAX_PROBES) break;
+            if (!isProbe(m)) continue;
+            try {
+                XposedBridge.hookMethod(m, new XC_MethodHook() {
+                    @Override protected void afterHookedMethod(MethodHookParam p) {
+                        remember(p.thisObject);
+                    }
+                });
+                hooked++;
+            } catch (Throwable t) {
+                XposedBridge.log(TAG + ": hook " + m.getName() + " 失败 " + t);
+            }
+        }
+        XposedBridge.log(TAG + ": hooked " + hooked + " 个 getter");
+        if (hooked == 0) {
+            XposedBridge.log(TAG + ": 一个 getter 都没 hook 上，拿不到当前作品");
+        }
+    }
+
+    /** 无参 + 返回引用类型（宿主对象 / List / String），且不是 Object 自带的。 */
+    private static boolean isProbe(Method m) {
+        if (m.getParameterCount() != 0) return false;
+        if (m.getDeclaringClass() == Object.class) return false;
+        Class<?> r = m.getReturnType();
+        if (r.isPrimitive() || r == void.class) return false;
+        String rn = r.getName();
+        return rn.startsWith("com.ss.")
+            || rn.startsWith("com.bytedance.")
+            || java.util.List.class.isAssignableFrom(r)
+            || r == String.class;
+    }
+
+    /** 把见到的作品按 videoId 记下。 */
+    private static void remember(Object aweme) {
+        if (aweme == null) return;
+        lastSeen = aweme;
+        try {
+            String vid = AwemeModel.videoId(aweme);
+            if (vid != null) CACHE.put(vid, aweme);
+        } catch (Throwable ignored) {
+            // 读不出 videoId 不影响 lastSeen 退路
+        }
+    }
+
+    /**
+     * 挑出屏幕上那条：优先按播放器正在播的 videoId 取，
+     * 拿不到（播放器 hook 失败 / 图集没有播放器参与）才退回最后见到的。
+     */
+    private static Object pickCurrent() {
+        String playing = PlayerTracker.playingId();
+        if (playing != null) {
+            Object hit = CACHE.get(playing);
+            if (hit != null) return hit;
+            XposedBridge.log(TAG + ": 播放中 " + playing + " 不在缓存，退回最后见到的");
+        }
+        return lastSeen;
+    }
+
+    /** 只观察抖音已有界面，向匹配到的原生容器插入功能项。 */
+    private static void hookActivityForUi() {
+        if (uiHooksInstalled) return;
+        uiHooksInstalled = true;
+        XposedHelpers.findAndHookMethod(Activity.class, "onResume", new XC_MethodHook() {
+            @Override protected void afterHookedMethod(MethodHookParam p) {
+                Activity a = (Activity) p.thisObject;
+                try { AwemePanel.observe(a); } catch (Throwable t) {
+                    XposedBridge.log(TAG + ": ui observe failed " + t);
+                }
+            }
+        });
+    }
+
+    /** 供 UI 层取当前作品；没有就是 null。 */
+    public static Object current() { return pickCurrent(); }
+
+    public static String currentAwemeId() {
+        Object a = pickCurrent();
+        return a == null ? null : AwemeModel.awemeId(a);
+    }
+
+    /** 视频信息面板用的多行文本。字段名均已由真机 models.jsonl 确认。 */
+    public static String currentInfo() {
+        Object a = pickCurrent();
+        if (a == null) return "还没读到作品数据，滑一下再试";
+        StringBuilder b = new StringBuilder();
+        b.append("aid: ").append(AwemeModel.awemeId(a)).append('\n');
+        Object user = UserModel.of(a);
+        if (user != null) {
+            String nick = UserModel.nickname(user);
+            if (nick != null) b.append("作者: ").append(nick).append('\n');
+        }
+        String music = MusicModel.title(a);
+        if (music != null) b.append("音乐: ").append(music).append('\n');
+        int imgs = AwemeModel.images(a).size();
+        b.append("类型: ").append(imgs > 0 ? ("图集 " + imgs + " 项") : "视频").append('\n');
+        String d = AwemeModel.desc(a);
+        b.append("描述: ").append(d == null || d.isEmpty() ? "(无)" : d);
+        return b.toString();
+    }
+
+    /** 下载当前作品的背景音乐。 */
+    public static void saveMusic(final Context ctx) {
+        final Object aweme = pickCurrent();
+        if (aweme == null) { toast(ctx, "还没读到作品数据，滑一下再试"); return; }
+        new Thread(new Runnable() { @Override public void run() {
+            try {
+                String url = MusicModel.url(aweme);
+                if (url == null) throw new Exception("这条作品没有可下载的音乐地址");
+                String title = MusicModel.title(aweme);
+                String name = Hosts.current().filePrefix + "music_" + (title == null ? AwemeModel.awemeId(aweme) : safe(title)) + ".mp3";
+                Media.saveAudio(ctx, name, Media.fetch(url, Hosts.current().referer));
+                toast(ctx, "音乐已保存：" + (title == null ? name : title));
+            } catch (Throwable t) {
+                XposedBridge.log(TAG + ": music failed " + t);
+                toast(ctx, "音乐保存失败：" + t.getMessage());
+            }
+        }}, "aplm-dl-music").start();
+    }
+
+    /** 下载作者主页背景图。 */
+    public static void saveAuthorCover(final Context ctx) {
+        final Object aweme = pickCurrent();
+        Object user = aweme == null ? null : UserModel.of(aweme);
+        if (user == null) { toast(ctx, "还没读到作者数据"); return; }
+        final Object u = user;
+        new Thread(new Runnable() { @Override public void run() {
+            try {
+                String url = UserModel.coverUrl(u);
+                if (url == null) throw new Exception("该作者没有设置主页背景图");
+                String uid = UserModel.uid(u);
+                Media.saveImage(ctx, Hosts.current().filePrefix + "cover_" + (uid == null ? "author" : uid) + ".jpg",
+                        "image/jpeg", Media.fetch(url, Hosts.current().referer));
+                toast(ctx, "背景图已保存");
+            } catch (Throwable t) {
+                XposedBridge.log(TAG + ": cover failed " + t);
+                toast(ctx, "背景图保存失败：" + t.getMessage());
+            }
+        }}, "aplm-dl-cover").start();
+    }
+
+    /** 视频插眼：把 aid 记进本地库。 */
+    public static void pickVideo(Context ctx) {
+        Object a = pickCurrent();
+        if (a == null) { toast(ctx, "还没读到作品数据，滑一下再试"); return; }
+        String aid = AwemeModel.awemeId(a);
+        String title = brief(a);
+        boolean had = Picks.of(ctx).has(Picks.KIND_VIDEO, aid);
+        if (had) {
+            Picks.of(ctx).remove(Picks.KIND_VIDEO, aid);
+            toast(ctx, "已取消视频插眼");
+        } else {
+            Picks.of(ctx).add(Picks.KIND_VIDEO, aid, title, null);
+            toast(ctx, "已插眼：" + title);
+        }
+    }
+
+    /** 作者插眼。 */
+    public static void pickAuthor(Context ctx) {
+        Object a = pickCurrent();
+        Object user = a == null ? null : UserModel.of(a);
+        if (user == null) { toast(ctx, "还没读到作者数据"); return; }
+        String uid = UserModel.uid(user);
+        if (uid == null) { toast(ctx, "读不到作者 id"); return; }
+        String nick = UserModel.nickname(user);
+        if (Picks.of(ctx).has(Picks.KIND_AUTHOR, uid)) {
+            Picks.of(ctx).remove(Picks.KIND_AUTHOR, uid);
+            toast(ctx, "已取消主页插眼");
+        } else {
+            Picks.of(ctx).add(Picks.KIND_AUTHOR, uid, nick, null);
+            toast(ctx, "已插眼作者：" + (nick == null ? uid : nick));
+        }
+    }
+
+    /** 插眼列表文本。 */
+    public static String pickListText(Context ctx) {
+        java.util.List<Picks.Row> rows = Picks.of(ctx).list();
+        if (rows.isEmpty()) return "还没有插眼记录";
+        StringBuilder b = new StringBuilder();
+        for (Picks.Row r : rows) {
+            b.append(Picks.KIND_VIDEO.equals(r.kind) ? "[视频] " : "[作者] ");
+            b.append(r.title == null || r.title.isEmpty() ? r.targetId : r.title).append('\n');
+        }
+        return b.toString().trim();
+    }
+
+    /** 文件名里去掉路径分隔符等危险字符。 */
+    private static String safe(String s) {
+        return s.replaceAll("[^\\p{L}\\p{N} _-]", "_").trim();
+    }
+
+    public static boolean currentHasImages() {
+        Object a = pickCurrent();
+        return a != null && !AwemeModel.images(a).isEmpty();
+    }
+
+    public static String currentDescription() {
+        Object aweme = pickCurrent();
+        String d = aweme == null ? "暂无作品描述" : AwemeModel.desc(aweme);
+        return d == null || d.length() == 0 ? "暂无作品描述" : d;
+    }
+
+    /** 保存当前作品。下载在后台线程做。 */
+    public static void saveCurrent(final Context ctx) {
+        final Object aweme = pickCurrent();
+        if (aweme == null) {
+            toast(ctx, "还没读到作品数据，滑一下再试");
+            return;
+        }
+        new Thread(new Runnable() {
+            @Override public void run() { doSave(ctx, aweme); }
+        }, "aplm-dl-save").start();
+    }
+
+    private static void doSave(Context ctx, Object aweme) {
+        String id = AwemeModel.awemeId(aweme);
+        try {
+            List<AwemeModel.Item> items = AwemeModel.images(aweme);
+            if (!items.isEmpty()) {
+                saveItems(ctx, aweme, id, items);
+                return;
+            }
+            String url = AwemeModel.videoUrl(aweme, false);
+            if (url == null) throw new Exception("没找到视频地址");
+            Media.saveVideo(ctx, Hosts.current().filePrefix + id + ".mp4", Media.fetch(url, Hosts.current().referer));
+            toast(ctx, "已保存：" + brief(aweme));
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + ": save failed " + t);
+            // 读不出地址说明字段名猜错了，把真实结构打出来供适配
+            if (!dumped) {
+                dumped = true;
+                Dumper.dump(aweme, "Aweme (save failed)");
+            }
+            toast(ctx, "保存失败：" + t.getMessage());
+        }
+    }
+
+    /** 图集逐项保存；带动态部分的合成 Motion Photo。 */
+    private static void saveItems(Context ctx, Object aweme, String id, List<AwemeModel.Item> items) {
+        int ok = 0, live = 0;
+        for (int i = 0; i < items.size(); i++) {
+            AwemeModel.Item it = items.get(i);
+            String base = Hosts.current().filePrefix + id + "_" + (i + 1);
+            try {
+                byte[] jpeg = Media.fetch(it.image, Hosts.current().referer);
+                if (it.isLive()) {
+                    Media.saveLivePhoto(ctx, base, jpeg, Media.fetch(it.video, Hosts.current().referer));
+                    live++;
+                } else {
+                    Media.saveImage(ctx, base + ".jpg", "image/jpeg", jpeg);
+                }
+                ok++;
+            } catch (Throwable t) {
+                XposedBridge.log(TAG + ": item " + i + " failed " + t);
+            }
+        }
+        toast(ctx, "已保存 " + ok + " 项" + (live > 0 ? "（含 " + live + " 实况）" : "")
+                + " · " + brief(aweme));
+    }
+
+    /** 作品描述的前几个字，放进 toast 供用户核对存的是不是想要的那条。 */
+    private static String brief(Object aweme) {
+        String d = AwemeModel.desc(aweme);
+        if (d == null || d.isEmpty()) return "(无描述)";
+        d = d.replace('\n', ' ').trim();
+        return d.length() > 12 ? d.substring(0, 12) + "…" : d;
+    }
+
+    private static void toast(final Context ctx, final String msg) {
+        new Handler(Looper.getMainLooper()).post(new Runnable() {
+            @Override public void run() {
+                Toast.makeText(ctx, "aplm下载: " + msg, Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+}

@@ -1,15 +1,16 @@
 package com.aplm123.dl.util;
 
 /**
- * 抖音地址去水印。
+ * 媒体地址处理：去水印与提清晰度。
  *
- * 抖音同一个视频有多种地址形态，水印规律：
- *   .../aweme/v1/playwm/?video_id=xxx   带水印（"wm" = watermark）
+ * 抖音：同一视频有多种地址形态，水印规律在路径上
+ *   .../aweme/v1/playwm/?video_id=xxx   带水印（wm = watermark）
  *   .../aweme/v1/play/?video_id=xxx     无水印
- * 只需把路径里的 playwm 换成 play。
+ * 把 playwm 换成 play 即可；带水印链接常被限制在 540p，顺带提到 1080p。
  *
- * 另外 ratio 参数会影响清晰度，带水印链接常被限制在 540p，
- * 换成 play 之后可以顺带把 ratio 提到 1080p。
+ * TikTok：playAddr 本身不带水印，带水印的是 downloadAddr，
+ * 路径上没有 playwm 这种标记，所以改写在 TikTok 上是空操作（见 Hosts.rewritePlaywm）。
+ * TikTok 侧的去水印靠"不取 downloadAddr"实现，在 AwemeModel 里控制。
  */
 public final class UrlUtil {
     private UrlUtil() {}
@@ -17,7 +18,7 @@ public final class UrlUtil {
     /**
      * 去水印。非抖音形态的地址原样返回，不做无谓改动。
      *
-     * 处理两种写法：路径形式 /playwm/ 和 URL 编码后的 %2Fplaywm%2F
+     * 处理两种写法：路径 /playwm/ 和 URL 编码后的 %2Fplaywm%2F
      * （地址被当作 query 参数嵌套时会出现后者）。
      */
     public static String dewatermark(String url) {
