@@ -2,7 +2,9 @@ out/
 reports/inbox/
 tester/out/
 
-# 签名材料：绝不入库
+# 签名材料：绝不入库。丢失即无法为已发布版本出兼容更新，需离线备份。
+keystore/
 *.keystore
 *.jks
+signing.properties
 signing.env

@@ -15,6 +15,10 @@ SDK=/opt/android-sdk
 BT=$SDK/build-tools/34.0.0
 PLATFORM=$SDK/platforms/android-34/android.jar
 cd /opt/aplm-dl
+# 签名密钥与密码一律从 signing.properties 读（该文件已 gitignore，密码不进仓库）
+[ -f signing.properties ] || { echo "FATAL: signing.properties 不存在（见 docs/signing.md）"; exit 1; }
+. ./signing.properties
+[ -f "$KEYSTORE" ] || { echo "FATAL: keystore 不存在: $KEYSTORE"; exit 1; }
 OUT=out
 VER=$(grep -oP 'versionName="\K[^"]+' AndroidManifest.xml)
 
