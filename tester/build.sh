@@ -1,5 +1,13 @@
 #!/bin/bash
 set -euo pipefail
+# 签名配置来自仓库根的 signing.properties（已 gitignore，密码不入库）
+SIGN_CONF=../signing.properties
+if [ -f "$SIGN_CONF" ]; then set -a; . "$SIGN_CONF"; set +a; fi
+: "${STORE_FILE:?签名未配置：缺 ../signing.properties（见 docs/signing.md）}"
+: "${STORE_PASS:?签名未配置：缺 STORE_PASS}"
+: "${KEY_ALIAS:?签名未配置：缺 KEY_ALIAS}"
+: "${KEY_PASS:?签名未配置：缺 KEY_PASS}"
+
 SDK=/opt/android-sdk; BT=$SDK/build-tools/34.0.0; PLATFORM=$SDK/platforms/android-34/android.jar
 cd /opt/aplm-dl/tester; OUT=out; VER=$(grep -oP 'versionName="\K[^"]+' AndroidManifest.xml)
 rm -rf "$OUT" && mkdir -p "$OUT/classes"
