@@ -21,7 +21,8 @@ import de.robv.android.xposed.XposedHelpers;
 import de.robv.android.xposed.callbacks.XC_LoadPackage;
 
 import com.aplm123.dl.util.Media;
-import com.aplm123.dl.store.Picks;
+import com.aplm123.dl.ui.dyyds.db.WardDatabase;
+import com.aplm123.dl.ui.dyyds.db.WardEntity;
 import com.aplm123.dl.ui.AwemePanel;
 
 /**
@@ -263,12 +264,12 @@ public class AwemeHook {
         if (a == null) { toast(ctx, "还没读到作品数据，滑一下再试"); return; }
         String aid = AwemeModel.awemeId(a);
         String title = brief(a);
-        boolean had = Picks.of(ctx).has(Picks.KIND_VIDEO, aid);
-        if (had) {
-            Picks.of(ctx).remove(Picks.KIND_VIDEO, aid);
+        WardDatabase db = WardDatabase.of(ctx);
+        if (db.exists(WardEntity.KIND_VIDEO, aid)) {
+            db.delete(WardEntity.KIND_VIDEO, aid);
             toast(ctx, "已取消视频插眼");
         } else {
-            Picks.of(ctx).add(Picks.KIND_VIDEO, aid, title, null);
+            db.insert(WardEntity.KIND_VIDEO, aid, title, null);
             toast(ctx, "已插眼：" + title);
         }
     }
@@ -281,25 +282,44 @@ public class AwemeHook {
         String uid = UserModel.uid(user);
         if (uid == null) { toast(ctx, "读不到作者 id"); return; }
         String nick = UserModel.nickname(user);
-        if (Picks.of(ctx).has(Picks.KIND_AUTHOR, uid)) {
-            Picks.of(ctx).remove(Picks.KIND_AUTHOR, uid);
+        WardDatabase db = WardDatabase.of(ctx);
+        if (db.exists(WardEntity.KIND_AUTHOR, uid)) {
+            db.delete(WardEntity.KIND_AUTHOR, uid);
             toast(ctx, "已取消主页插眼");
         } else {
-            Picks.of(ctx).add(Picks.KIND_AUTHOR, uid, nick, null);
+            db.insert(WardEntity.KIND_AUTHOR, uid, nick, null);
             toast(ctx, "已插眼作者：" + (nick == null ? uid : nick));
         }
     }
 
     /** 插眼列表文本。 */
     public static String pickListText(Context ctx) {
-        java.util.List<Picks.Row> rows = Picks.of(ctx).list();
-        if (rows.isEmpty()) return "还没有插眼记录";
-        StringBuilder b = new StringBuilder();
-        for (Picks.Row r : rows) {
-            b.append(Picks.KIND_VIDEO.equals(r.kind) ? "[视频] " : "[作者] ");
-            b.append(r.title == null || r.title.isEmpty() ? r.targetId : r.title).append('\n');
+        return WardDatabase.of(ctx).listText();
+    }
+
+    /** 作者备注：对应 Dyyds「设置备注」。 */
+    public static void setAuthorNote(Context ctx, String note) {
+        Object a = pickCurrent();
+        Object user = a == null ? null : UserModel.of(a);
+        if (user == null) { toast(ctx, "还没读到作者数据"); return; }
+        String uid = UserModel.uid(user);
+        if (uid == null) { toast(ctx, "读不到作者 id"); return; }
+        WardDatabase db = WardDatabase.of(ctx);
+        if (!db.exists(WardEntity.KIND_AUTHOR, uid)) {
+            db.insert(WardEntity.KIND_AUTHOR, uid, UserModel.nickname(user), note);
+        } else {
+            db.updateNote(WardEntity.KIND_AUTHOR, uid, note);
         }
-        return b.toString().trim();
+        toast(ctx, note == null || note.isEmpty() ? "已清除备注" : "备注已保存：" + note);
+    }
+
+    /** 当前作者已存的备注，供输入框回填。 */
+    public static String currentAuthorNote(Context ctx) {
+        Object a = pickCurrent();
+        Object user = a == null ? null : UserModel.of(a);
+        if (user == null) return null;
+        String uid = UserModel.uid(user);
+        return uid == null ? null : WardDatabase.of(ctx).noteOf(WardEntity.KIND_AUTHOR, uid);
     }
 
     /** 文件名里去掉路径分隔符等危险字符。 */

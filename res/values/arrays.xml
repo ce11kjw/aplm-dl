@@ -1,11 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 1:1 对应 Dyyds META-INF/xposed/scope.list（顺序一致，9 个字节系宿主） -->
 <resources>
-    <!-- 与 Hosts.ALL 保持一致：只声明真正在做的宿主 -->
     <string-array name="scopes" translatable="false">
         <item>com.ss.android.ugc.aweme</item>
-        <item>com.ss.android.ugc.aweme.lite</item>
         <item>com.ss.android.ugc.aweme.mobile</item>
-        <item>com.zhiliaoapp.musically</item>
-        <item>com.ss.android.ugc.trill</item>
+        <item>com.ss.android.ugc.aweme.lite</item>
+        <item>com.ss.android.spark</item>
+        <item>com.ss.android.yumme.video</item>
+        <item>com.ss.android.ugc.live</item>
+        <item>com.ss.android.ugc.aweme.hubble</item>
+        <item>my.maya.android</item>
+        <item>com.ss.android.ugc.livelite</item>
     </string-array>
 </resources>

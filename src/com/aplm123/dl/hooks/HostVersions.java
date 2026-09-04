@@ -1,0 +1,137 @@
+package com.aplm123.dl.hooks;
+
+import android.content.Context;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * 1:1 复刻 Dyyds assets/versions.json 的宿主版本锁。
+ *
+ * Dyyds 的 versions.json 每项：
+ *   { id, name, versionCode, updateVersionCode }
+ *   id                —— 宿主包名
+ *   name              —— 中文名（抖音 / 抖音极速版 / AI抖音 / 多闪 …）
+ *   versionCode       —— 已适配到的最低宿主版本
+ *   updateVersionCode —— 该适配有效的最高宿主版本（超出说明宿主更新了、字段可能变）
+ *
+ * 用途与 Dyyds 一致：注入时读宿主 versionCode，落在区间内=已适配，
+ * 高于 updateVersionCode=宿主已更新（提示需重新适配），低于 versionCode=宿主太旧。
+ *
+ * 不用 Gson：assets 里是固定结构，手写极简解析，避免多引一个依赖。
+ */
+public final class HostVersions {
+    public static final class Entry {
+        public final String id;
+        public final String name;
+        public final long versionCode;
+        public final long updateVersionCode;
+        Entry(String id, String name, long versionCode, long updateVersionCode) {
+            this.id = id; this.name = name;
+            this.versionCode = versionCode; this.updateVersionCode = updateVersionCode;
+        }
+    }
+
+    /** 适配状态，口径与 Dyyds 的 versions.json 判定一致。 */
+    public static final int STATE_UNKNOWN   = 0;  // versions.json 里没有这个宿主
+    public static final int STATE_ADAPTED   = 1;  // versionCode <= host <= updateVersionCode
+    public static final int STATE_TOO_OLD   = 2;  // host < versionCode
+    public static final int STATE_TOO_NEW   = 3;  // host > updateVersionCode
+
+    private static final Map<String, Entry> BY_ID = new HashMap<>();
+    private static volatile boolean loaded;
+
+    private HostVersions() {}
+
+    /** 从模块自身 assets 读 versions.json；只做一次。 */
+    public static synchronized void load(Context moduleCtx) {
+        if (loaded) return;
+        loaded = true;
+        try {
+            InputStream in = moduleCtx.getAssets().open("versions.json");
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            in.close();
+            parse(new String(out.toByteArray(), "UTF-8"));
+        } catch (Throwable ignored) {
+            // assets 读不到就退化为 STATE_UNKNOWN，不影响 hook
+        }
+    }
+
+    /** 极简对象数组解析：只认 id / name / versionCode / updateVersionCode 四个键。 */
+    private static void parse(String json) {
+        int i = 0;
+        while (true) {
+            int objStart = json.indexOf('{', i);
+            if (objStart < 0) break;
+            int objEnd = json.indexOf('}', objStart);
+            if (objEnd < 0) break;
+            String obj = json.substring(objStart + 1, objEnd);
+            String id = str(obj, "id");
+            String name = str(obj, "name");
+            long vc = num(obj, "versionCode");
+            long uvc = num(obj, "updateVersionCode");
+            if (id != null) BY_ID.put(id, new Entry(id, name == null ? id : name, vc, uvc));
+            i = objEnd + 1;
+        }
+    }
+
+    private static String str(String obj, String key) {
+        String k = "\"" + key + "\"";
+        int p = obj.indexOf(k);
+        if (p < 0) return null;
+        int c = obj.indexOf(':', p + k.length());
+        if (c < 0) return null;
+        int q1 = obj.indexOf('"', c);
+        if (q1 < 0) return null;
+        int q2 = obj.indexOf('"', q1 + 1);
+        if (q2 < 0) return null;
+        return obj.substring(q1 + 1, q2);
+    }
+
+    /** 数字键：Dyyds 的 updateVersionCode 是字符串形式的数字，两种都吃。 */
+    private static long num(String obj, String key) {
+        String k = "\"" + key + "\"";
+        int p = obj.indexOf(k);
+        if (p < 0) return -1;
+        int c = obj.indexOf(':', p + k.length());
+        if (c < 0) return -1;
+        int end = c + 1;
+        StringBuilder digits = new StringBuilder();
+        while (end < obj.length()) {
+            char ch = obj.charAt(end);
+            if (ch >= '0' && ch <= '9') digits.append(ch);
+            else if (digits.length() > 0) break;
+            else if (ch == ',' || ch == '}') break;
+            end++;
+        }
+        if (digits.length() == 0) return -1;
+        try { return Long.parseLong(digits.toString()); } catch (Throwable t) { return -1; }
+    }
+
+    public static Entry of(String pkg) { return pkg == null ? null : BY_ID.get(pkg); }
+
+    /** 宿主适配状态。hostVersionCode 传宿主 PackageInfo.versionCode（或 longVersionCode）。 */
+    public static int stateOf(String pkg, long hostVersionCode) {
+        Entry e = of(pkg);
+        if (e == null) return STATE_UNKNOWN;
+        if (e.versionCode > 0 && hostVersionCode < e.versionCode) return STATE_TOO_OLD;
+        if (e.updateVersionCode > 0 && hostVersionCode > e.updateVersionCode) return STATE_TOO_NEW;
+        return STATE_ADAPTED;
+    }
+
+    public static String stateText(int state) {
+        switch (state) {
+            case STATE_ADAPTED: return "已适配";
+            case STATE_TOO_OLD: return "宿主版本过低";
+            case STATE_TOO_NEW: return "宿主已更新，待重新适配";
+            default: return "未登记";
+        }
+    }
+
+    /** 供独立 APP 列出全部登记宿主。 */
+    public static Entry[] all() { return BY_ID.values().toArray(new Entry[0]); }
+}

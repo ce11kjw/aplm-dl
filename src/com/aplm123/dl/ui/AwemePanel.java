@@ -76,6 +76,7 @@ public final class AwemePanel {
         LinearLayout row = row(a, MARK_PROFILE);
         add(row, a, "主页插眼", new Runnable() { public void run() { AwemeHook.pickAuthor(a); } });
         add(row, a, "背景图", new Runnable() { public void run() { AwemeHook.saveAuthorCover(a); } });
+        add(row, a, "设置备注", new Runnable() { public void run() { noteDialog(a); } });
         add(row, a, "插眼列表", new Runnable() { public void run() { dialog(a, "插眼列表", AwemeHook.pickListText(a)); } });
         box.addView(row);
     }
@@ -134,6 +135,26 @@ public final class AwemePanel {
                 new LinearLayout.LayoutParams(0, dp(a, 40), 1f);
         lp.setMargins(dp(a, 3), 0, dp(a, 3), 0);
         row.addView(b, lp);
+    }
+
+    /** 设置备注：1:1 对应 Dyyds 作者菜单里的「设置备注」，写入 WardDatabase。 */
+    private static void noteDialog(final Activity a) {
+        final android.widget.EditText input = new android.widget.EditText(a);
+        input.setHint("给这个作者写个备注");
+        input.setTextColor(Color.WHITE);
+        input.setHintTextColor(0xff8fa5b8);
+        String exist = AwemeHook.currentAuthorNote(a);
+        if (exist != null) input.setText(exist);
+        new AlertDialog.Builder(a)
+                .setTitle("设置备注")
+                .setView(input)
+                .setPositiveButton("保存", new android.content.DialogInterface.OnClickListener() {
+                    public void onClick(android.content.DialogInterface d, int w) {
+                        AwemeHook.setAuthorNote(a, input.getText().toString().trim());
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
     }
 
     private static void dialog(Activity a, String title, String message) {

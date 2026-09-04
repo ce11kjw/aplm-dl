@@ -74,6 +74,9 @@ public final class FeatureRegistry {
         new Feature("batch_download", "批量下载", "作者",
                 "主页作品格子多选",
                 NONE + " 未做", NONE + " 未做"),
+        new Feature("author_note", "设置备注", "作者",
+                "备注写入 WardDatabase，列表优先显示",
+                OK + " 已验证", OK + " 与宿主无关"),
         new Feature("host_ingest", "宿主接入", "系统",
                 "模块是否注入该宿主进程",
                 OK + " 已验证", UNKNOWN + " 待验证")
