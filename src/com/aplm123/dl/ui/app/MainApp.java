@@ -4,9 +4,13 @@ import android.app.Application;
 import android.content.Context;
 import java.util.concurrent.CopyOnWriteArraySet;
 
-/** aplm-dl 独立 APP 入口。1:1 对应 Dyyds MainApp 字段集合（功能注册表）。 */
+/**
+ * 1:1 仿 Dyyds 的 MainApp 字段结构。
+ *  字段：CopyOnWriteArraySet<功能 ID>，与 Dyyds 字段位置一致。
+ *  类名/方法名使用 aplm-dl 自己命名。
+ */
 public class MainApp extends Application {
-    /** 已注册的功能 ID 集合。1:1 对应 Dyyds 的 CopyOnWriteArraySet 字段。 */
+    /** 已注册的功能 ID 集合（1:1 对应 Dyyds CopyOnWriteArraySet 字段）。 */
     public static final CopyOnWriteArraySet<String> REGISTRY = new CopyOnWriteArraySet<>();
 
     @Override

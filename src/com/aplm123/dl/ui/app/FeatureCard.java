@@ -5,17 +5,23 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import com.aplm123.dl.FeatureRegistry;
 
-/** 1:1 对应 Dyyds 卡片项（功能块）—— 自绘 LinearLayout + 双 TextView。 */
+/**
+ * 1:1 仿 Dyyds 卡片项（功能块）。
+ *  结构：自绘 LinearLayout + 双 TextView（标题 + 描述）。
+ *  视觉：aplm-dl 风格（深蓝灰底 + 白文 + 青绿点缀）。
+ */
 public final class FeatureCard {
     public final String id;
     public final String title;
     public final String group;
+    public final String summary;
     public final View.OnClickListener onClick;
 
-    public FeatureCard(String id, String title, String group, View.OnClickListener onClick) {
-        this.id = id; this.title = title; this.group = group; this.onClick = onClick;
+    public FeatureCard(String id, String title, String group, String summary,
+                       View.OnClickListener onClick) {
+        this.id = id; this.title = title; this.group = group;
+        this.summary = summary; this.onClick = onClick;
     }
 
     public View render(Context ctx) {
@@ -40,8 +46,7 @@ public final class FeatureCard {
         card.addView(groupView);
 
         TextView summaryView = new TextView(ctx);
-        FeatureRegistry.Feature f = FeatureRegistry.byId(id);
-        summaryView.setText(f != null ? f.summary : "");
+        summaryView.setText(summary);
         summaryView.setTextSize(12);
         summaryView.setTextColor(0xffe5edf5);
         card.addView(summaryView);

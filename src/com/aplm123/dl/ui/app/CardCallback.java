@@ -7,7 +7,10 @@ import android.app.AlertDialog;
 import com.aplm123.dl.FeatureRegistry;
 import com.aplm123.dl.ui.FeatureDetailActivity;
 
-/** 1:1 对应 Dyyds 卡片点击回调 —— 弹窗或跳转。 */
+/**
+ * 1:1 仿 Dyyds 卡片回调：弹窗概要 → 跳详情。
+ * 类名/方法名 aplm-dl 自己命名。
+ */
 public final class CardCallback {
     public final String id;
 
