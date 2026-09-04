@@ -92,11 +92,11 @@ public final class AwemeModel {
                 {"playAddrLowbr", "playAddrLowBr"}};
 
         for (String[] names : order) {
-            String u = urlFrom(Refl.field(video, names));
+            String u = Urls.from(Refl.field(video, names));
             if (u != null) return u;
         }
         // 播放地址都拿不到时用下载地址（可能带水印，但有总比没有好）
-        return urlFrom(Refl.field(video, "downloadAddr", "download_addr"));
+        return Urls.from(Refl.field(video, "downloadAddr", "download_addr"));
     }
 
     /**
@@ -111,7 +111,7 @@ public final class AwemeModel {
 
         for (Object img : imgs) {
             if (img == null) continue;
-            String pic = urlFrom(img);
+            String pic = Urls.from(img);
             if (pic == null) continue;
             out.add(new Item(pic, liveVideoOf(img)));
         }
@@ -127,10 +127,10 @@ public final class AwemeModel {
                     {"_playAddr", "playAddr", "play_addr"},
                     {"_h264PlayAddr", "playAddrH264", "play_addr_h264"},
                     {"downloadAddr", "download_addr"}}) {
-                String u = urlFrom(Refl.field(v, names));
+                String u = Urls.from(Refl.field(v, names));
                 if (u != null) return u;
             }
-            String direct = urlFrom(v);
+            String direct = Urls.from(v);
             if (direct != null) return direct;
         }
         // 兜底：部分版本直接把地址放在图片项上
@@ -138,17 +138,4 @@ public final class AwemeModel {
         return flat != null ? UrlUtil.dewatermark(flat) : null;
     }
 
-    /**
-     * 从 UrlModel 取地址。抖音的 UrlModel 结构是 { urlList: [...], uri: "..." }，
-     * 有时字段本身就是 String。
-     */
-    private static String urlFrom(Object urlModel) {
-        if (urlModel == null) return null;
-        if (urlModel instanceof String) {
-            String s = (String) urlModel;
-            return s.startsWith("http") ? UrlUtil.dewatermark(s) : null;
-        }
-        String u = Refl.firstString(Refl.field(urlModel, "urlList", "url_list"));
-        return u != null ? UrlUtil.dewatermark(u) : null;
-    }
 }

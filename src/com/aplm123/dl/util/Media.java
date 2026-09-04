@@ -57,6 +57,12 @@ public final class Media {
                 Environment.DIRECTORY_MOVIES, name, "video/mp4", data);
     }
 
+    /** 存音频到 Music/aplm-dl/。音乐用 mp3 容器，别塞进 Movies。 */
+    public static Uri saveAudio(Context ctx, String name, byte[] data) throws IOException {
+        return save(ctx, MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                Environment.DIRECTORY_MUSIC, name, "audio/mpeg", data);
+    }
+
     /** 存图片到 Pictures/aplm-dl/ */
     public static Uri saveImage(Context ctx, String name, String mime, byte[] data)
             throws IOException {
