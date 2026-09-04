@@ -183,6 +183,11 @@ public class AwemeHook {
             @Override protected void afterHookedMethod(MethodHookParam p) {
                 Activity a = (Activity) p.thisObject;
                 ensureFinder(a);
+                // 保底通路：悬浮球 + 自绘面板，不依赖宿主任何 View
+                try { com.aplm123.dl.ui.dyyds.Entry.attach(a); } catch (Throwable t) {
+                    XposedBridge.log(TAG + ": entry attach failed " + t);
+                }
+                // 可选便利：匹配到宿主容器才插按钮，失败不影响上面
                 try { AwemePanel.observe(a); } catch (Throwable t) {
                     XposedBridge.log(TAG + ": ui observe failed " + t);
                 }
