@@ -7,10 +7,14 @@ import java.util.List;
 /**
  * 评论区图片。
  *
- * 两个类名均由 Dyyds dex 静态分析确认：
+ * 两个类：
  *   com.ss.android.ugc.aweme.comment.model.Comment
  *   com.ss.android.ugc.aweme.comment.model.CommentImageStruct
- * 图片地址走 UrlModel；CommentImageStruct 通常有原图和缩略图两档。
+ * 后者定义所在 dex 由特征串 crop_url + CommentImageStruct 定位
+ * （抖音 40.2.0：classes33.dex）。
+ *
+ * CommentImageStruct 通常有原图和裁剪图两档，取原图优先。
+ * 字段命名规律同其他模型：camelCase 在前。
  */
 public final class CommentModel {
     private CommentModel() {}
@@ -19,6 +23,7 @@ public final class CommentModel {
     public static List<String> images(Object comment) {
         List<String> out = new ArrayList<>();
         if (comment == null) return out;
+
         Object list = Refl.field(comment, "imageList", "image_list", "commentImageList");
         if (list instanceof List) {
             for (Object item : (List<?>) list) {
@@ -32,13 +37,12 @@ public final class CommentModel {
         return out;
     }
 
-    /** 从 CommentImageStruct 取一张：先原图，再缩略图。 */
+    /** 从 CommentImageStruct 取一张：原图 → 裁剪图 → 缩略图。 */
     private static String pick(Object struct) {
         if (struct == null) return null;
         for (String[] n : new String[][]{
                 {"originUrl", "origin_url"},
-                {"originUrlList", "origin_url_list"},
-                {"downloadUrl", "download_url"},
+                {"cropUrl", "crop_url"},
                 {"thumbUrl", "thumb_url"},
                 {"urlList", "url_list"}}) {
             String u = Urls.from(Refl.field(struct, n));

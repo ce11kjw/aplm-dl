@@ -46,11 +46,6 @@ public class AwemeHook {
     private static final String TAG = "aplm-dl/aweme";
     private static boolean uiHooksInstalled;
 
-    /** 抖音各版本可能的 Aweme 类名 */
-    private static final String[] AWEME_CLASSES = {
-        "com.ss.android.ugc.aweme.feed.model.Aweme",
-        "com.ss.ugc.aweme.Aweme",
-    };
     /**
      * 探针 getter 数量上限。命中任一即认为该 Aweme 正在展示。
      *
@@ -76,22 +71,42 @@ public class AwemeHook {
     private static volatile boolean dumped;
 
     public static void init(XC_LoadPackage.LoadPackageParam lpp) {
+        loader = lpp.classLoader;
         hookAweme(lpp.classLoader);
         PlayerTracker.install(lpp.classLoader);
         hookActivityForUi();
     }
 
+    /** 宿主 ClassLoader，给 ClassFinder 用。 */
+    private static volatile ClassLoader loader;
+
+    /**
+     * ClassFinder 需要宿主 Context 才能读写缓存，而 Context 只有到
+     * Activity.onResume 才拿得到，所以延迟到那时初始化，只做一次。
+     */
+    private static volatile boolean finderReady;
+
+    private static void ensureFinder(Activity a) {
+        if (finderReady || loader == null) return;
+        finderReady = true;
+        String ver = "unknown";
+        try {
+            android.content.pm.PackageInfo pi =
+                    a.getPackageManager().getPackageInfo(a.getPackageName(), 0);
+            ver = pi.versionName + "/" + pi.versionCode;
+        } catch (Throwable ignored) {}
+        try {
+            ClassFinder.init(a.getApplicationContext(), loader, ver);
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + ": ClassFinder init failed " + t);
+        }
+    }
+
     /** hook Aweme 的少量 getter，被调用即视为当前展示的作品。 */
     private static void hookAweme(ClassLoader cl) {
-        Class<?> aweme = null;
-        for (String name : AWEME_CLASSES) {
-            try {
-                aweme = Class.forName(name, false, cl);
-                break;
-            } catch (ClassNotFoundException ignored) {
-                // 试下一个
-            }
-        }
+        // ClassFinder 三级回落：缓存 → 已知类名 → DexKit 特征搜索。
+        // 此处 Context 还拿不到，ClassFinder 会以无缓存模式工作，仍可用已知名和 DexKit。
+        Class<?> aweme = ClassFinder.find(ClassFinder.Model.AWEME);
         if (aweme == null) {
             XposedBridge.log(TAG + ": Aweme 类未找到，抖音版本可能变了");
             return;
@@ -166,6 +181,7 @@ public class AwemeHook {
         XposedHelpers.findAndHookMethod(Activity.class, "onResume", new XC_MethodHook() {
             @Override protected void afterHookedMethod(MethodHookParam p) {
                 Activity a = (Activity) p.thisObject;
+                ensureFinder(a);
                 try { AwemePanel.observe(a); } catch (Throwable t) {
                     XposedBridge.log(TAG + ": ui observe failed " + t);
                 }
