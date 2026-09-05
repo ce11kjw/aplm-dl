@@ -72,6 +72,39 @@ public final class UrlUtil {
     }
 
     /**
+     * 图片去水印。与视频完全不同的一条通路。
+     *
+     * 抖音图片 CDN 用**模板参数**做服务端图片处理，水印是它贴的：
+     *   https://p26-sign.douyinpic.com/tos-cn-i-xxx/oQyyy~tplv-dy-aweme-images:q75.webp?x-expires=...
+     *                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     * 剥掉 ~tplv-* 段就是原图。dewatermark() 只处理视频的 /playwm/ 与 watermark=1，
+     * 对图片是空操作 —— 这是"照片有水印"的第二层原因。
+     *
+     * ⚠️ 签名 CDN（p*-sign.douyinpic.com）的 x-signature 覆盖路径，
+     * 剥模板后签名可能失效。所以这里返回**候选列表**而非单值，
+     * 调用方按序试，失败回落原址，不做单向改写。
+     *
+     * @return 候选地址，第一个是剥模板的，最后一个总是原址
+     */
+    public static java.util.List<String> imageCandidates(String url) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (url == null || url.isEmpty()) return out;
+
+        int t = url.indexOf("~tplv-");
+        if (t > 0) {
+            int q = url.indexOf('?', t);
+            int dot = url.lastIndexOf('.', q < 0 ? url.length() - 1 : q);
+            // 保留扩展名：~tplv-xxx:q75.webp → .webp
+            String ext = (dot > t) ? url.substring(dot, q < 0 ? url.length() : q) : "";
+            String tail = (q < 0) ? "" : url.substring(q);
+            String stripped = url.substring(0, t) + ext + tail;
+            if (!stripped.equals(url)) out.add(stripped);
+        }
+        if (!out.contains(url)) out.add(url);
+        return out;
+    }
+
+    /**
      * 从播放地址里取 video_id，用来跟 Aweme 缓存对上。
      *
      * 播放器有时收到的是完整 URL 而非裸 id，形如

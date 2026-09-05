@@ -113,7 +113,7 @@ public final class UrlFinder {
                 if (v instanceof String) {
                     String s = (String) v;
                     if (looksLikeUrl(s) && matches(s, wantVideo)) {
-                        out.add(new Candidate(s, scoreOf(s, null, f.getName())));
+                        out.add(new Candidate(s, scoreOf(s, null, f.getName(), wantVideo)));
                     }
                     continue;
                 }
@@ -123,7 +123,7 @@ public final class UrlFinder {
                         if (item instanceof String) {
                             String s = (String) item;
                             if (looksLikeUrl(s) && matches(s, wantVideo)) {
-                                out.add(new Candidate(s, scoreOf(s, null, f.getName())));
+                                out.add(new Candidate(s, scoreOf(s, null, f.getName(), wantVideo)));
                             }
                         } else if (isHostObject(item)) {
                             scan(item, out, depth + 1, wantVideo);
@@ -181,7 +181,7 @@ public final class UrlFinder {
 
         for (String u : urls) {
             if (!matches(u, wantVideo)) continue;
-            int score = scoreOf(u, urlKey, fieldName);
+            int score = scoreOf(u, urlKey, fieldName, wantVideo);
             if (isVideoUrlModel(model)) score += 40;   // VideoUrlModel 比 UrlModel 更可能是播放地址
             out.add(new Candidate(u, score));
         }
@@ -278,7 +278,7 @@ public final class UrlFinder {
      * urlKey 里的编码与分辨率信息比字段名可靠 —— 实测 urlKey 形如
      * v0d00fg10000daba13fog65s0rgmr8g0_h264_540p_1013069
      */
-    private static int scoreOf(String url, String urlKey, String fieldName) {
+    private static int scoreOf(String url, String urlKey, String fieldName, boolean wantVideo) {
         int score = 0;
         String key = (urlKey == null ? "" : urlKey.toLowerCase(Locale.ROOT));
         String u = url.toLowerCase(Locale.ROOT);
@@ -295,7 +295,11 @@ public final class UrlFinder {
 
         // 名字侥幸没被混淆时的加成
         if (f.contains("playaddr") || f.contains("play_addr")) score += 25;
-        if (f.contains("download")) score += 5;
+        // ❌ 旧版无条件 +5。对视频合理，但**图集的 downloadUrlList 恰恰是带水印那一路**，
+        // urlList 才是干净的 —— 这个 +5 让选取器优先挑了带水印版本，就是"照片有水印"的根因。
+        if (f.contains("download")) score += wantVideo ? 5 : -70;
+        // 图片场景给 urlList 正分，明确偏向干净那路
+        if (!wantVideo && (f.contains("urllist") || f.contains("url_list"))) score += 30;
         // 封面明确降权：cover 字段名实测未混淆
         if (f.contains("cover") || f.contains("thumb") || f.contains("dynamic")) score -= 60;
 

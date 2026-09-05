@@ -22,6 +22,8 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 
 import com.aplm123.dl.util.Media;
 import com.aplm123.dl.util.FloatBall;
+import com.aplm123.dl.util.Progress;
+import com.aplm123.dl.ui.DownloadPanel;
 import com.aplm123.dl.store.Ward;
 import com.aplm123.dl.store.WardDatabase;
 import com.aplm123.dl.store.WardEntity;
@@ -231,7 +233,16 @@ public class AwemeHook {
             }
             FloatBall.attach(a,
                     new Runnable() {
-                        @Override public void run() { DiagUi.showReport(a); }
+                        // 点击分流：下载中/刚结束 → 下载卡片；空闲 → 诊断。
+                        // 判断放在回调内部而非 attach 时，因为球只挂一次，
+                        // 而状态是随时变的。
+                        @Override public void run() {
+                            if (Progress.state() != Progress.IDLE) {
+                                DownloadPanel.show(a);
+                            } else {
+                                DiagUi.showReport(a);
+                            }
+                        }
                     },
                     new Runnable() {
                         @Override public void run() { DiagUi.copyReport(a); }
@@ -297,6 +308,95 @@ public class AwemeHook {
         catch (Throwable ignored) { }
 
         return r;
+    }
+
+    /**
+     * 当前作品的**全字段转储**。给诊断报告用。
+     *
+     * 为什么需要：图5 那个「视频信息」面板要的发布地址、发布时间、时长、
+     * 点赞/评论/收藏/分享，字段名我一个都没有实证 —— 抖音的 IP 归属地是较新功能，
+     * 可能叫 ipAttribution / anchorInfo / cityCode，猜着写死必然错。
+     * 这里把 Aweme 顶层与第二层的所有非空字段原样打出来，
+     * 拿真机日志比对后再写取值代码，不猜。
+     *
+     * 下钻只一层：statistics / video / author / music 都在第二层，
+     * 再深会把整棵对象图打出来，报告没法看。
+     */
+    public static java.util.Map<String, String> currentFieldDump() {
+        java.util.Map<String, String> r = new java.util.LinkedHashMap<>();
+        Object a = pickCurrent();
+        if (a == null) {
+            r.put("(无作品)", "滑动一下再试");
+            return r;
+        }
+        r.put("(顶层类)", a.getClass().getName());
+        try {
+            dumpInto(r, a, "", 0);
+        } catch (Throwable t) {
+            r.put("(转储失败)", String.valueOf(t));
+        }
+        return r;
+    }
+
+    /** 字段上限。抖音 Aweme 字段极多，无上限会让报告膨胀到没法读。 */
+    private static final int DUMP_LIMIT = 320;
+
+    private static void dumpInto(java.util.Map<String, String> out, Object obj,
+                                 String prefix, int depth) {
+        if (obj == null || depth > 1 || out.size() > DUMP_LIMIT) return;
+        for (Class<?> c = obj.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+            java.lang.reflect.Field[] fs;
+            try {
+                fs = c.getDeclaredFields();
+            } catch (Throwable t) {
+                continue;
+            }
+            for (java.lang.reflect.Field f : fs) {
+                if (out.size() > DUMP_LIMIT) return;
+                if (f.isSynthetic()) continue;
+                if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+                Object v;
+                try {
+                    f.setAccessible(true);
+                    v = f.get(obj);
+                } catch (Throwable t) {
+                    continue;
+                }
+                if (v == null) continue;           // 空字段没有信息量还刷屏
+
+                String key = prefix + f.getName();
+                out.put(key, dumpBrief(v));
+
+                // 只对宿主自己的对象下钻，不钻系统类
+                if (depth < 1 && isHostObj(v)) dumpInto(out, v, key + ".", depth + 1);
+            }
+        }
+    }
+
+    private static boolean isHostObj(Object v) {
+        String n = v.getClass().getName();
+        return n.startsWith("com.ss.") || n.startsWith("com.bytedance.");
+    }
+
+    /** 值的简表示。地址完整保留 —— 那正是要找的东西。 */
+    private static String dumpBrief(Object v) {
+        if (v instanceof String) {
+            String s = (String) v;
+            int max = s.startsWith("http") ? 220 : 120;
+            return "\"" + (s.length() > max ? s.substring(0, max) + "…" : s) + "\"";
+        }
+        if (v instanceof Number || v instanceof Boolean || v instanceof Character) {
+            return String.valueOf(v);
+        }
+        if (v instanceof java.util.List) {
+            java.util.List<?> l = (java.util.List<?>) v;
+            if (l.isEmpty()) return "List[0]";
+            Object f0 = l.get(0);
+            return "List[" + l.size() + "] first="
+                    + (f0 == null ? "null"
+                       : (f0 instanceof String ? dumpBrief(f0) : f0.getClass().getSimpleName()));
+        }
+        return v.getClass().getSimpleName();
     }
 
     private static void put(java.util.Map<String, String> r, String k, String v) {
@@ -483,11 +583,20 @@ public class AwemeHook {
             }
             if (url == null) throw new Exception("没找到视频地址");
             Diag.lastVideoUrl = url;
-            Media.saveVideo(ctx, Hosts.current().filePrefix + id + ".mp4", Media.fetch(url, Hosts.current().referer));
+
+            // 进度：begin 之后悬浮球的环开始转，卡片显示"连接中"
+            String name = Hosts.current().filePrefix + id + ".mp4";
+            Progress.begin(name, "Movies/aplm-dl/" + name);
+            DownloadPanel.show(ctx);
+            byte[] data = Media.fetch(url, Hosts.current().referer, true);
+            Media.saveVideo(ctx, name, data);
+            Progress.finish("Movies/aplm-dl/" + name);
+
             Diag.lastSave = "视频 " + id;
             Diag.saved(true);
             toast(ctx, "已保存：" + brief(aweme));
         } catch (Throwable t) {
+            Progress.fail(t.getMessage());
             Diag.error("save", t);
             Diag.saved(false);
             XposedBridge.log(TAG + ": save failed " + t);

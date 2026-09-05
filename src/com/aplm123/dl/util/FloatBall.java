@@ -13,6 +13,8 @@ import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
+import com.aplm123.dl.ui.ProgressRing;
+
 /**
  * 诊断悬浮球。
  *
@@ -48,21 +50,12 @@ public final class FloatBall {
         int size = dp(act, SIZE_DP);
         int margin = dp(act, MARGIN_DP);
 
-        TextView ball = new TextView(act);
+        // 自绘的进度环。下载中显示红色弧 + 百分比，空闲显示「诊」。
+        // 换掉原来的 TextView 是因为进度环要在"确定进度"与"不确定态旋转"
+        // 之间切换，叠 ProgressBar + TextView 还得同步显隐，一个 onDraw 更短。
+        ProgressRing ball = new ProgressRing(act);
         ball.setTag(TAG_KEY);
-        ball.setText("诊");
-        ball.setTextColor(Color.WHITE);
-        ball.setTextSize(13);
-        ball.setTypeface(Typeface.DEFAULT_BOLD);
-        ball.setGravity(Gravity.CENTER);
-        ball.setAlpha(0.82f);
         ball.setElevation(dp(act, 8));
-
-        GradientDrawable bg = new GradientDrawable();
-        bg.setShape(GradientDrawable.OVAL);
-        bg.setColor(0xcc0e9c78);
-        bg.setStroke(dp(act, 1), 0x66ffffff);
-        ball.setBackground(bg);
 
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                 size, size, Gravity.END | Gravity.CENTER_VERTICAL);
