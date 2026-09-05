@@ -17,11 +17,14 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
+
+import androidx.constraintlayout.widget.ConstraintLayout;
 
 import com.aplm123.dl.FeatureRegistry;
 import com.aplm123.dl.PlatformRegistry;
@@ -187,7 +190,9 @@ public final class MainActivity extends Activity {
 
     public String listMode() {
         SharedPreferences p = prefs();
-        return p == null ? Palette.MODE_CAROUSEL : p.getString(Palette.KEY_LIST_MODE, Palette.MODE_CAROUSEL);
+        // 默认竖列。原默认是轮播：13 张 dp(160) 卡横排共 ~2080dp，
+        // 而当时没有横向滚动容器，首屏直接裁在第二张，看上去就是错位。
+        return p == null ? Palette.MODE_LIST : p.getString(Palette.KEY_LIST_MODE, Palette.MODE_LIST);
     }
 
     public Holder snapshot() {
@@ -276,7 +281,9 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 carouselMode ? cardWidth : LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(8);
+        // 轮播模式下靠 rightMargin 拉开间距，竖列模式靠 bottomMargin；
+        // 两边同时置位会在横向时多出一截底部空白，使卡片与卡内缩进看着不对称。
+        lp.bottomMargin = carouselMode ? 0 : dp(8);
         lp.rightMargin = carouselMode ? dp(8) : 0;
         parent.addView(row, lp);
         return card;
@@ -540,45 +547,54 @@ public final class MainActivity extends Activity {
         rootColumn.addView(subtitleText);
 
         headerDivider = new View(this); headerDivider.setBackground(dividerBackground());
-        LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
-        divLp.topMargin = dp(10); divLp.bottomMargin = dp(10);
-        rootColumn.addView(headerDivider, divLp);
+        rootColumn.addView(headerDivider, dividerLp());
 
         // 状态卡
         statusCard = new CustomCardView(this);
         statusCard.setRadius(dpf(16));
         statusCard.setCardBackgroundColor(Palette.CARD);
         statusCard.setCardElevation(dpf(2));
+        // CardView 默认 preventCornerOverlap=true，会按 (1-cos45°)×radius ≈ 4.7dp 给内容
+        // 额外加一层 padding。三张卡都关掉，卡内缩进就只由 pad 决定，不再叠加隐形量。
+        statusCard.setPreventCornerOverlap(false);
+        statusCard.setUseCompatPadding(false);
         statusPanel = new CustomConstraintLayout(this);
         statusColumn = new LinearLayout(this);
         statusColumn.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(14);
         statusColumn.setPadding(pad, pad, pad, pad);
         stateText = makeBody(this, "", 13, Palette.TEXT_MAIN, Integer.valueOf(Palette.ACCENT), true);
-        statusColumn.addView(stateText);
+        // 带背景的状态药丸：LinearLayout 竖向的默认 LayoutParams 是 MATCH_PARENT×WRAP_CONTENT，
+        // 不改的话绿底色块会横贯整行，看着像 banner 而不是标签。
+        statusColumn.addView(stateText, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
         hostCountText = makeBody(this, "", 13, Palette.TEXT_SUB, null, false);
         statusColumn.addView(hostCountText);
         hostListText = makeBody(this, "", 12, Palette.TEXT_SUB, null, false);
         statusColumn.addView(hostListText);
         statusDivider = new View(this); statusDivider.setBackground(dividerBackground());
-        statusColumn.addView(statusDivider, divLp);
+        statusColumn.addView(statusDivider, dividerLp());
         wardCountText = makeBody(this, "", 13, Palette.TEXT_SUB, null, false);
         statusColumn.addView(wardCountText);
         wardProgress = new ProgressParticleView(this);
         statusColumn.addView(wardProgress,
                 new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(16)));
-        statusPanel.addView(statusColumn);
+        // ConstraintLayout 里未加约束的 child 会退化成 WRAP_CONTENT 并贴到 (0,0)：
+        // 状态卡内容宽度会按最长一行文本收缩，和下面两张卡的 MATCH_PARENT 内容对不齐。
+        statusPanel.addView(statusColumn, new ConstraintLayout.LayoutParams(
+                ConstraintLayout.LayoutParams.MATCH_PARENT,
+                ConstraintLayout.LayoutParams.WRAP_CONTENT));
         statusCard.addView(statusPanel);
-        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        cardLp.bottomMargin = dp(12);
-        rootColumn.addView(statusCard, cardLp);
+        rootColumn.addView(statusCard, cardLp());
 
         // 开关卡
         switchCard = new CustomCardView(this);
         switchCard.setRadius(dpf(16));
         switchCard.setCardBackgroundColor(Palette.CARD);
+        switchCard.setCardElevation(dpf(2));
+        switchCard.setPreventCornerOverlap(false);
+        switchCard.setUseCompatPadding(false);
         switchColumn = new LinearLayout(this);
         switchColumn.setOrientation(LinearLayout.VERTICAL);
         switchColumn.setPadding(pad, pad, pad, pad);
@@ -597,7 +613,7 @@ public final class MainActivity extends Activity {
         switchRow.addView(masterSwitch);
         switchColumn.addView(switchRow);
         switchDivider = new View(this); switchDivider.setBackground(dividerBackground());
-        switchColumn.addView(switchDivider, divLp);
+        switchColumn.addView(switchDivider, dividerLp());
         qualityText = makeBody(this, "", 13, Palette.ACCENT, null, false);
         qualityText.setClickable(true);
         qualityText.setOnClickListener(new View.OnClickListener() {
@@ -613,31 +629,70 @@ public final class MainActivity extends Activity {
         switchColumn.addView(progressBar,
                 new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(16)));
         switchCard.addView(switchColumn);
-        rootColumn.addView(switchCard, cardLp);
+        rootColumn.addView(switchCard, cardLp());
 
         // 功能列表卡
         listCard = new CustomCardView(this);
         listCard.setRadius(dpf(16));
         listCard.setCardBackgroundColor(Palette.CARD);
-        listHolder = new FrameLayout(this);
+        listCard.setCardElevation(dpf(2));
+        listCard.setPreventCornerOverlap(false);
+        listCard.setUseCompatPadding(false);
         listColumn = new LinearLayout(this);
         listColumn.setOrientation(LinearLayout.VERTICAL);
         listColumn.setPadding(pad, pad, pad, pad);
-        listHolder.addView(listColumn);
+        // 轮播模式下 listColumn 改横向，13 张 dp(160) 的卡共 ~2080dp，远超屏宽：
+        // 不包横向滚动容器时，第三张之后全被裁在屏外。
+        // HorizontalScrollView 是 FrameLayout 子类，直接用 listHolder 字段接，不新增字段
+        //（字段数要与 Dyyds 的 40 对齐）。
+        // fillViewport 使竖列模式下 listColumn 仍能拿到整个视口宽，行的 MATCH_PARENT 不会塌缩。
+        HorizontalScrollView listScroll = new HorizontalScrollView(this);
+        listScroll.setFillViewport(true);
+        listScroll.setHorizontalScrollBarEnabled(false);
+        listScroll.addView(listColumn, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT));
+        listHolder = listScroll;
         listCard.addView(listHolder);
-        rootColumn.addView(listCard, cardLp);
+        rootColumn.addView(listCard, cardLp());
 
         listDivider = new View(this); listDivider.setBackground(dividerBackground());
-        rootColumn.addView(listDivider, divLp);
+        rootColumn.addView(listDivider, dividerLp());
         versionText = makeBody(this, "", 12, Palette.TEXT_SUB, null, false);
         rootColumn.addView(versionText);
         footerDivider = new View(this); footerDivider.setBackground(dividerBackground());
-        rootColumn.addView(footerDivider, divLp);
+        rootColumn.addView(footerDivider, dividerLp());
         footerText = makeBody(this, "", 12, Palette.TEXT_DIM, null, false);
         rootColumn.addView(footerText);
 
         ScrollView scroll = new ScrollView(this);
-        scroll.addView(rootColumn);
+        scroll.addView(rootColumn, new ScrollView.LayoutParams(
+                ScrollView.LayoutParams.MATCH_PARENT,
+                ScrollView.LayoutParams.WRAP_CONTENT));
         return scroll;
+    }
+
+    /**
+     * 分割线 LayoutParams。每次新建——
+     * 原先一个 divLp 实例被 5 条分割线共用，而它们分属三个不同的 LinearLayout。
+     * LayoutParams 是 per-child 状态，addView 后五个 child 的 mLayoutParams 指向同一对象，
+     * 任何一处对 margin 的后续修改都会串到其余四条。目前代码路径上未观测到具体失效，
+     * 但这是造成间距不一致的潜在陷阱，顺手拆开。
+     */
+    private LinearLayout.LayoutParams dividerLp() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
+        lp.topMargin = dp(10);
+        lp.bottomMargin = dp(10);
+        return lp;
+    }
+
+    /** 卡片 LayoutParams。同样不共用实例，理由同 dividerLp()。 */
+    private LinearLayout.LayoutParams cardLp() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(12);
+        return lp;
     }
 }
