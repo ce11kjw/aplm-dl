@@ -22,8 +22,6 @@ import android.widget.LinearLayout;
 import android.widget.RelativeLayout;
 import android.widget.TextView;
 
-import androidx.constraintlayout.widget.ConstraintLayout;
-
 import com.aplm123.dl.hooks.AwemeHook;
 import com.aplm123.dl.hooks.Diag;
 import com.aplm123.dl.hooks.Settings;
@@ -145,11 +143,10 @@ public final class SharePanelHook {
     private static void addRow(ViewGroup group, View row) {
         int margin = dp(group, 12);
 
-        // ConstraintLayout 必须最先判 —— 它既不是 LinearLayout 也不是 FrameLayout，
-        // 落到后面任何一支都会丢 gravity。
-        if (group instanceof ConstraintLayout) {
-            addToConstraint((ConstraintLayout) group, row, margin);
-            return;
+        // ConstraintLayout 必须最先判，而且不能用 instanceof（详见 isConstraint 的注释）。
+        if (isConstraint(group)) {
+            if (addToConstraint(group, row, margin)) return;
+            // 反射失败才往下走兼容路径
         }
 
         if (group instanceof LinearLayout) {
@@ -198,49 +195,98 @@ public final class SharePanelHook {
     }
 
     /**
-     * ConstraintLayout 专用分支。
+     * 是不是 ConstraintLayout —— 按**类名字符串**判，不用 instanceof。
      *
-     * ❌ v1.3.3 把它归入 FrameLayout 分支是错的：ConstraintLayout 不是 FrameLayout 子类，
-     * 传 FrameLayout.LayoutParams 会被 generateLayoutParams() 转成
-     * ConstraintLayout.LayoutParams，而后者**没有 gravity 概念**，gravity 直接丢弃。
-     * 结果无约束 child 退化为 WRAP_CONTENT 并贴到 (0,0)，也就是面板左上角。
-     * 真机日志已证实：命中容器 ConstraintLayout，落点“Gravity.BOTTOM 钉底”但位置不对。
+     * ❌ v1.6 用 `group instanceof ConstraintLayout` 永远为 false，真机日志已证实：
+     * 命中容器是 ConstraintLayout，但落点仍报“Gravity.BOTTOM 钉底”。
      *
-     * 此处按 Config.rowPosition() 三档给显式约束。
+     * 原因是跳不过去的 Xposed 坑：**同名类跳 ClassLoader 不是同一个类**。
+     * group 是宿主拖音的实例，其 ConstraintLayout 由宿主 ClassLoader 加载；
+     * 而模块代码里写的 ConstraintLayout 解析到模块自己打包的那个 androidx 类，
+     * 由模块 ClassLoader 加载。两个 Class 对象身份不同，instanceof 必然 false。
+     *
+     * 对比：LinearLayout / RelativeLayout / FrameLayout 是 android.widget.*，
+     * 由 BootClassLoader 加载，模块与宿主共享同一 Class，所以那几支 instanceof 有效。
+     * 只有 androidx 这种打包进 APK 的库才踩这个坑。
      */
-    private static void addToConstraint(ConstraintLayout parent, View row, int margin) {
-        ConstraintLayout.LayoutParams lp = new ConstraintLayout.LayoutParams(
-                ConstraintLayout.LayoutParams.MATCH_PARENT,
-                ConstraintLayout.LayoutParams.WRAP_CONTENT);
-        lp.leftToLeft = ConstraintLayout.LayoutParams.PARENT_ID;
-        lp.rightToRight = ConstraintLayout.LayoutParams.PARENT_ID;
-        lp.leftMargin = lp.rightMargin = margin;
+    private static boolean isConstraint(View v) {
+        for (Class<?> c = v.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+            if (CL_NAME.equals(c.getName())) return true;
+        }
+        return false;
+    }
 
-        int mode = Config.rowPosition(parent.getContext());
-        if (mode == Config.POS_TOP) {
-            lp.topToTop = ConstraintLayout.LayoutParams.PARENT_ID;
-            lp.topMargin = margin;
-            Diag.lastInjectMode = "ConstraintLayout 顶部";
-        } else if (mode == Config.POS_BOTTOM) {
-            lp.bottomToBottom = ConstraintLayout.LayoutParams.PARENT_ID;
-            lp.bottomMargin = margin;
-            Diag.lastInjectMode = "ConstraintLayout 钉底";
-        } else {
-            // 默认：接在面板内最底部那个 child 下方，不遮挡原有内容
-            View anchor = lowestChild(parent);
-            if (anchor != null) {
-                if (anchor.getId() == View.NO_ID) anchor.setId(View.generateViewId());
-                lp.topToBottom = anchor.getId();
-                lp.topMargin = dp(parent, 6);
-                Diag.lastInjectMode = "ConstraintLayout 跟随最后一行 ("
-                        + anchor.getClass().getSimpleName() + ")";
+    private static final String CL_NAME = "androidx.constraintlayout.widget.ConstraintLayout";
+
+    /**
+     * ConstraintLayout 专用分支。全程反射 —— 必须用**宿主那个**
+     * ConstraintLayout$LayoutParams，用模块自带的会在 addView 时被
+     * checkLayoutParams() 判为不兼容，转成无约束的默认值。
+     *
+     * androidx 不混淆（它是库，宿主 R8 不改其公开字段名），所以字段名稳定。
+     * PARENT_ID 常量值是 0。
+     *
+     * @return 是否成功。false 时调用方走兼容路径。
+     */
+    private static boolean addToConstraint(ViewGroup parent, View row, int margin) {
+        try {
+            Class<?> lpClass = parent.getClass().getClassLoader()
+                    .loadClass(CL_NAME + "$LayoutParams");
+            Object lp = lpClass.getConstructor(int.class, int.class)
+                    .newInstance(ViewGroup.LayoutParams.MATCH_PARENT,
+                                 ViewGroup.LayoutParams.WRAP_CONTENT);
+
+            setInt(lp, "leftToLeft", 0);      // 0 == PARENT_ID
+            setInt(lp, "rightToRight", 0);
+            setInt(lp, "leftMargin", margin);
+            setInt(lp, "rightMargin", margin);
+
+            int mode = Config.rowPosition(parent.getContext());
+            if (mode == Config.POS_TOP) {
+                setInt(lp, "topToTop", 0);
+                setInt(lp, "topMargin", margin);
+                Diag.lastInjectMode = "CL 顶部（反射）";
+            } else if (mode == Config.POS_BOTTOM) {
+                setInt(lp, "bottomToBottom", 0);
+                setInt(lp, "bottomMargin", margin);
+                Diag.lastInjectMode = "CL 钉底（反射）";
             } else {
-                lp.bottomToBottom = ConstraintLayout.LayoutParams.PARENT_ID;
-                lp.bottomMargin = margin;
-                Diag.lastInjectMode = "ConstraintLayout 钉底（无可用锚点）";
+                View anchor = lowestChild(parent);
+                if (anchor != null) {
+                    if (anchor.getId() == View.NO_ID) anchor.setId(View.generateViewId());
+                    setInt(lp, "topToBottom", anchor.getId());
+                    setInt(lp, "topMargin", dp(parent, 6));
+                    setInt(lp, "bottomMargin", margin);
+                    Diag.lastInjectMode = "CL 跟随最后一行（反射，锚点 "
+                            + anchor.getClass().getSimpleName() + "）";
+                } else {
+                    setInt(lp, "bottomToBottom", 0);
+                    setInt(lp, "bottomMargin", margin);
+                    Diag.lastInjectMode = "CL 钉底（反射，无锚点）";
+                }
+            }
+            parent.addView(row, (ViewGroup.LayoutParams) lp);
+            return true;
+        } catch (Throwable t) {
+            Diag.error("clInject", t);
+            Diag.lastInjectMode = "CL 反射失败，走兼容路径: " + t;
+            return false;
+        }
+    }
+
+    /** 沿继承链找字段并赋 int。 */
+    private static void setInt(Object obj, String name, int value) throws Exception {
+        for (Class<?> c = obj.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+            try {
+                java.lang.reflect.Field f = c.getDeclaredField(name);
+                f.setAccessible(true);
+                f.setInt(obj, value);
+                return;
+            } catch (NoSuchFieldException ignored) {
+                // 换父类
             }
         }
-        parent.addView(row, lp);
+        throw new NoSuchFieldException(name + " 不在 " + obj.getClass().getName() + " 的继承链上");
     }
 
     /** 面板内底边最低的可见 child，作为约束锚点。跳过自己。 */

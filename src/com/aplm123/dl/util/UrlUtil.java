@@ -34,10 +34,41 @@ public final class UrlUtil {
         if (u.contains("%2Fplaywm%2F")) {
             u = u.replace("%2Fplaywm%2F", "%2Fplay%2F");
         }
+
+        // 新版抖音改用 query 参数控水印，路径本身已经是 /play/。
+        // v1.6 真机日志里省流档地址带：
+        //   ...&ratio=540p&watermark=1&media_type=4&logo_name=aweme_search_suffix
+        // 旧版只改路径，对这种地址是空操作 —— 切省流会存下带水印的视频。
+        if (u.contains("watermark=1")) {
+            u = u.replace("watermark=1", "watermark=0");
+        }
+        if (u.contains("%26watermark%3D1")) {
+            u = u.replace("%26watermark%3D1", "%26watermark%3D0");
+        }
+        // logo_name 是水印图案名，留着可能仍被服务端重新贴上
+        u = dropParam(u, "logo_name");
+
         // 没动过就说明本来就不带水印，直接返回原串
         if (u.equals(url)) return url;
 
         return raiseRatio(u);
+    }
+
+    /** 删掉一个 query 参数（连其前导 & 一起）。 */
+    private static String dropParam(String url, String key) {
+        int i = url.indexOf("&" + key + "=");
+        if (i >= 0) {
+            int end = url.indexOf('&', i + 1);
+            return (end < 0) ? url.substring(0, i) : url.substring(0, i) + url.substring(end);
+        }
+        i = url.indexOf("?" + key + "=");
+        if (i >= 0) {
+            int end = url.indexOf('&', i + 1);
+            // 首个参数：保留 '?'，把后面的接上
+            return (end < 0) ? url.substring(0, i + 1)
+                             : url.substring(0, i + 1) + url.substring(end + 1);
+        }
+        return url;
     }
 
     /**

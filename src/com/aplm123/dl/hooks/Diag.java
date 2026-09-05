@@ -37,7 +37,7 @@ public final class Diag {
      * PackageInfo（Android 11+ 包可见性限制），只能编译期写死。
      * build.sh 会核对这里与 Manifest 是否一致，不一致直接拒绝出包。
      */
-    public static final String MODULE_VERSION = "1.6";
+    public static final String MODULE_VERSION = "1.7";
     public static final String MODULE_PACKAGE = "com.aplm123.dl";
 
     /** 模块被加载进宿主的时刻，用来判断"这份诊断是本次启动的吗"。 */
@@ -66,6 +66,13 @@ public final class Diag {
     public static volatile String lastPanelClass = "-";
     /** 注入时实际选中的落点策略，用于判断分型逻辑走了哪条分支。 */
     public static volatile String lastInjectMode = "-";
+
+    /** 注入时容器的继承链。跨 ClassLoader 的 instanceof 坑必须可观测。 */
+    public static volatile String lastPanelChain = "-";
+
+    /** 去水印改写前后对比，判断改写是不是空操作。 */
+    public static volatile String lastRewriteBefore = "-";
+    public static volatile String lastRewriteAfter = "-";
 
     /** 缓存里现有多少条作品。 */
     public static volatile int cacheSize;
@@ -203,6 +210,8 @@ public final class Diag {
             ensureHostVersions(ctx);
             r.put("已登记宿主", HostVersions.size() + " 个"
                     + (HostVersions.isLoaded() ? "" : "（未加载）"));
+            r.put("模块 APK 路径", nz(HostVersions.modulePath()));
+            r.put("json 读取", HostVersions.loadError());
             HostVersions.Entry e = HostVersions.of(host);
             if (e == null) {
                 r.put("适配状态", HostVersions.size() == 0
@@ -226,12 +235,11 @@ public final class Diag {
      * 拿不到也无妨：load 内部自己局部异常，of() 仍返回 null，仅少一行信息。
      */
     private static void ensureHostVersions(Context ctx) {
+        // 只走 modulePath 直读 zip。createPackageContext(模块包名) 在
+        // Android 11+ 包可见性下抛异常，v1.6 真机日志证实拿不到。
         try {
-            Context mod = ctx.createPackageContext(MODULE_PACKAGE,
-                    Context.CONTEXT_IGNORE_SECURITY);
-            HostVersions.load(mod);
+            HostVersions.load(null);
         } catch (Throwable ignored) {
-            // 模块包不可见（Android 11+ 可见性限制）时跃过
         }
     }
 
@@ -312,6 +320,8 @@ public final class Diag {
             Map<String, String> r = new LinkedHashMap<>();
             r.put("读取失败", String.valueOf(t));
             r.put("最近取到地址", clip(lastVideoUrl, 300));
+            r.put("去水印前", clip(lastRewriteBefore, 220));
+            r.put("去水印后", clip(lastRewriteAfter, 220));
             return r;
         }
     }
@@ -322,6 +332,7 @@ public final class Diag {
         r.put("判定命中", panelsMatched + " 次");
         r.put("注入成功", rowsInjected + " 次");
         r.put("最近命中容器", lastPanelClass);
+        r.put("容器继承链", lastPanelChain);
         r.put("落点策略", lastInjectMode);
         return r;
     }

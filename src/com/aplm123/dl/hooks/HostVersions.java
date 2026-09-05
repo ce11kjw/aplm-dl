@@ -41,23 +41,72 @@ public final class HostVersions {
 
     private static final Map<String, Entry> BY_ID = new HashMap<>();
     private static volatile boolean loaded;
+    /** 模块 APK 绝对路径，由 MainHook.initZygote 交过来。 */
+    private static volatile String modulePath;
+    /** load 失败原因。诊断里要能看到，不然只知道"0 个"不知道为什么。 */
+    private static volatile String loadError = "-";
 
     private HostVersions() {}
 
-    /** 从模块自身 assets 读 versions.json；只做一次。 */
-    public static synchronized void load(Context moduleCtx) {
+    public static void setModulePath(String p) { modulePath = p; }
+    public static String modulePath() { return modulePath; }
+    public static String loadError() { return loadError; }
+
+    /**
+     * 读 versions.json。两条路径依次试：
+     *   1. modulePath 当 zip 直接读 —— 宿主进程唯一可靠的路子
+     *   2. Context.getAssets() —— 只在模块自己进程里成立
+     *
+     * v1.6 只走 createPackageContext(模块包名)，Android 11+ 包可见性下抛异常，
+     * 真机日志显示「已登记宿主 0 个（未加载）」。
+     * 上一版修 parse() 的花括号配对没用 —— 压根没读到文件，解析器再对也没数据。
+     */
+    public static synchronized void load(Context ctxOrNull) {
         if (loaded) return;
         loaded = true;
+
+        String p = modulePath;
+        if (p == null) {
+            loadError = "modulePath 为空（initZygote 未执行？）";
+        } else {
+            try {
+                java.util.zip.ZipFile zip = new java.util.zip.ZipFile(p);
+                try {
+                    java.util.zip.ZipEntry e = zip.getEntry("assets/versions.json");
+                    if (e == null) {
+                        loadError = "zip 内无 assets/versions.json";
+                    } else {
+                        parse(readAll(zip.getInputStream(e)));
+                        if (!BY_ID.isEmpty()) { loadError = "-"; return; }
+                        loadError = "zip 内 versions.json 解析出 0 条";
+                    }
+                } finally {
+                    zip.close();
+                }
+            } catch (Throwable t) {
+                loadError = "zip 读取失败: " + t;
+            }
+        }
+
+        if (ctxOrNull != null) {
+            try {
+                parse(readAll(ctxOrNull.getAssets().open("versions.json")));
+                if (!BY_ID.isEmpty()) { loadError = "-"; }
+            } catch (Throwable t) {
+                loadError = loadError + " / assets 也失败: " + t;
+            }
+        }
+    }
+
+    private static String readAll(InputStream in) throws java.io.IOException {
         try {
-            InputStream in = moduleCtx.getAssets().open("versions.json");
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] buf = new byte[4096];
             int n;
             while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-            in.close();
-            parse(new String(out.toByteArray(), "UTF-8"));
-        } catch (Throwable ignored) {
-            // assets 读不到就退化为 STATE_UNKNOWN，不影响 hook
+            return new String(out.toByteArray(), "UTF-8");
+        } finally {
+            try { in.close(); } catch (Throwable ignored) { }
         }
     }
 
