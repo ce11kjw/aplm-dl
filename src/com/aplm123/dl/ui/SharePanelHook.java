@@ -25,6 +25,7 @@ import android.widget.TextView;
 import com.aplm123.dl.hooks.AwemeHook;
 import com.aplm123.dl.hooks.Diag;
 import com.aplm123.dl.hooks.Settings;
+import com.aplm123.dl.util.FloatBall;
 
 import java.util.HashSet;
 import java.util.Locale;
@@ -370,14 +371,16 @@ public final class SharePanelHook {
     }
 
     /**
-     * 长按出的菜单。三件事：看诊断、切画质、存音乐。
+     * 长按出的菜单。四件事：看诊断、切画质、存音乐、切悬浮球。
      * 放这里而不是模块 APP 里，因为这些状态只存在于宿主进程。
+     * 诊断展示走 DiagUi —— 悬浮球也用同一套，不重复实现。
      */
     private static void showDiagnostics(final Context ctx, final TextView subtitle) {
         final String[] items = {
             "运行诊断",
             Settings.preferSmall(ctx) ? "画质：省流（点击切高清）" : "画质：高清（点击切省流）",
             "保存背景音乐",
+            Settings.diagBall(ctx) ? "诊断悬浮球：开（点击关）" : "诊断悬浮球：关（点击开）",
             "复制诊断到剪贴板",
         };
         try {
@@ -387,18 +390,25 @@ public final class SharePanelHook {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         switch (which) {
                             case 0:
-                                showReport(ctx);
+                                DiagUi.showReport(ctx);
                                 break;
                             case 1:
                                 boolean small = Settings.togglePreferSmall(ctx);
                                 subtitle.setText(subtitleText(ctx));
-                                toast(ctx, small ? "已切到省流画质" : "已切到高清画质");
+                                DiagUi.toast(ctx, small ? "已切到省流画质" : "已切到高清画质");
                                 break;
                             case 2:
                                 AwemeHook.saveMusic(ctx);
                                 break;
+                            case 3:
+                                boolean on = Settings.toggleDiagBall(ctx);
+                                applyBall(ctx, on);
+                                DiagUi.toast(ctx, on
+                                        ? "悬浮球已开（单击看诊断，长按复制）"
+                                        : "悬浮球已关");
+                                break;
                             default:
-                                copyReport(ctx);
+                                DiagUi.copyReport(ctx);
                         }
                     }
                 })
@@ -408,36 +418,28 @@ public final class SharePanelHook {
         }
     }
 
-    private static void showReport(Context ctx) {
+    /**
+     * 菜单里切完开关后立即生效。
+     * 不等下一次 onResume —— 用户关了还看得见会以为没生效。
+     */
+    private static void applyBall(Context ctx, boolean on) {
+        if (!(ctx instanceof Activity)) return;
+        final Activity act = (Activity) ctx;
         try {
-            new AlertDialog.Builder(ctx)
-                .setTitle("运行诊断")
-                .setMessage(Diag.report())
-                .setPositiveButton("关闭", null)
-                .show();
-        } catch (Throwable t) {
-            XposedBridge.log(TAG + ": report failed " + t);
-        }
-    }
-
-    private static void copyReport(Context ctx) {
-        try {
-            android.content.ClipboardManager cm = (android.content.ClipboardManager)
-                    ctx.getSystemService(Context.CLIPBOARD_SERVICE);
-            cm.setPrimaryClip(android.content.ClipData.newPlainText("aplm-dl", Diag.report()));
-            toast(ctx, "诊断已复制");
-        } catch (Throwable t) {
-            toast(ctx, "复制失败：" + t.getMessage());
-        }
-    }
-
-    private static void toast(final Context ctx, final String msg) {
-        MAIN.post(new Runnable() {
-            @Override public void run() {
-                android.widget.Toast.makeText(ctx, "aplm下载: " + msg,
-                        android.widget.Toast.LENGTH_SHORT).show();
+            if (on) {
+                FloatBall.attach(act,
+                        new Runnable() {
+                            @Override public void run() { DiagUi.showReport(act); }
+                        },
+                        new Runnable() {
+                            @Override public void run() { DiagUi.copyReport(act); }
+                        });
+            } else {
+                FloatBall.detach(act);
             }
-        });
+        } catch (Throwable t) {
+            Diag.error("ballToggle", t);
+        }
     }
 
     /** AlertDialog 需要 Activity Context，面板的 Context 可能是 ContextThemeWrapper。 */

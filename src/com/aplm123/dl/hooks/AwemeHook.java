@@ -21,9 +21,11 @@ import de.robv.android.xposed.XposedHelpers;
 import de.robv.android.xposed.callbacks.XC_LoadPackage;
 
 import com.aplm123.dl.util.Media;
+import com.aplm123.dl.util.FloatBall;
 import com.aplm123.dl.store.Ward;
 import com.aplm123.dl.store.WardDatabase;
 import com.aplm123.dl.store.WardEntity;
+import com.aplm123.dl.ui.DiagUi;
 import com.aplm123.dl.ui.SharePanelHook;
 
 /**
@@ -198,7 +200,10 @@ public class AwemeHook {
         return lastSeen;
     }
 
-    /** Activity 只用于取得宿主 Context，按钮由 SharePanelHook 负责。 */
+    /**
+     * Activity 用于取得宿主 Context，并挂诊断悬浮球。
+     * 保存按钮仍由 SharePanelHook 负责。
+     */
     private static void hookActivityLifecycle() {
         if (activityHookInstalled) return;
         activityHookInstalled = true;
@@ -206,8 +211,34 @@ public class AwemeHook {
             @Override protected void afterHookedMethod(MethodHookParam p) {
                 Activity a = (Activity) p.thisObject;
                 ensureFinder(a);
+                mountDiagBall(a);
             }
         });
+    }
+
+    /**
+     * 诊断悬浮球。挂在每个 onResume —— FloatBall.attach 自己去重，
+     * 而宿主切 Activity 后 DecorView 换了，不重新挂就不见了。
+     *
+     * 开关关掉时主动 detach，不然已经贴上去的那个要等 Activity 重建才消失。
+     * 整体包 try —— 诊断 UI 出任何问题都不得影响保存功能。
+     */
+    private static void mountDiagBall(final Activity a) {
+        try {
+            if (!Settings.diagBall(a)) {
+                FloatBall.detach(a);
+                return;
+            }
+            FloatBall.attach(a,
+                    new Runnable() {
+                        @Override public void run() { DiagUi.showReport(a); }
+                    },
+                    new Runnable() {
+                        @Override public void run() { DiagUi.copyReport(a); }
+                    });
+        } catch (Throwable t) {
+            Diag.error("diagBall", t);
+        }
     }
 
     /** 当前作品是否取得到。给面板判断按钮文案用。 */

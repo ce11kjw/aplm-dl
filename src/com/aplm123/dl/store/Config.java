@@ -25,6 +25,7 @@ public final class Config {
     public static final String KEY_QUALITY = "quality";       // 0 高清 / 1 省流
     public static final String KEY_SUBDIR = "subdir";
     public static final String KEY_PANEL_ROW = "panel_row";
+    public static final String KEY_DIAG_BALL = "diag_ball";   // 诊断悬浮球
 
     /** 画质档位，与 Dyyds/Dyoo 的 downloadQuality 语义一致。 */
     public static final int QUALITY_HIGH = 0;
@@ -110,4 +111,5 @@ public final class Config {
     public static boolean dewatermark(Context ctx) { return flag(ctx, KEY_DEWATERMARK, true); }
     public static boolean livePhoto(Context ctx) { return flag(ctx, KEY_LIVE_PHOTO, true); }
     public static boolean panelRow(Context ctx) { return flag(ctx, KEY_PANEL_ROW, true); }
+    public static boolean diagBall(Context ctx) { return flag(ctx, KEY_DIAG_BALL, true); }
 }

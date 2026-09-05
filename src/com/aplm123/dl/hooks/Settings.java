@@ -13,6 +13,7 @@ import android.content.SharedPreferences;
 public final class Settings {
     private static final String PREFS = "aplm_dl_cfg";
     private static final String KEY_PREFER_SMALL = "prefer_small";
+    private static final String KEY_DIAG_BALL = "diag_ball";
 
     private static volatile SharedPreferences prefs;
 
@@ -52,6 +53,27 @@ public final class Settings {
         if (p == null) return false;
         boolean next = !p.getBoolean(KEY_PREFER_SMALL, false);
         p.edit().putBoolean(KEY_PREFER_SMALL, next).apply();
+        return next;
+    }
+
+    /**
+     * 诊断悬浮球。默认开。
+     *
+     * 为什么默认开：诊断原先只能从分享面板那行长按进入，而“面板没匹配上、
+     * 那行根本没出现”恰好是最需要看诊断的场景 —— 入口自身依赖被诊断的对象，
+     * 构成死锁。悬浮球挂在 DecorView 上，不依赖任何宿主容器匹配。
+     */
+    public static boolean diagBall(Context ctx) {
+        SharedPreferences p = of(ctx);
+        return p == null || p.getBoolean(KEY_DIAG_BALL, true);
+    }
+
+    /** 切换诊断悬浮球，返回切换后的值。 */
+    public static boolean toggleDiagBall(Context ctx) {
+        SharedPreferences p = of(ctx);
+        if (p == null) return true;
+        boolean next = !p.getBoolean(KEY_DIAG_BALL, true);
+        p.edit().putBoolean(KEY_DIAG_BALL, next).apply();
         return next;
     }
 }
