@@ -20,6 +20,18 @@ cd /opt/aplm-dl
 OUT=out
 VER=$(grep -oP 'versionName="\K[^"]+' AndroidManifest.xml)
 
+# Diag.MODULE_VERSION 与 Manifest 必须一致。
+#
+# 宿主进程拿不到模块自己的 PackageInfo（Android 11+ 包可见性限制），
+# 诊断报告里的模块版本只能编译期写死。它一旦跟 Manifest 脱节，
+# 用户发来的日志就会指向错的版本 —— 比没有版本号更坑。
+DIAG_VER=$(grep -oP 'MODULE_VERSION = "\K[^"]+' src/com/aplm123/dl/hooks/Diag.java)
+[ "$DIAG_VER" = "$VER" ] || {
+    echo "版本不一致：Manifest=$VER  Diag.MODULE_VERSION=$DIAG_VER" >&2
+    echo "  诊断报告会报错版本，拒绝出包" >&2
+    exit 1
+}
+
 # xposed-api 只做编译期依赖：运行时由框架注入，打进 dex 会和框架实现冲突
 XPOSED=libs/xposed-api-82.jar
 # DexKit 及其 Kotlin 运行时必须打进 dex —— 宿主进程里没有这些类

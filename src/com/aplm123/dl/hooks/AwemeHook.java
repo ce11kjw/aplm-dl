@@ -420,11 +420,14 @@ public class AwemeHook {
                 if (url != null) XposedBridge.log(TAG + ": fallback to player url");
             }
             if (url == null) throw new Exception("没找到视频地址");
+            Diag.lastVideoUrl = url;
             Media.saveVideo(ctx, Hosts.current().filePrefix + id + ".mp4", Media.fetch(url, Hosts.current().referer));
             Diag.lastSave = "视频 " + id;
+            Diag.saved(true);
             toast(ctx, "已保存：" + brief(aweme));
         } catch (Throwable t) {
             Diag.error("save", t);
+            Diag.saved(false);
             XposedBridge.log(TAG + ": save failed " + t);
             // 读不出地址说明字段名猜错了，把真实结构打出来供适配
             if (!dumped) {
@@ -451,10 +454,12 @@ public class AwemeHook {
                 }
                 ok++;
             } catch (Throwable t) {
+                Diag.error("item" + i, t);
                 XposedBridge.log(TAG + ": item " + i + " failed " + t);
             }
         }
         Diag.lastSave = "图集 " + ok + "/" + items.size() + (live > 0 ? "（含 " + live + " 实况）" : "");
+        Diag.saved(ok > 0);
         toast(ctx, "已保存 " + ok + " 项" + (live > 0 ? "（含 " + live + " 实况）" : "")
                 + " · " + brief(aweme));
     }

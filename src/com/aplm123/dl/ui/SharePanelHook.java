@@ -152,6 +152,9 @@ public final class SharePanelHook {
                 ViewGroup column = findVerticalAncestor(parent);
                 if (column != null) { addRow(column, row); return; }
                 lp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+                Diag.lastInjectMode = "横向 LinearLayout（降级为一列）";
+            } else {
+                Diag.lastInjectMode = "竖向 LinearLayout（append）";
             }
             lp.leftMargin = lp.rightMargin = margin;
             lp.topMargin = dp(group, 6);
@@ -166,6 +169,7 @@ public final class SharePanelHook {
                     ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.addRule(RelativeLayout.ALIGN_PARENT_BOTTOM);
             lp.leftMargin = lp.rightMargin = lp.bottomMargin = margin;
+            Diag.lastInjectMode = "RelativeLayout（靠底）";
             group.addView(row, lp);
             return;
         }
@@ -182,6 +186,7 @@ public final class SharePanelHook {
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         lp.leftMargin = lp.rightMargin = lp.bottomMargin = margin;
+        Diag.lastInjectMode = "Gravity.BOTTOM 钉底 (" + group.getClass().getSimpleName() + ")";
         group.addView(row, lp);
     }
 
