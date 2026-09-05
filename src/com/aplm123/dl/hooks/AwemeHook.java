@@ -237,7 +237,13 @@ public class AwemeHook {
                         // 判断放在回调内部而非 attach 时，因为球只挂一次，
                         // 而状态是随时变的。
                         @Override public void run() {
-                            if (Progress.state() != Progress.IDLE) {
+                            // ❌ 原判断是 state() != IDLE：下载完成后 state 变 DONE
+                            // 且**永不回到 IDLE**，于是只要成功下载过一次，
+                            // 悬浮球就永久指向下载卡片，诊断再也点不出来。
+                            // 这与 v1.4 修掉的死锁同型（入口自身依赖被诊断的对象），
+                            // 我在 v1.8 又亲手造了一个。改用 active()：
+                            // 只在 CONNECTING/RUNNING 时开卡片。
+                            if (Progress.active()) {
                                 DownloadPanel.show(a);
                             } else {
                                 DiagUi.showReport(a);
