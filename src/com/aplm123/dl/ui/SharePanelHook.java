@@ -6,14 +6,20 @@ import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.DialogInterface;
 import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
+import android.widget.AdapterView;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.RelativeLayout;
 import android.widget.TextView;
 
 import com.aplm123.dl.hooks.AwemeHook;
@@ -62,10 +68,17 @@ public final class SharePanelHook {
      */
     private static final WeakHashMap<View, Boolean> DONE = new WeakHashMap<>();
 
-    /** 抖音亮色面板配色。 */
-    private static final int TEXT_PRIMARY = 0xff161823;
-    private static final int TEXT_SECOND = 0xff8a8b91;
-    private static final int DIVIDER = 0x14000000;
+    /**
+     * 面板配色。两套——
+     * 拖到底部的分享面板在亮色与深色主题下背景差很大，
+     * 写死近黑色文字在深色面板上基本看不见。运行时采样背景后选。
+     */
+    private static final int LIGHT_PRIMARY = 0xff161823;
+    private static final int LIGHT_SECOND = 0xff8a8b91;
+    private static final int LIGHT_DIVIDER = 0x14000000;
+    private static final int DARK_PRIMARY = 0xffe8e8ec;
+    private static final int DARK_SECOND = 0xff9a9aa2;
+    private static final int DARK_DIVIDER = 0x1fffffff;
 
     private SharePanelHook() {}
 
@@ -103,7 +116,7 @@ public final class SharePanelHook {
         Diag.panelMatched(group.getClass().getName());
 
         try {
-            group.addView(createSaveRow(group));
+            addRow(group, createSaveRow(group));
             synchronized (DONE) {
                 if (root != null) DONE.put(root, Boolean.TRUE);
             }
@@ -113,6 +126,81 @@ public final class SharePanelHook {
             Diag.error("inject", t);
             XposedBridge.log(TAG + ": add row failed " + t);
         }
+    }
+
+    /**
+     * 按容器类型选插入方式。
+     *
+     * 原先无条件 group.addView(row)，在三类容器上都会错位：
+     *   FrameLayout        —— child 默认堆在左上角，直接盖住面板内容
+     *   RelativeLayout     —— 无规则时同样堆左上角
+     *   横向 LinearLayout  —— 整行被当成一列挤进去，挤窄原有按钮
+     * 抖音面板外层常是 WrapSizeLinearLayout（竖向），但匹配也会
+     * 命中 ConstraintLayout / FrameLayout 子容器，必须分型处理。
+     */
+    private static void addRow(ViewGroup group, View row) {
+        int margin = dp(group, 12);
+
+        if (group instanceof LinearLayout) {
+            LinearLayout parent = (LinearLayout) group;
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (parent.getOrientation() == LinearLayout.HORIZONTAL) {
+                // 横向容器塞不下一整行，改插到它的竖向祖先上。
+                ViewGroup column = findVerticalAncestor(parent);
+                if (column != null) { addRow(column, row); return; }
+                lp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+            }
+            lp.leftMargin = lp.rightMargin = margin;
+            lp.topMargin = dp(group, 6);
+            lp.bottomMargin = margin;
+            parent.addView(row, lp);
+            return;
+        }
+
+        if (group instanceof RelativeLayout) {
+            RelativeLayout.LayoutParams lp = new RelativeLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.addRule(RelativeLayout.ALIGN_PARENT_BOTTOM);
+            lp.leftMargin = lp.rightMargin = lp.bottomMargin = margin;
+            group.addView(row, lp);
+            return;
+        }
+
+        // FrameLayout 及其子类（含 ConstraintLayout 以外的绝大多数容器）：
+        // 靠 gravity 钉到底部，不给 gravity 就会叠在左上角。
+        // ConstraintLayout 不是 FrameLayout 子类，但它的 LayoutParams 能接受
+        // MarginLayoutParams，未加约束时位置不可控 —— 故先向上找竖向容器。
+        ViewGroup column = findVerticalAncestor(group);
+        if (column != null) { addRow(column, row); return; }
+
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        lp.leftMargin = lp.rightMargin = lp.bottomMargin = margin;
+        group.addView(row, lp);
+    }
+
+    /**
+     * 向上找最近的竖向 LinearLayout（不越过 Dialog 根）。
+     * 找到就把整行 append 到底部，这是唯一不会遮挡原有内容的位置。
+     */
+    private static ViewGroup findVerticalAncestor(View from) {
+        ViewParent p = from.getParent();
+        for (int i = 0; i < 4 && p instanceof ViewGroup; i++) {
+            ViewGroup g = (ViewGroup) p;
+            if (g instanceof LinearLayout
+                    && ((LinearLayout) g).getOrientation() == LinearLayout.VERTICAL
+                    && g.findViewWithTag(MARK) == null) {
+                return g;
+            }
+            if (g instanceof AdapterView) return null;   // 列表项不能动
+            p = g.getParent();
+        }
+        return null;
     }
 
     /**
@@ -179,6 +267,13 @@ public final class SharePanelHook {
         final Activity activity = findActivity(panel);
         final Context target = activity != null ? activity : context;
 
+        // 先定色：抖音分享面板跟系统主题变亮/深色，
+        // 写死近黑色文字在深色面板上看不见。
+        boolean dark = isDarkPanel(panel);
+        int colorPrimary = dark ? DARK_PRIMARY : LIGHT_PRIMARY;
+        int colorSecond = dark ? DARK_SECOND : LIGHT_SECOND;
+        int colorDivider = dark ? DARK_DIVIDER : LIGHT_DIVIDER;
+
         LinearLayout row = new LinearLayout(context);
         row.setTag(MARK);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -191,13 +286,13 @@ public final class SharePanelHook {
 
         GradientDrawable background = new GradientDrawable();
         background.setColor(Color.TRANSPARENT);
-        background.setStroke(dp(panel, 1), DIVIDER);
+        background.setStroke(dp(panel, 1), colorDivider);
         background.setCornerRadius(dp(panel, 10));
         row.setBackground(background);
 
         ImageView icon = new ImageView(context);
         icon.setImageResource(android.R.drawable.stat_sys_download_done);
-        icon.setColorFilter(TEXT_PRIMARY);
+        icon.setColorFilter(colorPrimary);
         LinearLayout.LayoutParams iconParams =
                 new LinearLayout.LayoutParams(dp(panel, 24), dp(panel, 24));
         iconParams.rightMargin = dp(panel, 14);
@@ -209,13 +304,16 @@ public final class SharePanelHook {
         TextView title = new TextView(context);
         title.setText("保存到相册");
         title.setTextSize(16);
-        title.setTextColor(TEXT_PRIMARY);
+        title.setTextColor(colorPrimary);
         labels.addView(title);
 
         final TextView subtitle = new TextView(context);
         subtitle.setText(subtitleText(target));
         subtitle.setTextSize(11);
-        subtitle.setTextColor(TEXT_SECOND);
+        subtitle.setTextColor(colorSecond);
+        // 副标题可能很长（含画质/类型/提示），不限行会把整行撑高。
+        subtitle.setMaxLines(1);
+        subtitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
         labels.addView(subtitle);
 
         row.addView(labels, new LinearLayout.LayoutParams(
@@ -233,6 +331,33 @@ public final class SharePanelHook {
             }
         });
         return row;
+    }
+
+    /**
+     * 面板是否深色。从自身往上找第一个不透明的纯色背景取亮度；
+     * 都拿不到就看系统夜间模式配置（抖音面板跟系统）。
+     */
+    private static boolean isDarkPanel(View from) {
+        View v = from;
+        for (int i = 0; i < 5 && v != null; i++) {
+            Drawable bg = v.getBackground();
+            if (bg instanceof ColorDrawable) {
+                int c = ((ColorDrawable) bg).getColor();
+                if (Color.alpha(c) > 0x60) {
+                    return (0.299d * Color.red(c) + 0.587d * Color.green(c)
+                            + 0.114d * Color.blue(c)) < 128d;
+                }
+            }
+            ViewParent p = v.getParent();
+            v = (p instanceof View) ? (View) p : null;
+        }
+        try {
+            int mode = from.getResources().getConfiguration().uiMode
+                    & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+            return mode == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     /** 副标题反映当前状态：拿不到作品要直说，别让用户点了才发现。 */
