@@ -22,9 +22,12 @@ import android.widget.LinearLayout;
 import android.widget.RelativeLayout;
 import android.widget.TextView;
 
+import androidx.constraintlayout.widget.ConstraintLayout;
+
 import com.aplm123.dl.hooks.AwemeHook;
 import com.aplm123.dl.hooks.Diag;
 import com.aplm123.dl.hooks.Settings;
+import com.aplm123.dl.store.Config;
 import com.aplm123.dl.util.FloatBall;
 
 import java.util.HashSet;
@@ -142,6 +145,13 @@ public final class SharePanelHook {
     private static void addRow(ViewGroup group, View row) {
         int margin = dp(group, 12);
 
+        // ConstraintLayout 必须最先判 —— 它既不是 LinearLayout 也不是 FrameLayout，
+        // 落到后面任何一支都会丢 gravity。
+        if (group instanceof ConstraintLayout) {
+            addToConstraint((ConstraintLayout) group, row, margin);
+            return;
+        }
+
         if (group instanceof LinearLayout) {
             LinearLayout parent = (LinearLayout) group;
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -174,10 +184,7 @@ public final class SharePanelHook {
             return;
         }
 
-        // FrameLayout 及其子类（含 ConstraintLayout 以外的绝大多数容器）：
-        // 靠 gravity 钉到底部，不给 gravity 就会叠在左上角。
-        // ConstraintLayout 不是 FrameLayout 子类，但它的 LayoutParams 能接受
-        // MarginLayoutParams，未加约束时位置不可控 —— 故先向上找竖向容器。
+        // FrameLayout 及其子类：靠 gravity 钉到底部。
         ViewGroup column = findVerticalAncestor(group);
         if (column != null) { addRow(column, row); return; }
 
@@ -188,6 +195,66 @@ public final class SharePanelHook {
         lp.leftMargin = lp.rightMargin = lp.bottomMargin = margin;
         Diag.lastInjectMode = "Gravity.BOTTOM 钉底 (" + group.getClass().getSimpleName() + ")";
         group.addView(row, lp);
+    }
+
+    /**
+     * ConstraintLayout 专用分支。
+     *
+     * ❌ v1.3.3 把它归入 FrameLayout 分支是错的：ConstraintLayout 不是 FrameLayout 子类，
+     * 传 FrameLayout.LayoutParams 会被 generateLayoutParams() 转成
+     * ConstraintLayout.LayoutParams，而后者**没有 gravity 概念**，gravity 直接丢弃。
+     * 结果无约束 child 退化为 WRAP_CONTENT 并贴到 (0,0)，也就是面板左上角。
+     * 真机日志已证实：命中容器 ConstraintLayout，落点“Gravity.BOTTOM 钉底”但位置不对。
+     *
+     * 此处按 Config.rowPosition() 三档给显式约束。
+     */
+    private static void addToConstraint(ConstraintLayout parent, View row, int margin) {
+        ConstraintLayout.LayoutParams lp = new ConstraintLayout.LayoutParams(
+                ConstraintLayout.LayoutParams.MATCH_PARENT,
+                ConstraintLayout.LayoutParams.WRAP_CONTENT);
+        lp.leftToLeft = ConstraintLayout.LayoutParams.PARENT_ID;
+        lp.rightToRight = ConstraintLayout.LayoutParams.PARENT_ID;
+        lp.leftMargin = lp.rightMargin = margin;
+
+        int mode = Config.rowPosition(parent.getContext());
+        if (mode == Config.POS_TOP) {
+            lp.topToTop = ConstraintLayout.LayoutParams.PARENT_ID;
+            lp.topMargin = margin;
+            Diag.lastInjectMode = "ConstraintLayout 顶部";
+        } else if (mode == Config.POS_BOTTOM) {
+            lp.bottomToBottom = ConstraintLayout.LayoutParams.PARENT_ID;
+            lp.bottomMargin = margin;
+            Diag.lastInjectMode = "ConstraintLayout 钉底";
+        } else {
+            // 默认：接在面板内最底部那个 child 下方，不遮挡原有内容
+            View anchor = lowestChild(parent);
+            if (anchor != null) {
+                if (anchor.getId() == View.NO_ID) anchor.setId(View.generateViewId());
+                lp.topToBottom = anchor.getId();
+                lp.topMargin = dp(parent, 6);
+                Diag.lastInjectMode = "ConstraintLayout 跟随最后一行 ("
+                        + anchor.getClass().getSimpleName() + ")";
+            } else {
+                lp.bottomToBottom = ConstraintLayout.LayoutParams.PARENT_ID;
+                lp.bottomMargin = margin;
+                Diag.lastInjectMode = "ConstraintLayout 钉底（无可用锚点）";
+            }
+        }
+        parent.addView(row, lp);
+    }
+
+    /** 面板内底边最低的可见 child，作为约束锚点。跳过自己。 */
+    private static View lowestChild(ViewGroup parent) {
+        View best = null;
+        int bestBottom = -1;
+        for (int i = 0; i < parent.getChildCount(); i++) {
+            View c = parent.getChildAt(i);
+            if (c == null || MARK.equals(c.getTag())) continue;
+            if (c.getVisibility() != View.VISIBLE || c.getHeight() == 0) continue;
+            int bottom = c.getBottom();
+            if (bottom > bestBottom) { bestBottom = bottom; best = c; }
+        }
+        return best;
     }
 
     /**
@@ -386,6 +453,7 @@ public final class SharePanelHook {
             Settings.preferSmall(ctx) ? "画质：省流（点击切高清）" : "画质：高清（点击切省流）",
             "保存背景音乐",
             Settings.diagBall(ctx) ? "诊断悬浮球：开（点击关）" : "诊断悬浮球：关（点击开）",
+            "按钮位置：" + Config.rowPositionText(Config.rowPosition(ctx)) + "（点击切换）",
             "复制诊断到剪贴板",
         };
         try {
@@ -412,6 +480,15 @@ public final class SharePanelHook {
                                         ? "悬浮球已开（单击看诊断，长按复制）"
                                         : "悬浮球已关");
                                 break;
+                            case 4: {
+                                int pos = Config.cycleRowPosition(ctx);
+                                // 拆掉已注入的行并清除去重标记，下次开面板重新按新位置插。
+                                // 不就地改 LayoutParams —— 三档用的是不同约束组合，重建比打补丁可靠。
+                                dropInjectedRow(ctx);
+                                DiagUi.toast(ctx, "按钮位置：" + Config.rowPositionText(pos)
+                                        + "，重新打开分享面板生效");
+                                break;
+                            }
                             default:
                                 DiagUi.copyReport(ctx);
                         }
@@ -420,6 +497,24 @@ public final class SharePanelHook {
                 .show();
         } catch (Throwable t) {
             XposedBridge.log(TAG + ": menu failed " + t);
+        }
+    }
+
+    /**
+     * 拆掉已注入的行，并从 DONE 里移除对应窗口。
+     * 切位置后要能重插，不清 DONE 就会被去重拦住。
+     */
+    private static void dropInjectedRow(Context ctx) {
+        if (!(ctx instanceof Activity)) return;
+        try {
+            View decor = ((Activity) ctx).getWindow().getDecorView();
+            View row = decor.findViewWithTag(MARK);
+            if (row != null && row.getParent() instanceof ViewGroup) {
+                ((ViewGroup) row.getParent()).removeView(row);
+            }
+            synchronized (DONE) { DONE.clear(); }
+        } catch (Throwable t) {
+            Diag.error("dropRow", t);
         }
     }
 

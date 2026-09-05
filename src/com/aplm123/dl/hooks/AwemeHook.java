@@ -241,6 +241,68 @@ public class AwemeHook {
         }
     }
 
+    /** 当前作品的完整信息，给诊断报告用。每项自己兜异常。 */
+    public static java.util.Map<String, String> currentDetail(Context ctx) {
+        java.util.Map<String, String> r = new java.util.LinkedHashMap<>();
+        Object a = pickCurrent();
+        if (a == null) {
+            r.put("取到作品", "否（滑动一下再试）");
+            return r;
+        }
+        r.put("取到作品", "是");
+        r.put("对象类", a.getClass().getName());
+        put(r, "aweme_id", AwemeModel.awemeId(a));
+        put(r, "video_id", AwemeModel.videoId(a));
+        put(r, "描述", AwemeModel.desc(a));
+
+        try {
+            List<AwemeModel.Item> items = AwemeModel.images(a);
+            r.put("图集项数", String.valueOf(items.size()));
+            int live = 0;
+            for (AwemeModel.Item it : items) if (it.isLive()) live++;
+            r.put("其中实况", String.valueOf(live));
+            for (int i = 0; i < items.size() && i < 3; i++) {
+                put(r, "图" + (i + 1), items.get(i).image);
+                if (items.get(i).video != null) put(r, "图" + (i + 1) + "动态", items.get(i).video);
+            }
+        } catch (Throwable t) {
+            r.put("图集", "读取失败 " + t);
+        }
+
+        // 两档画质都算：看得出取址是不是只有一路能成
+        try { put(r, "高清地址", AwemeModel.videoUrl(a, false)); }
+        catch (Throwable t) { r.put("高清地址", "失败 " + t); }
+        try { put(r, "省流地址", AwemeModel.videoUrl(a, true)); }
+        catch (Throwable t) { r.put("省流地址", "失败 " + t); }
+
+        try {
+            Object u = UserModel.of(a);
+            put(r, "作者", UserModel.nickname(u));
+            put(r, "作者 uid", UserModel.uid(u));
+            put(r, "作者头像", UserModel.avatarUrl(u));
+            put(r, "主页背景", UserModel.coverUrl(u));
+        } catch (Throwable t) {
+            r.put("作者", "读取失败 " + t);
+        }
+
+        try {
+            put(r, "音乐", MusicModel.title(a));
+            put(r, "音乐作者", MusicModel.author(a));
+            put(r, "音乐地址", MusicModel.url(a));
+        } catch (Throwable t) {
+            r.put("音乐", "读取失败 " + t);
+        }
+
+        try { put(r, "作者备注", currentAuthorNote(ctx)); }
+        catch (Throwable ignored) { }
+
+        return r;
+    }
+
+    private static void put(java.util.Map<String, String> r, String k, String v) {
+        r.put(k, (v == null || v.isEmpty()) ? "-" : v);
+    }
+
     /** 当前作品是否取得到。给面板判断按钮文案用。 */
     public static boolean hasCurrent() { return pickCurrent() != null; }
 

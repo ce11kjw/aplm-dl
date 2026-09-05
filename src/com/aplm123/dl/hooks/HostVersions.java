@@ -61,13 +61,25 @@ public final class HostVersions {
         }
     }
 
+    /** 已登记条数，诊断用于区分“没读到 json”与“读到了但无此宿主”。 */
+    public static synchronized int size() { return BY_ID.size(); }
+
+    /** 是否已尝试加载过。 */
+    public static boolean isLoaded() { return loaded; }
+
     /** 极简对象数组解析：只认 id / name / versionCode / updateVersionCode 四个键。 */
+    /**
+     * 极简对象数组解析：只认 id / name / versionCode / updateVersionCode 四个键。
+     *
+     * ❌ 旧版用 indexOf('}') 找对象结尾 —— 对 versions.json 这种平坦结构碰巧能跑，
+     * 但字段值里一旦出现 '}' 就断。改成按花括号配对计数，并跳过字符串内的括号。
+     */
     private static void parse(String json) {
         int i = 0;
         while (true) {
             int objStart = json.indexOf('{', i);
             if (objStart < 0) break;
-            int objEnd = json.indexOf('}', objStart);
+            int objEnd = matchBrace(json, objStart);
             if (objEnd < 0) break;
             String obj = json.substring(objStart + 1, objEnd);
             String id = str(obj, "id");
@@ -77,6 +89,22 @@ public final class HostVersions {
             if (id != null) BY_ID.put(id, new Entry(id, name == null ? id : name, vc, uvc));
             i = objEnd + 1;
         }
+    }
+
+    /** 从 open 位置的 '{' 找配对的 '}'，忽略字符串内的括号与转义。 */
+    private static int matchBrace(String s, int open) {
+        int depth = 0;
+        boolean inStr = false, esc = false;
+        for (int i = open; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (esc) { esc = false; continue; }
+            if (c == '\\') { esc = true; continue; }
+            if (c == '"') { inStr = !inStr; continue; }
+            if (inStr) continue;
+            if (c == '{') depth++;
+            else if (c == '}' && --depth == 0) return i;
+        }
+        return -1;
     }
 
     private static String str(String obj, String key) {

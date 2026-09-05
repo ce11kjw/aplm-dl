@@ -1,6 +1,8 @@
 package com.aplm123.dl.hooks;
 
 import java.lang.reflect.Method;
+import java.util.Collections;
+import java.util.List;
 
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
@@ -49,6 +51,10 @@ final class PlayerTracker {
     /** 播放器收到的完整地址。setDirectURL 的入参本身就是真实可用的播放地址，
      *  旧版只从里面抠 video_id 就把它丢了 —— 字段被混淆时这是现成的取址通路。 */
     private static volatile String playingUrl;
+    /** 最近一次看到的 mdl 代理地址原串，诊断用。 */
+    private static volatile String playingMdl;
+    /** 从 mdl 里解出的真实 CDN 地址，取址全落空时的兵家。 */
+    private static volatile List<String> playingCdnUrls = Collections.emptyList();
     /** dump 只做一次，否则每次注入都刷日志。 */
     private static volatile boolean dumped;
 
@@ -163,9 +169,31 @@ final class PlayerTracker {
         }
     }
 
-    /** 入参可能是裸 videoId，也可能是完整播放地址。 */
+    /**
+     * 入参可能是裸 videoId、完整 http 地址，也可能是 mdl:// 代理地址。
+     *
+     * 旧版只判 startsWith("http")，于是整串 mdl 地址被当成 videoId 存进 playingId，
+     * CACHE.get(playingId) 永远未命中 —— “按正在播的 id 精确取作品”彻底失效，
+     * 一直在走“退回最后见到的”路径，而那可能是预加载的下一条。
+     */
     private static void record(String arg) {
         if (arg == null || arg.isEmpty()) return;
+
+        if (UrlUtil.isMdl(arg)) {
+            playingMdl = arg;
+            List<String> cdn = UrlUtil.mdlUrls(arg);
+            if (!cdn.isEmpty()) {
+                playingCdnUrls = cdn;
+                playingUrl = cdn.get(0);      // u0 是宿主选定的优先线
+            }
+            String id = UrlUtil.mdlVideoId(arg);
+            if (id != null) {
+                playingId = id;
+                Diag.playingId = id;
+            }
+            return;
+        }
+
         String id = arg.startsWith("http") ? UrlUtil.videoIdFrom(arg) : arg;
         if (arg.startsWith("http")) playingUrl = arg;
         if (id != null && !id.isEmpty()) {
@@ -182,5 +210,15 @@ final class PlayerTracker {
     /** 播放器拿到的完整播放地址；反射取址全部落空时用它兜底。 */
     static String playingUrl() {
         return playingUrl;
+    }
+
+    /** mdl 代理地址原串，诊断用。 */
+    static String playingMdl() {
+        return playingMdl;
+    }
+
+    /** mdl 里解出的全部真实 CDN 地址，按优先级。 */
+    static List<String> playingCdnUrls() {
+        return playingCdnUrls;
     }
 }

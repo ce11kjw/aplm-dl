@@ -1,5 +1,8 @@
 package com.aplm123.dl.util;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * 媒体地址处理：去水印与提清晰度。
  *
@@ -45,6 +48,11 @@ public final class UrlUtil {
      */
     public static String videoIdFrom(String url) {
         if (url == null) return null;
+        // mdl:// 先走专用解析：它的 videoId 在 k 参数里，没有 video_id=
+        if (isMdl(url)) {
+            String id = mdlVideoId(url);
+            if (id != null) return id;
+        }
         int i = url.indexOf("video_id=");
         if (i < 0) return null;
         int start = i + "video_id=".length();
@@ -64,5 +72,77 @@ public final class UrlUtil {
         String val = (end < 0) ? url.substring(i + 6) : url.substring(i + 6, end);
         if ("1080p".equals(val)) return url;   // 已经是最高，不用改
         return url.substring(0, i + 6) + "1080p" + (end < 0 ? "" : url.substring(end));
+    }
+
+    // ---------- mdl:// 解析 ----------
+    //
+    // 字节自研的 MDL（Media Data Loader）代理层会把真实 CDN 地址包成一个本地 URL
+     // 交给播放器，形如：
+    //   mdl://id1/?rk=<数字>&k=<videoId>_<codec>_<画质>_<码率>&u0=<urlencode 的真实地址>&u1=...&ah=...
+    //
+    // 旧版 PlayerTracker.record() 只判 startsWith("http")，mdl:// 不匹配，
+    // 于是整串 mdl 地址被当成 videoId 存进 playingId，
+    // 导致 CACHE.get(playingId) 永远未命中 —— “按正在播的 id 精确取作品”这一步彻底失效，
+    // 一直在走“退回最后见到的”路径，而那可能是预加载的下一条。
+
+    public static boolean isMdl(String url) {
+        return url != null && url.startsWith("mdl://");
+    }
+
+    /**
+     * 从 mdl 地址的 k 参数取 videoId。
+     * k 的格式是 <videoId>_<codec>_<画质>_<码率>，videoId 本身不含下划线。
+     */
+    public static String mdlVideoId(String mdl) {
+        String k = param(mdl, "k");
+        if (k == null) return null;
+        int us = k.indexOf('_');
+        String id = (us > 0) ? k.substring(0, us) : k;
+        return id.isEmpty() ? null : id;
+    }
+
+    /**
+     * 解出 mdl 里包的全部真实 CDN 地址（u0/u1/u2/…）。
+     * 反射取址全部落空时这是现成的兵家 —— 它们就是宿主正在用的地址。
+     * 按出现顺序返回，u0 通常是宿主选定的优先线。
+     */
+    public static List<String> mdlUrls(String mdl) {
+        List<String> out = new ArrayList<>();
+        if (!isMdl(mdl)) return out;
+        // u0..u9 已足够；实测抖音 40.2.0 只给到 u3
+        for (int i = 0; i < 10; i++) {
+            String v = param(mdl, "u" + i);
+            if (v == null) continue;
+            String dec = decode(v);
+            if (dec != null && dec.startsWith("http") && !out.contains(dec)) out.add(dec);
+        }
+        return out;
+    }
+
+    /**
+     * 取 query 参数。不用 Uri.parse —— mdl:// 不是标准 hierarchical scheme，
+     * Uri 会把整串归为 opaque，getQueryParameter() 直接返回 null。
+     */
+    public static String param(String url, String key) {
+        if (url == null) return null;
+        String needle = "?" + key + "=";
+        int i = url.indexOf(needle);
+        if (i < 0) {
+            needle = "&" + key + "=";
+            i = url.indexOf(needle);
+            if (i < 0) return null;
+        }
+        int start = i + needle.length();
+        int end = url.indexOf('&', start);
+        String v = (end < 0) ? url.substring(start) : url.substring(start, end);
+        return v.isEmpty() ? null : v;
+    }
+
+    private static String decode(String s) {
+        try {
+            return java.net.URLDecoder.decode(s, "UTF-8");
+        } catch (Throwable t) {
+            return s;   // 解不开就用原串，至少不丢信息
+        }
     }
 }

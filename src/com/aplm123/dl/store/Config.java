@@ -26,6 +26,12 @@ public final class Config {
     public static final String KEY_SUBDIR = "subdir";
     public static final String KEY_PANEL_ROW = "panel_row";
     public static final String KEY_DIAG_BALL = "diag_ball";   // 诊断悬浮球
+    public static final String KEY_ROW_POSITION = "row_position";
+
+    /** 保存行在分享面板里的落点。位置好不好只有用户看得到，所以做成可切。 */
+    public static final int POS_FOLLOW = 0;   // 接在面板最后一行下方（默认）
+    public static final int POS_BOTTOM = 1;   // 钉在面板底部
+    public static final int POS_TOP    = 2;   // 插在面板顶部
 
     /** 画质档位，与 Dyyds/Dyoo 的 downloadQuality 语义一致。 */
     public static final int QUALITY_HIGH = 0;
@@ -112,4 +118,25 @@ public final class Config {
     public static boolean livePhoto(Context ctx) { return flag(ctx, KEY_LIVE_PHOTO, true); }
     public static boolean panelRow(Context ctx) { return flag(ctx, KEY_PANEL_ROW, true); }
     public static boolean diagBall(Context ctx) { return flag(ctx, KEY_DIAG_BALL, true); }
+
+    public static int rowPosition(Context ctx) {
+        SharedPreferences p = of(ctx);
+        return p == null ? POS_FOLLOW : p.getInt(KEY_ROW_POSITION, POS_FOLLOW);
+    }
+
+    /** 三档循环，返回切换后的值。 */
+    public static int cycleRowPosition(Context ctx) {
+        int next = (rowPosition(ctx) + 1) % 3;
+        SharedPreferences p = of(ctx);
+        if (p != null) p.edit().putInt(KEY_ROW_POSITION, next).apply();
+        return next;
+    }
+
+    public static String rowPositionText(int pos) {
+        switch (pos) {
+            case POS_BOTTOM: return "钉在面板底部";
+            case POS_TOP:    return "插在面板顶部";
+            default:         return "跟随最后一行";
+        }
+    }
 }

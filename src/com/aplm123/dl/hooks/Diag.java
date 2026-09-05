@@ -37,7 +37,7 @@ public final class Diag {
      * PackageInfo（Android 11+ 包可见性限制），只能编译期写死。
      * build.sh 会核对这里与 Manifest 是否一致，不一致直接拒绝出包。
      */
-    public static final String MODULE_VERSION = "1.5";
+    public static final String MODULE_VERSION = "1.6";
     public static final String MODULE_PACKAGE = "com.aplm123.dl";
 
     /** 模块被加载进宿主的时刻，用来判断"这份诊断是本次启动的吗"。 */
@@ -201,9 +201,13 @@ public final class Diag {
             long code = hostVersionCode(ctx);
             r.put("versionCode", code < 0 ? "取不到" : String.valueOf(code));
             ensureHostVersions(ctx);
+            r.put("已登记宿主", HostVersions.size() + " 个"
+                    + (HostVersions.isLoaded() ? "" : "（未加载）"));
             HostVersions.Entry e = HostVersions.of(host);
             if (e == null) {
-                r.put("适配状态", "versions.json 无此宿主");
+                r.put("适配状态", HostVersions.size() == 0
+                        ? "versions.json 读不到（模块包不可见？）"
+                        : "versions.json 无此宿主");
             } else {
                 r.put("适配区间", e.versionCode + " ~ " + e.updateVersionCode);
                 r.put("适配状态", HostVersions.stateText(HostVersions.stateOf(host, code)));
@@ -268,6 +272,19 @@ public final class Diag {
         } catch (Throwable t) {
             r.put("播放器地址", "读取失败");
         }
+        // mdl 代理：字节 MDL 层把真实 CDN 地址 urlencode 包在 u0..u3 里。
+        // 反射取址全落空时这是现成的兜底源 —— 它们就是宿主正在用的地址。
+        try {
+            String mdl = PlayerTracker.playingMdl();
+            r.put("mdl 代理", mdl == null ? "无" : clip(mdl, 160));
+            java.util.List<String> cdn = PlayerTracker.playingCdnUrls();
+            r.put("mdl 解出 CDN", cdn.size() + " 条");
+            for (int i = 0; i < cdn.size() && i < 4; i++) {
+                r.put("  u" + i, clip(cdn.get(i), 220));
+            }
+        } catch (Throwable t) {
+            r.put("mdl 代理", "读取失败 " + t);
+        }
         return r;
     }
 
@@ -287,26 +304,16 @@ public final class Diag {
     }
 
     private static Map<String, String> awemeRows(Context ctx) {
-        Map<String, String> r = new LinkedHashMap<>();
+        // 全部字段由 AwemeHook.currentDetail() 一次性产出 ——
+        // 取址需要拿到 Aweme 对象本体，那个对象只在 AwemeHook 里。
         try {
-            boolean has = AwemeHook.hasCurrent();
-            r.put("取到作品", yn(has));
-            if (has) {
-                r.put("aweme_id", nz(AwemeHook.currentAwemeId()));
-                r.put("是图集", yn(AwemeHook.currentHasImages()));
-                r.put("描述", clip(nz(AwemeHook.currentDescription()), 120));
-                r.put("摘要", clip(nz(AwemeHook.currentInfo()), 400));
-                try {
-                    r.put("作者备注", nz(AwemeHook.currentAuthorNote(ctx)));
-                } catch (Throwable ignored) {
-                    r.put("作者备注", "读取失败");
-                }
-            }
+            return AwemeHook.currentDetail(ctx);
         } catch (Throwable t) {
+            Map<String, String> r = new LinkedHashMap<>();
             r.put("读取失败", String.valueOf(t));
+            r.put("最近取到地址", clip(lastVideoUrl, 300));
+            return r;
         }
-        r.put("最近取到地址", clip(lastVideoUrl, 300));
-        return r;
     }
 
     private static Map<String, String> panelRows() {
@@ -334,6 +341,7 @@ public final class Diag {
             r.put("去水印", onoff(Config.dewatermark(ctx)));
             r.put("实况合成", onoff(Config.livePhoto(ctx)));
             r.put("面板按钮", onoff(Config.panelRow(ctx)));
+            r.put("按钮位置", Config.rowPositionText(Config.rowPosition(ctx)));
             String sub = Config.subdir(ctx);
             r.put("子目录", sub.isEmpty() ? "（根目录）" : sub);
         } catch (Throwable t) {
