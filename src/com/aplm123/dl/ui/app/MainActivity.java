@@ -495,6 +495,29 @@ public final class MainActivity extends Activity {
         if (t != null) t.interrupt();
     }
 
+    /**
+     * 限高列表容器。延迟创建 —— 不在 build() 里 new。
+     *
+     * 原因：RecyclerView 的构造会连带加载 ViewInfoStore → androidx.collection.SimpleArrayMap。
+     * v1.3 就是在这里崩的：collection-1.4.0.jar 是 KMP 空壳（.class 数 0），
+     * javac 能过但运行时 NoClassDefFoundError，而它又在 onCreate 路径上，
+     * 直接导致点图标闪退。依赖已修，但把 androidx 从启动路径上拿下来更稳：
+     * 即使将来又有传递依赖缺失，也只影响这一个控件而不是整个界面。
+     */
+    public CustomRecyclerView listContainer() {
+        if (cardList == null) {
+            try {
+                cardList = new CustomRecyclerView(this);
+                cardList.setMaxHeight(
+                        (int) (getResources().getDisplayMetrics().heightPixels * 0.45f));
+            } catch (Throwable t) {
+                // androidx 不可用时降级：列表仍由 listColumn 渲染，只是不限高
+                return null;
+            }
+        }
+        return cardList;
+    }
+
     // ===== 布局全部内联进 onCreate（build/divider/dividerLp/cardLp 签名不在 Dyyds 表里）=====
 
     private View build() {
@@ -516,11 +539,11 @@ public final class MainActivity extends Activity {
         subtitleText = makeBody(this, "", 13, Palette.TEXT_SUB, null, false);
         rootColumn.addView(subtitleText);
 
-        View d1 = new View(this); d1.setBackground(dividerBackground());
+        headerDivider = new View(this); headerDivider.setBackground(dividerBackground());
         LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
         divLp.topMargin = dp(10); divLp.bottomMargin = dp(10);
-        rootColumn.addView(d1, divLp);
+        rootColumn.addView(headerDivider, divLp);
 
         // 状态卡
         statusCard = new CustomCardView(this);
@@ -538,8 +561,8 @@ public final class MainActivity extends Activity {
         statusColumn.addView(hostCountText);
         hostListText = makeBody(this, "", 12, Palette.TEXT_SUB, null, false);
         statusColumn.addView(hostListText);
-        View d2 = new View(this); d2.setBackground(dividerBackground());
-        statusColumn.addView(d2, divLp);
+        statusDivider = new View(this); statusDivider.setBackground(dividerBackground());
+        statusColumn.addView(statusDivider, divLp);
         wardCountText = makeBody(this, "", 13, Palette.TEXT_SUB, null, false);
         statusColumn.addView(wardCountText);
         wardProgress = new ProgressParticleView(this);
@@ -573,8 +596,8 @@ public final class MainActivity extends Activity {
         });
         switchRow.addView(masterSwitch);
         switchColumn.addView(switchRow);
-        View d3 = new View(this); d3.setBackground(dividerBackground());
-        switchColumn.addView(d3, divLp);
+        switchDivider = new View(this); switchDivider.setBackground(dividerBackground());
+        switchColumn.addView(switchDivider, divLp);
         qualityText = makeBody(this, "", 13, Palette.ACCENT, null, false);
         qualityText.setClickable(true);
         qualityText.setOnClickListener(new View.OnClickListener() {
@@ -600,18 +623,16 @@ public final class MainActivity extends Activity {
         listColumn = new LinearLayout(this);
         listColumn.setOrientation(LinearLayout.VERTICAL);
         listColumn.setPadding(pad, pad, pad, pad);
-        cardList = new CustomRecyclerView(this);
-        cardList.setMaxHeight((int) (getResources().getDisplayMetrics().heightPixels * 0.45f));
         listHolder.addView(listColumn);
         listCard.addView(listHolder);
         rootColumn.addView(listCard, cardLp);
 
-        View d4 = new View(this); d4.setBackground(dividerBackground());
-        rootColumn.addView(d4, divLp);
+        listDivider = new View(this); listDivider.setBackground(dividerBackground());
+        rootColumn.addView(listDivider, divLp);
         versionText = makeBody(this, "", 12, Palette.TEXT_SUB, null, false);
         rootColumn.addView(versionText);
-        View d5 = new View(this); d5.setBackground(dividerBackground());
-        rootColumn.addView(d5, divLp);
+        footerDivider = new View(this); footerDivider.setBackground(dividerBackground());
+        rootColumn.addView(footerDivider, divLp);
         footerText = makeBody(this, "", 12, Palette.TEXT_DIM, null, false);
         rootColumn.addView(footerText);
 

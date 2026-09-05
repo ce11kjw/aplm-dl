@@ -43,6 +43,22 @@ for j in libs/aar/*.jar; do
     [ -f "$j" ] && AAR_JARS="$AAR_JARS $j"
 done
 
+# 空 jar 拦截。
+#
+# v1.3 崩在 NoClassDefFoundError: androidx/collection/SimpleArrayMap ——
+# collection-1.4.0.jar 与 annotation-1.7.1.jar 里 .class 数为 0：androidx 把这两个
+# 包转成 Kotlin Multiplatform 后，主 artifact 只剩元数据，真类在 -jvm 后缀里。
+# javac 只要 classpath 有符号就通过，d8 也不检查依赖闭包，于是产出能装但一点就崩的 APK。
+# 这里在编译前就拦掉。
+for j in $AAR_JARS; do
+    cnt=$(unzip -l "$j" 2>/dev/null | grep -c '\.class$' || true)
+    [ "${cnt:-0}" -gt 0 ] || {
+        echo "依赖为空壳（.class 数 0）: $j" >&2
+        echo "  androidx 的 KMP 化包需降版本或改用 -jvm artifact" >&2
+        exit 1
+    }
+done
+
 # javac 的 -classpath 用冒号分隔；d8 的输入是空格分隔的文件列表
 CP="$XPOSED:$(echo $BUNDLED_JARS | tr ' ' ':')"
 [ -n "$AAR_JARS" ] && CP="$CP:$(echo $AAR_JARS | tr ' ' ':')"
@@ -85,6 +101,37 @@ echo "[5/8] d8 dex（DexKit + kotlin-stdlib + androidx）"
 # androidx 进来后方法数接近 64K，开 multi-dex 以防越界
 $BT/d8 --lib $PLATFORM --lib $XPOSED --release --min-api 26 \
     --output $OUT $(find $OUT/classes -name "*.class") $BUNDLED_JARS $AAR_JARS
+
+echo "[5b/8] dex 依赖闭包验证"
+# 只验「本项目直接 new 或继承的 androidx 类」及其构造期依赖 ——
+# 这些在 Activity onCreate 就会被加载，缺了就是启动崩溃。
+$BT/dexdump $OUT/classes.dex 2>/dev/null | grep "^  Class descriptor" > $OUT/dexclasses.txt
+REQUIRED="androidx/collection/SimpleArrayMap
+androidx/collection/ArrayMap
+androidx/recyclerview/widget/RecyclerView
+androidx/recyclerview/widget/ViewInfoStore
+androidx/cardview/widget/CardView
+androidx/constraintlayout/widget/ConstraintLayout
+androidx/core/view/ViewCompat
+androidx/customview/view/AbsSavedState"
+missing=0
+for c in $REQUIRED; do
+    grep -q "'L$c;'" $OUT/dexclasses.txt || { echo "    dex 缺类: $c" >&2; missing=1; }
+done
+[ "$missing" -eq 0 ] || { echo "dex 依赖不完整，拒绝出包" >&2; exit 1; }
+echo "    必需类 $(echo "$REQUIRED" | wc -l) 项全部在 dex 内"
+
+# 反向核查：本项目 class 实际引用到的 androidx 类，逐个确认在 dex 里。
+# 上面的白名单靠人工维护会漏，这里用字节码里的真实引用兜底。
+javap -p -c $(find $OUT/classes/com/aplm123 -name '*.class') 2>/dev/null \
+    | grep -oE 'androidx/[a-zA-Z0-9/$]+' | sed 's/\$.*//' | sort -u > $OUT/refs.txt
+unresolved=0
+while read -r c; do
+    [ -n "$c" ] || continue
+    grep -q "'L$c;'" $OUT/dexclasses.txt || { echo "    引用但 dex 缺: $c" >&2; unresolved=1; }
+done < $OUT/refs.txt
+[ "$unresolved" -eq 0 ] || { echo "存在未解析引用，拒绝出包" >&2; exit 1; }
+echo "    反向核查: $(wc -l < $OUT/refs.txt) 个被引用的 androidx 类全部可解析"
 
 echo "[6/8] native 库"
 # libdexkit.so 必须在 APK 的 lib/<abi>/ 下，System.loadLibrary 才找得到
