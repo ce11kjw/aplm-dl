@@ -23,6 +23,7 @@ import com.aplm123.dl.hooks.Settings;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
+import java.util.WeakHashMap;
 
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
@@ -44,6 +45,22 @@ public final class SharePanelHook {
     private static final String MARK = "aplm-dl-share-save";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static boolean installed;
+
+    /**
+     * 已插过按钮的窗口。
+     *
+     * 真机日志显示同一个面板会被插 4 行：面板打开后子 View 也会触发
+     * onAttachedToWindow，而它们的子树同样含分享词、同样在屏幕下方、
+     * 同样有 RecyclerView，于是重复命中：
+     *   WrapSizeLinearLayout      ← 真面板
+     *   ConstraintLayout          ← 子容器
+     *   LinearLayoutCompat        ← 子容器
+     *   RecyclerView              ← 子容器
+     * 按 getRootView() 去重 —— 同一 Dialog 的所有 View 共享一个 rootView，
+     * 而父 View 先 attach，所以留下的是最外层那个正确容器。
+     * WeakHashMap 保证窗口销毁后自动清除，下次打开能重新插。
+     */
+    private static final WeakHashMap<View, Boolean> DONE = new WeakHashMap<>();
 
     /** 抖音亮色面板配色。 */
     private static final int TEXT_PRIMARY = 0xff161823;
@@ -76,12 +93,20 @@ public final class SharePanelHook {
         if (!group.isShown() || group.getWidth() == 0 || group.getHeight() == 0) return;
         if (group.getChildCount() < 2 || group.findViewWithTag(MARK) != null) return;
 
+        View root = group.getRootView();
+        synchronized (DONE) {
+            if (root != null && DONE.containsKey(root)) return;
+        }
+
         Diag.panelInspected();
         if (!isSharePanel(group)) return;
         Diag.panelMatched(group.getClass().getName());
 
         try {
             group.addView(createSaveRow(group));
+            synchronized (DONE) {
+                if (root != null) DONE.put(root, Boolean.TRUE);
+            }
             Diag.rowInjected();
             XposedBridge.log(TAG + ": save row added to " + group.getClass().getName());
         } catch (Throwable t) {

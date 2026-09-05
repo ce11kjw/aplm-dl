@@ -46,6 +46,9 @@ final class PlayerTracker {
     };
 
     private static volatile String playingId;
+    /** 播放器收到的完整地址。setDirectURL 的入参本身就是真实可用的播放地址，
+     *  旧版只从里面抠 video_id 就把它丢了 —— 字段被混淆时这是现成的取址通路。 */
+    private static volatile String playingUrl;
     /** dump 只做一次，否则每次注入都刷日志。 */
     private static volatile boolean dumped;
 
@@ -164,6 +167,7 @@ final class PlayerTracker {
     private static void record(String arg) {
         if (arg == null || arg.isEmpty()) return;
         String id = arg.startsWith("http") ? UrlUtil.videoIdFrom(arg) : arg;
+        if (arg.startsWith("http")) playingUrl = arg;
         if (id != null && !id.isEmpty()) {
             playingId = id;
             Diag.playingId = id;
@@ -173,5 +177,10 @@ final class PlayerTracker {
     /** 正在播放的 videoId；拿不到返回 null。 */
     static String playingId() {
         return playingId;
+    }
+
+    /** 播放器拿到的完整播放地址；反射取址全部落空时用它兜底。 */
+    static String playingUrl() {
+        return playingUrl;
     }
 }

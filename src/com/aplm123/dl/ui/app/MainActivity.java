@@ -1,0 +1,622 @@
+package com.aplm123.dl.ui.dyyds;
+
+import android.app.Activity;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+
+import com.aplm123.dl.FeatureRegistry;
+import com.aplm123.dl.PlatformRegistry;
+import com.aplm123.dl.hooks.Hosts;
+import com.aplm123.dl.store.Config;
+import com.aplm123.dl.store.Ward;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * 独立 APP 主界面。结构对齐 Dyyds 的 com.ss.android.ugc.awemes.MainActivity：
+ *   静态 1 · 实例 40 · direct 10 · virtual 43
+ *
+ * 字段与方法按 dexdump 签名建齐。配色放在 Palette（避免 sf 超标），
+ * 读写走 Ward.dao()（与 Dyyds 的 Room 风格一致）。
+ *
+ * direct 10：
+ *   <clinit>、<init>、mix(IIF)I、luminance(I)D、linear(I)D、rounded(...)、isLauncherIconShowing()Z、prefs()、listMode()、snapshot()
+ *
+ * virtual 43：6 生命周期 + 背景工厂 / 控件工厂 / 尺寸 / 状态 / 列表 / 回调 / 11 个 ()V 刷新。
+ */
+public final class MainActivity extends Activity {
+
+    /** 对应 Dyyds 的唯一静态字段：条目快照。 */
+    static final List<FeatureCard> CARDS = new ArrayList<>();
+
+    // ---- 实例字段 40（package-private：避免匿名内部类生成 synthetic accessor）----
+    TextView titleText;
+    TextView subtitleText;
+    TextView hostCountText;
+    TextView hostListText;
+    TextView stateText;
+    TextView wardCountText;
+    TextView qualityText;
+    TextView versionText;
+    TextView footerText;
+
+    View headerDivider;
+    View statusDivider;
+    View switchDivider;
+    View listDivider;
+    View footerDivider;
+    View accentBar;
+
+    LinearLayout rootColumn;
+    LinearLayout statusColumn;
+    LinearLayout switchColumn;
+    LinearLayout listColumn;
+
+    Switch masterSwitch;
+    FrameLayout listHolder;
+
+    boolean attached;
+    boolean refreshing;
+    boolean carouselMode;
+    boolean iconVisible;
+
+    int cardWidth;
+    int accentColor;
+
+    Thread refreshThread;
+    Set<String> registry;
+
+    CustomRecyclerView cardList;
+    CustomConstraintLayout statusPanel;
+    CustomCardView statusCard;
+    CustomCardView switchCard;
+    CustomCardView listCard;
+    ProgressParticleView progressBar;
+    ProgressParticleView wardProgress;
+    FeatureCard primaryCard;
+    FeatureCard secondaryCard;
+    FeatureCard tertiaryCard;
+    CardCallback cardCallback;
+
+    static {
+        for (FeatureRegistry.Feature f : FeatureRegistry.ALL) {
+            CARDS.add(new FeatureCard(f.id, f.name, f.summary, Palette.ACCENT));
+        }
+    }
+
+    // ===== 生命周期（6 个 virtual）=====
+
+    @Override
+    public void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        registry = MainApp.registry();
+        carouselMode = Palette.MODE_CAROUSEL.equals(listMode());
+        accentColor = Palette.ACCENT;
+        cardWidth = dp(160);
+        setContentView(build());
+        refreshAll();
+    }
+
+    @Override
+    public void onStart() { super.onStart(); attached = true; }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        iconVisible = isLauncherIconShowing();
+        startRefresh();
+        refreshAll();
+    }
+
+    @Override
+    public void onPause() { stopRefresh(); super.onPause(); }
+
+    @Override
+    public void onStop() { attached = false; super.onStop(); }
+
+    @Override
+    public void onDestroy() { stopRefresh(); super.onDestroy(); }
+
+    // ===== direct：色值与状态查询 =====
+
+    public boolean isLauncherIconShowing() {
+        try {
+            ComponentName alias = new ComponentName(this, getPackageName() + ".Launcher");
+            int state = getPackageManager().getComponentEnabledSetting(alias);
+            return state != PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
+    public static int mix(int a, int b, float t) {
+        float k = t < 0f ? 0f : (t > 1f ? 1f : t);
+        int ar = (a >> 16) & 0xff, ag = (a >> 8) & 0xff, ab = a & 0xff;
+        int br = (b >> 16) & 0xff, bg = (b >> 8) & 0xff, bb = b & 0xff;
+        int r = (int) (ar + (br - ar) * k);
+        int g = (int) (ag + (bg - ag) * k);
+        int bl = (int) (ab + (bb - ab) * k);
+        return 0xff000000 | (r << 16) | (g << 8) | bl;
+    }
+
+    public static double luminance(int color) {
+        return 0.2126d * linear((color >> 16) & 0xff)
+             + 0.7152d * linear((color >> 8) & 0xff)
+             + 0.0722d * linear(color & 0xff);
+    }
+
+    public static double linear(int component) {
+        double c = component / 255d;
+        return c <= 0.03928d ? c / 12.92d : Math.pow((c + 0.055d) / 1.055d, 2.4d);
+    }
+
+    public static GradientDrawable rounded(int color, float radiusDp, Integer stroke, int strokePx) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(radiusDp);
+        if (stroke != null) g.setStroke(strokePx, stroke.intValue());
+        return g;
+    }
+
+    public SharedPreferences prefs() {
+        try { return getSharedPreferences(Palette.PREFS, Context.MODE_PRIVATE); }
+        catch (Throwable t) { return null; }
+    }
+
+    public String listMode() {
+        SharedPreferences p = prefs();
+        return p == null ? Palette.MODE_CAROUSEL : p.getString(Palette.KEY_LIST_MODE, Palette.MODE_CAROUSEL);
+    }
+
+    public Holder snapshot() {
+        return new Holder(getPackageName(), registry == null ? 0 : registry.size());
+    }
+
+    // ===== virtual：背景工厂（4 + 1 = 5 个 ()GradientDrawable + 1 个 (I)GradientDrawable + 1 个 ()StateListDrawable）=====
+
+    public GradientDrawable cardBackground() {
+        return rounded(Palette.CARD, dpf(16), null, 0);
+    }
+
+    public GradientDrawable highlightBackground() {
+        return rounded(Palette.CARD_HI, dpf(16), Integer.valueOf(Palette.ACCENT), dp(1));
+    }
+
+    public GradientDrawable pillBackground() {
+        return rounded(mix(Palette.CARD, Palette.ACCENT, 0.18f), dpf(999), null, 0);
+    }
+
+    public GradientDrawable dividerBackground() {
+        return rounded(Palette.DIVIDER, dpf(1), null, 0);
+    }
+
+    public GradientDrawable tintedBackground(int color) {
+        return rounded(mix(Palette.CARD, color, 0.25f), dpf(14), Integer.valueOf(color), dp(1));
+    }
+
+    public GradientDrawable barBackground(int color) {
+        return rounded(color, dpf(3), null, 0);
+    }
+
+    public StateListDrawable pressable() {
+        StateListDrawable s = new StateListDrawable();
+        s.addState(new int[]{android.R.attr.state_pressed}, highlightBackground());
+        s.addState(new int[]{}, cardBackground());
+        return s;
+    }
+
+    // ===== virtual：控件工厂（2 个 TextView 工厂）=====
+
+    public TextView makeTitle(Context ctx, String text, boolean bold, int size) {
+        TextView t = new TextView(ctx);
+        t.setText(text);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, size);
+        t.setTextColor(Palette.TEXT_MAIN);
+        t.setTypeface(Typeface.DEFAULT, bold ? Typeface.BOLD : Typeface.NORMAL);
+        t.setGravity(Gravity.CENTER_VERTICAL);
+        return t;
+    }
+
+    public TextView makeBody(Context ctx, String text, int size, int color,
+                             Integer background, boolean center) {
+        TextView t = new TextView(ctx);
+        t.setText(text);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, size);
+        if (background != null) {
+            t.setBackground(rounded(background.intValue(), dpf(10), null, 0));
+            t.setTextColor(luminance(background.intValue()) > 0.5d ? Color.BLACK : Palette.TEXT_MAIN);
+            int pad = dp(8);
+            t.setPadding(pad, dp(4), pad, dp(4));
+        } else {
+            t.setTextColor(color);
+        }
+        if (center) t.setGravity(Gravity.CENTER);
+        return t;
+    }
+
+    // ===== virtual：往容器塞一行（返回类型对应 Dyyds 混淆的 FeatureCard）=====
+
+    public FeatureCard addRow(LinearLayout parent, String title, String subtitle, int accent) {
+        final FeatureCard card = new FeatureCard(title, title, subtitle, accent);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setBackground(pressable());
+        int pad = dp(14);
+        row.setPadding(pad, dp(12), pad, dp(12));
+        row.setClickable(true);
+        row.addView(makeTitle(this, title, true, 16));
+        if (subtitle != null && !subtitle.isEmpty()) {
+            row.addView(makeBody(this, subtitle, 12, Palette.TEXT_SUB, null, false));
+        }
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { onCardClicked(card); }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                carouselMode ? cardWidth : LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(8);
+        lp.rightMargin = carouselMode ? dp(8) : 0;
+        parent.addView(row, lp);
+        return card;
+    }
+
+    public void tintIcon(ImageView icon) {
+        if (icon != null) icon.setColorFilter(accentColor);
+    }
+
+    public void setStatus(String text, int foreground, int background) {
+        if (stateText == null) return;
+        stateText.setText(text);
+        stateText.setTextColor(foreground);
+        stateText.setBackground(rounded(background, dpf(10), null, 0));
+    }
+
+    // ===== virtual：尺寸与状态 =====
+
+    public int density() {
+        return (int) (getResources().getDisplayMetrics().density * 100);
+    }
+
+    public int dp(int value) {
+        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    public int sp(int value) {
+        return (int) (value * getResources().getDisplayMetrics().scaledDensity + 0.5f);
+    }
+
+    public float dpf(int value) {
+        return value * getResources().getDisplayMetrics().density;
+    }
+
+    public void setMasterEnabled(boolean enabled) {
+        Config.setFlag(this, Config.KEY_PANEL_ROW, enabled);
+        if (masterSwitch != null) masterSwitch.setChecked(enabled);
+        refreshSwitchArea();
+    }
+
+    public boolean isMasterEnabled() {
+        return Config.panelRow(this);
+    }
+
+    public int qualityLabelColor(boolean small) {
+        return small ? Palette.WARN : Palette.ACCENT;
+    }
+
+    public int[] accentRamp() {
+        return new int[]{
+                mix(Palette.BG, accentColor, 0.25f),
+                mix(Palette.BG, accentColor, 0.55f),
+                accentColor
+        };
+    }
+
+    // ===== virtual：列表 =====
+
+    public List<FeatureCard> cards() {
+        return new ArrayList<>(CARDS);
+    }
+
+    public List<FeatureCard> flatten(LinkedHashMap<String, List<FeatureCard>> grouped) {
+        List<FeatureCard> out = new ArrayList<>();
+        if (grouped == null) return out;
+        for (java.util.Map.Entry<String, List<FeatureCard>> e : grouped.entrySet()) {
+            List<FeatureCard> v = e.getValue();
+            if (v != null) out.addAll(v);
+        }
+        return out;
+    }
+
+    // ===== virtual：点击与回调 =====
+
+    public void onRootClicked(View v) { toggleListMode(); }
+
+    public void onCardClicked(FeatureCard card) {
+        if (card == null) return;
+        Intent i = new Intent(this, com.aplm123.dl.ui.FeatureDetailActivity.class);
+        i.putExtra("id", card.id);
+        try { startActivity(i); } catch (Throwable ignored) {}
+    }
+
+    public void onCallback(CardCallback callback) { cardCallback = callback; }
+
+    public void onHolder(Holder holder) {
+        if (holder != null && hostCountText != null) {
+            hostCountText.setText(holder.label());
+        }
+    }
+
+    // ===== virtual：11 个 ()V 刷新 =====
+
+    public void refreshAll() {
+        refreshHeader();
+        refreshStatus();
+        refreshSwitchArea();
+        refreshList();
+        refreshWard();
+        refreshQuality();
+        refreshVersion();
+        refreshFooter();
+    }
+
+    public void refreshHeader() {
+        if (titleText != null) titleText.setText("aplm下载");
+        if (subtitleText != null) subtitleText.setText("抖音 · TikTok 无水印与实况保存");
+        if (accentBar != null) accentBar.setBackground(barBackground(accentColor));
+    }
+
+    public void refreshStatus() {
+        List<Hosts.Profile> installed = PlatformRegistry.installedHosts(this);
+        if (hostCountText != null) {
+            hostCountText.setText("已安装宿主 " + installed.size() + " / " + Hosts.all().length);
+        }
+        StringBuilder b = new StringBuilder();
+        for (Hosts.Profile p : installed) {
+            String ver = PlatformRegistry.version(this, p.pkg);
+            b.append("· ").append(p.name);
+            if (ver != null) b.append("  ").append(ver);
+            b.append('\n');
+        }
+        if (hostListText != null) {
+            hostListText.setText(b.length() == 0 ? "未检测到已安装的宿主" : b.toString().trim());
+        }
+        boolean ok = !installed.isEmpty();
+        setStatus(ok ? "模块已就绪" : "未检测到宿主",
+                ok ? Color.BLACK : Palette.TEXT_MAIN,
+                ok ? Palette.ACCENT : Palette.DANGER);
+    }
+
+    public void refreshSwitchArea() {
+        if (switchCard != null) {
+            switchCard.setCardBackgroundColor(isMasterEnabled() ? Palette.CARD_HI : Palette.CARD);
+        }
+    }
+
+    public void refreshList() {
+        if (listColumn == null) return;
+        listColumn.removeAllViews();
+        listColumn.setOrientation(carouselMode ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        List<FeatureCard> items = cards();
+        for (int i = 0; i < items.size(); i++) {
+            FeatureCard c = items.get(i);
+            FeatureCard added = addRow(listColumn, c.title, c.subtitle, c.accent);
+            if (i == 0) primaryCard = added;
+            else if (i == 1) secondaryCard = added;
+            else if (i == 2) tertiaryCard = added;
+        }
+    }
+
+    public void refreshWard() {
+        int n = 0;
+        try { n = Ward.dao(this).count(); } catch (Throwable ignored) {}
+        if (wardCountText != null) wardCountText.setText("插眼记录 " + n + " 条");
+        if (wardProgress != null) {
+            wardProgress.setProgress(n == 0 ? 0f : Math.min(1f, n / 50f), true);
+        }
+    }
+
+    public void refreshQuality() {
+        boolean small = Config.preferSmall(this);
+        if (qualityText != null) {
+            qualityText.setText(small ? "画质：省流 540p" : "画质：高清 1080p");
+            qualityText.setTextColor(qualityLabelColor(small));
+        }
+    }
+
+    public void refreshVersion() {
+        if (versionText == null) return;
+        String v = "-";
+        try { v = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
+        catch (Throwable ignored) {}
+        versionText.setText("版本 " + v + "  ·  功能 " + registry.size() + " 项");
+    }
+
+    public void refreshFooter() {
+        if (footerText != null) {
+            footerText.setText(iconVisible
+                    ? "本页只读。下载与插眼在宿主内的分享面板里。"
+                    : "桌面图标已隐藏，可从 LSPosed 模块列表进入。");
+        }
+    }
+
+    public void toggleListMode() {
+        carouselMode = !carouselMode;
+        SharedPreferences p = prefs();
+        if (p != null) {
+            p.edit().putString(Palette.KEY_LIST_MODE, carouselMode ? Palette.MODE_CAROUSEL : Palette.MODE_LIST).apply();
+        }
+        refreshList();
+    }
+
+    public void startRefresh() {
+        if (refreshing) return;
+        refreshing = true;
+        refreshThread = new Thread(new Runnable() {
+            @Override public void run() {
+                while (refreshing && attached) {
+                    new Handler(Looper.getMainLooper()).post(new Runnable() {
+                        @Override public void run() {
+                            if (attached) { refreshWard(); refreshStatus(); }
+                        }
+                    });
+                    try { Thread.sleep(3000L); } catch (InterruptedException e) { return; }
+                }
+            }
+        }, "aplm-dl-ui-refresh");
+        refreshThread.start();
+    }
+
+    public void stopRefresh() {
+        refreshing = false;
+        Thread t = refreshThread;
+        refreshThread = null;
+        if (t != null) t.interrupt();
+    }
+
+    // ===== 布局全部内联进 onCreate（build/divider/dividerLp/cardLp 签名不在 Dyyds 表里）=====
+
+    private View build() {
+        rootColumn = new LinearLayout(this);
+        rootColumn.setOrientation(LinearLayout.VERTICAL);
+        rootColumn.setBackgroundColor(Palette.BG);
+        rootColumn.setPadding(dp(18), dp(26), dp(18), dp(20));
+        rootColumn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { onRootClicked(v); }
+        });
+
+        accentBar = new View(this);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(40), dp(4));
+        barLp.bottomMargin = dp(12);
+        rootColumn.addView(accentBar, barLp);
+
+        titleText = makeTitle(this, "aplm下载", true, 28);
+        rootColumn.addView(titleText);
+        subtitleText = makeBody(this, "", 13, Palette.TEXT_SUB, null, false);
+        rootColumn.addView(subtitleText);
+
+        View d1 = new View(this); d1.setBackground(dividerBackground());
+        LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
+        divLp.topMargin = dp(10); divLp.bottomMargin = dp(10);
+        rootColumn.addView(d1, divLp);
+
+        // 状态卡
+        statusCard = new CustomCardView(this);
+        statusCard.setRadius(dpf(16));
+        statusCard.setCardBackgroundColor(Palette.CARD);
+        statusCard.setCardElevation(dpf(2));
+        statusPanel = new CustomConstraintLayout(this);
+        statusColumn = new LinearLayout(this);
+        statusColumn.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(14);
+        statusColumn.setPadding(pad, pad, pad, pad);
+        stateText = makeBody(this, "", 13, Palette.TEXT_MAIN, Integer.valueOf(Palette.ACCENT), true);
+        statusColumn.addView(stateText);
+        hostCountText = makeBody(this, "", 13, Palette.TEXT_SUB, null, false);
+        statusColumn.addView(hostCountText);
+        hostListText = makeBody(this, "", 12, Palette.TEXT_SUB, null, false);
+        statusColumn.addView(hostListText);
+        View d2 = new View(this); d2.setBackground(dividerBackground());
+        statusColumn.addView(d2, divLp);
+        wardCountText = makeBody(this, "", 13, Palette.TEXT_SUB, null, false);
+        statusColumn.addView(wardCountText);
+        wardProgress = new ProgressParticleView(this);
+        statusColumn.addView(wardProgress,
+                new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(16)));
+        statusPanel.addView(statusColumn);
+        statusCard.addView(statusPanel);
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        cardLp.bottomMargin = dp(12);
+        rootColumn.addView(statusCard, cardLp);
+
+        // 开关卡
+        switchCard = new CustomCardView(this);
+        switchCard.setRadius(dpf(16));
+        switchCard.setCardBackgroundColor(Palette.CARD);
+        switchColumn = new LinearLayout(this);
+        switchColumn.setOrientation(LinearLayout.VERTICAL);
+        switchColumn.setPadding(pad, pad, pad, pad);
+        LinearLayout switchRow = new LinearLayout(this);
+        switchRow.setOrientation(LinearLayout.HORIZONTAL);
+        switchRow.setGravity(Gravity.CENTER_VERTICAL);
+        switchRow.addView(makeTitle(this, "分享面板保存按钮", false, 15),
+                new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        masterSwitch = new Switch(this);
+        masterSwitch.setChecked(isMasterEnabled());
+        masterSwitch.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                setMasterEnabled(masterSwitch.isChecked());
+            }
+        });
+        switchRow.addView(masterSwitch);
+        switchColumn.addView(switchRow);
+        View d3 = new View(this); d3.setBackground(dividerBackground());
+        switchColumn.addView(d3, divLp);
+        qualityText = makeBody(this, "", 13, Palette.ACCENT, null, false);
+        qualityText.setClickable(true);
+        qualityText.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Config.setQuality(MainActivity.this,
+                        Config.preferSmall(MainActivity.this)
+                                ? Config.QUALITY_HIGH : Config.QUALITY_SMALL);
+                refreshQuality();
+            }
+        });
+        switchColumn.addView(qualityText);
+        progressBar = new ProgressParticleView(this);
+        switchColumn.addView(progressBar,
+                new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(16)));
+        switchCard.addView(switchColumn);
+        rootColumn.addView(switchCard, cardLp);
+
+        // 功能列表卡
+        listCard = new CustomCardView(this);
+        listCard.setRadius(dpf(16));
+        listCard.setCardBackgroundColor(Palette.CARD);
+        listHolder = new FrameLayout(this);
+        listColumn = new LinearLayout(this);
+        listColumn.setOrientation(LinearLayout.VERTICAL);
+        listColumn.setPadding(pad, pad, pad, pad);
+        cardList = new CustomRecyclerView(this);
+        cardList.setMaxHeight((int) (getResources().getDisplayMetrics().heightPixels * 0.45f));
+        listHolder.addView(listColumn);
+        listCard.addView(listHolder);
+        rootColumn.addView(listCard, cardLp);
+
+        View d4 = new View(this); d4.setBackground(dividerBackground());
+        rootColumn.addView(d4, divLp);
+        versionText = makeBody(this, "", 12, Palette.TEXT_SUB, null, false);
+        rootColumn.addView(versionText);
+        View d5 = new View(this); d5.setBackground(dividerBackground());
+        rootColumn.addView(d5, divLp);
+        footerText = makeBody(this, "", 12, Palette.TEXT_DIM, null, false);
+        rootColumn.addView(footerText);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(rootColumn);
+        return scroll;
+    }
+}

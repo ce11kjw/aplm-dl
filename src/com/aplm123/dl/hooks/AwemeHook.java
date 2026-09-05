@@ -21,6 +21,7 @@ import de.robv.android.xposed.XposedHelpers;
 import de.robv.android.xposed.callbacks.XC_LoadPackage;
 
 import com.aplm123.dl.util.Media;
+import com.aplm123.dl.store.Ward;
 import com.aplm123.dl.store.WardDatabase;
 import com.aplm123.dl.store.WardEntity;
 import com.aplm123.dl.ui.SharePanelHook;
@@ -286,7 +287,7 @@ public class AwemeHook {
         if (a == null) { toast(ctx, "还没读到作品数据，滑一下再试"); return; }
         String aid = AwemeModel.awemeId(a);
         String title = brief(a);
-        WardDatabase db = WardDatabase.of(ctx);
+        WardDatabase.Dao db = Ward.dao(ctx);
         if (db.exists(WardEntity.KIND_VIDEO, aid)) {
             db.delete(WardEntity.KIND_VIDEO, aid);
             toast(ctx, "已取消视频插眼");
@@ -304,7 +305,7 @@ public class AwemeHook {
         String uid = UserModel.uid(user);
         if (uid == null) { toast(ctx, "读不到作者 id"); return; }
         String nick = UserModel.nickname(user);
-        WardDatabase db = WardDatabase.of(ctx);
+        WardDatabase.Dao db = Ward.dao(ctx);
         if (db.exists(WardEntity.KIND_AUTHOR, uid)) {
             db.delete(WardEntity.KIND_AUTHOR, uid);
             toast(ctx, "已取消主页插眼");
@@ -316,7 +317,7 @@ public class AwemeHook {
 
     /** 插眼列表文本。 */
     public static String pickListText(Context ctx) {
-        return WardDatabase.of(ctx).listText();
+        return Ward.dao(ctx).listText();
     }
 
     /** 作者备注：对应 Dyyds「设置备注」。 */
@@ -326,7 +327,7 @@ public class AwemeHook {
         if (user == null) { toast(ctx, "还没读到作者数据"); return; }
         String uid = UserModel.uid(user);
         if (uid == null) { toast(ctx, "读不到作者 id"); return; }
-        WardDatabase db = WardDatabase.of(ctx);
+        WardDatabase.Dao db = Ward.dao(ctx);
         if (!db.exists(WardEntity.KIND_AUTHOR, uid)) {
             db.insert(WardEntity.KIND_AUTHOR, uid, UserModel.nickname(user), note);
         } else {
@@ -341,7 +342,7 @@ public class AwemeHook {
         Object user = a == null ? null : UserModel.of(a);
         if (user == null) return null;
         String uid = UserModel.uid(user);
-        return uid == null ? null : WardDatabase.of(ctx).noteOf(WardEntity.KIND_AUTHOR, uid);
+        return uid == null ? null : Ward.dao(ctx).noteOf(WardEntity.KIND_AUTHOR, uid);
     }
 
     /** 文件名里去掉路径分隔符等危险字符。 */
@@ -381,6 +382,12 @@ public class AwemeHook {
                 return;
             }
             String url = AwemeModel.videoUrl(aweme, Settings.preferSmall(ctx));
+            if (url == null) {
+                // 反射取址全部落空时用播放器看到的地址。
+                // 它是当前正在播的那条，与屏幕上的作品一致。
+                url = PlayerTracker.playingUrl();
+                if (url != null) XposedBridge.log(TAG + ": fallback to player url");
+            }
             if (url == null) throw new Exception("没找到视频地址");
             Media.saveVideo(ctx, Hosts.current().filePrefix + id + ".mp4", Media.fetch(url, Hosts.current().referer));
             Diag.lastSave = "视频 " + id;
