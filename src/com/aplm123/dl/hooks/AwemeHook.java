@@ -453,6 +453,41 @@ public class AwemeHook {
         }}, "aplm-dl-music").start();
     }
 
+    /**
+     * 下载**作品封面**。与 saveAuthorCover（作者主页背景）是不同的东西。
+     *
+     * video.cover 这个字段名实测未混淆（UrlFinder 的 dump 注释有依据），
+     * 所以直接按名取，不必走 UrlFinder 的打分 ——
+     * 那套打分反而**故意给 cover 降权 60**（找播放地址时封面是干扰项）。
+     */
+    public static void saveCover(final Context ctx) {
+        final Object aweme = pickCurrent();
+        if (aweme == null) { toast(ctx, "还没读到作品数据，滑一下再试"); return; }
+        new Thread(new Runnable() { @Override public void run() {
+            try {
+                Object video = com.aplm123.dl.util.Refl.field(aweme, "video");
+                String url = null;
+                // 动态封面(dynamicCover)是 webp 动图，原图(originCover)清晰度最高
+                for (String[] names : new String[][]{
+                        {"originCover", "origin_cover"},
+                        {"cover"},
+                        {"dynamicCover", "dynamic_cover"}}) {
+                    url = Urls.from(com.aplm123.dl.util.Refl.field(video, names));
+                    if (url != null) break;
+                }
+                if (url == null) throw new Exception("这条作品读不到封面地址");
+                String id = AwemeModel.awemeId(aweme);
+                Media.saveImage(ctx, Hosts.current().filePrefix + "cover_" + id + ".jpg",
+                        "image/jpeg", Media.fetch(url, Hosts.current().referer));
+                toast(ctx, "封面已保存");
+            } catch (Throwable t) {
+                Diag.error("cover", t);
+                XposedBridge.log(TAG + ": cover failed " + t);
+                toast(ctx, "封面保存失败：" + t.getMessage());
+            }
+        }}, "aplm-dl-cover").start();
+    }
+
     /** 下载作者主页背景图。 */
     public static void saveAuthorCover(final Context ctx) {
         final Object aweme = pickCurrent();

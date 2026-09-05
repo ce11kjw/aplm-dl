@@ -106,6 +106,16 @@ public final class DiagUi {
         }
     }
 
+    /** 复制任意文本。给「复制文案」这类场景用，与诊断复制区分开。 */
+    public static void copyText(Context ctx, String text, String toastMsg) {
+        if (text == null || text.isEmpty()) {
+            toast(ctx, "没有可复制的内容");
+            return;
+        }
+        copy(ctx, text);
+        toast(ctx, toastMsg == null ? "已复制" : toastMsg);
+    }
+
     private static void copy(Context ctx, String text) {
         try {
             ClipboardManager cm =

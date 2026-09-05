@@ -18,7 +18,11 @@ import org.luckypray.dexkit.result.ClassDataList;
  * 找宿主的数据模型类。三级回落，越靠前越快：
  *
  *   1. 缓存    —— SharedPreferences 里上次找到的类名，命中即返回（宿主版本变了才失效）
- *   2. 已知名  —— 抖音 40.2.0 / TikTok 46.6.3 实测的类名，绝大多数版本都对
+ *   2. 已知名  —— 抖音 40.2.0 dexdump 实测的类名。
+ *                ⚠️ 全部是 com.ss.android.ugc.aweme.* 抖音条目，**没有 TikTok 专属项**。
+ *                TikTok 与抖音同属字节 aweme 代码库，类名"应该"通用但从未真机验证 ——
+ *                此前注释写"TikTok 46.6.3 实测"是不实的，那只是同源推断。
+ *                所以 TikTok 上这一级很可能全落空，DexKit 才是主力通路。
  *   3. DexKit  —— 按 @SerializedName 特征串搜索，宿主改类名/改包也能找到
  *
  * 为什么需要第 3 级：模型类本身不混淆（Gson 要 keep 字段名），但**包路径会变**。

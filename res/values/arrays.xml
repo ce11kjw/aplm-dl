@@ -1,15 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 1:1 对应 Dyyds META-INF/xposed/scope.list（顺序一致，9 个字节系宿主） -->
+<!--
+  LSPosed 作用域。
+
+  只声明 TikTok 两个包 —— 抖音那 9 个移到下方注释保留（不删除，
+  Hosts.java 里的 Profile 也仍在），随时能恢复。
+
+  为什么要缩：作用域留着抖音，注入就会进抖音进程，诊断日志混在一起
+  分不清是哪个宿主的问题。缩到只有 TikTok，日志天然干净。
+-->
 <resources>
     <string-array name="scopes" translatable="false">
-        <item>com.ss.android.ugc.aweme</item>
-        <item>com.ss.android.ugc.aweme.mobile</item>
-        <item>com.ss.android.ugc.aweme.lite</item>
-        <item>com.ss.android.spark</item>
-        <item>com.ss.android.yumme.video</item>
-        <item>com.ss.android.ugc.live</item>
-        <item>com.ss.android.ugc.aweme.hubble</item>
-        <item>my.maya.android</item>
-        <item>com.ss.android.ugc.livelite</item>
+        <item>com.zhiliaoapp.musically</item>
+        <item>com.ss.android.ugc.trill</item>
     </string-array>
+
+    <!--
+      抖音系（暂不启用，Hosts.java 里的 Profile 仍保留）：
+        com.ss.android.ugc.aweme
+        com.ss.android.ugc.aweme.mobile
+        com.ss.android.ugc.aweme.lite
+        com.ss.android.spark
+        com.ss.android.yumme.video
+        com.ss.android.ugc.live
+        com.ss.android.ugc.aweme.hubble
+        my.maya.android
+        com.ss.android.ugc.livelite
+    -->
 </resources>
