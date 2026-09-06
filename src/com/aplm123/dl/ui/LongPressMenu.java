@@ -10,6 +10,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -85,7 +86,7 @@ public final class LongPressMenu {
         Diag.lpMatched(group.getClass().getName());
 
         try {
-            View grid = buildGrid(group);
+            View grid = buildStrip(group);
             if (grid == null) return;
             if (!addRow(group, grid)) return;
             synchronized (DONE) {
@@ -115,43 +116,50 @@ public final class LongPressMenu {
     }
 
     /** Dyyds 图4：圆角卡片，内放两行功能格（4+3）。 */
-    private static View buildGrid(ViewGroup panel) {
+    /**
+     * v1.22：卡片网格作废 —— 用户看到截图后明确不要这种形状。
+     * 改为与分享面板完全同款的圆形按钮横排（PanelKit.circleItem）。
+     * 不再有卡片底、描边、分行 —— 就是七个圆格排一行，放不下横向滚。
+     */
+    private static View buildStrip(ViewGroup panel) {
         final Context context = panel.getContext();
         final Activity activity = findActivity(panel);
         final Context target = activity != null ? activity : context;
         float d = panel.getResources().getDisplayMetrics().density;
 
         boolean dark = PanelKit.isDark(panel);
-        int[] pl = PanelKit.palette(dark);
 
-        LinearLayout box = new LinearLayout(context);
-        box.setTag(MARK);
-        box.setOrientation(LinearLayout.VERTICAL);
-        int pad = (int) (10 * d);
-        box.setPadding(pad, pad, pad, pad);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(pl[0]);
-        bg.setCornerRadius(20 * d);
-        bg.setStroke((int) Math.max(1, d), pl[4]);
-        box.setBackground(bg);
+        LinearLayout wrap = new LinearLayout(context);
+        wrap.setTag(MARK);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setPadding(0, (int) (4 * d), 0, (int) (4 * d));
 
-        java.util.List<Actions.Item> items = Actions.aweme(target);
-        int per = 4;
-        for (int start = 0; start < items.size(); start += per) {
-            LinearLayout row = new LinearLayout(context);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            int end = Math.min(start + per, items.size());
-            for (int i = start; i < end; i++) {
-                Actions.Item item = items.get(i);
-                View cell = PanelKit.cardItem(context, item.emoji, item.label, dark, true, 0, item.action);
-                row.addView(cell);
+        HorizontalScrollView scroller = new HorizontalScrollView(context);
+        scroller.setHorizontalScrollBarEnabled(false);
+        scroller.setOverScrollMode(View.OVER_SCROLL_NEVER);
+
+        LinearLayout strip = new LinearLayout(context);
+        strip.setOrientation(LinearLayout.HORIZONTAL);
+        strip.setGravity(Gravity.CENTER_VERTICAL);
+        strip.setPadding((int) (8 * d), 0, (int) (8 * d), 0);
+
+        View.OnLongClickListener longMenu = new View.OnLongClickListener() {
+            @Override public boolean onLongClick(View v) {
+                // 长按菜单里长按没有诊断菜单意义 —— 忽略。
+                return false;
             }
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            if (start > 0) lp.topMargin = (int) (2 * d);
-            box.addView(row, lp);
+        };
+
+        for (Actions.Item item : Actions.aweme(target)) {
+            View cell = PanelKit.circleItem(context, item.emoji, item.label, dark, 0, item.action);
+            strip.addView(cell);
         }
-        return box;
+
+        scroller.addView(strip, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        wrap.addView(scroller, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return wrap;
     }
 
     /** 与 SharePanelHook.addRow 同一套落点判断，但不碰 ConstraintLayout ——
