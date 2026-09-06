@@ -337,6 +337,13 @@ public class AwemeHook {
         }
         r.put("(顶层类)", a.getClass().getName());
         try {
+            // 先抓优先字段，保证它们一定在报告里
+            for (String key : DUMP_PRIORITY) {
+                Object v = com.aplm123.dl.util.Refl.field(a, key);
+                if (v == null) continue;
+                r.put("★" + key, dumpBrief(v));
+                if (isHostObj(v)) dumpInto(r, v, "★" + key + ".", 1);
+            }
             dumpInto(r, a, "", 0);
         } catch (Throwable t) {
             r.put("(转储失败)", String.valueOf(t));
@@ -345,7 +352,27 @@ public class AwemeHook {
     }
 
     /** 字段上限。抖音 Aweme 字段极多，无上限会让报告膨胀到没法读。 */
-    private static final int DUMP_LIMIT = 320;
+    /**
+     * 字段上限。
+     *
+     * ❌ 原值 320：真机日志证实**系统性丢字段** —— 反射按字母序返回字段，
+     * 320 条在 TikTok 的 Aweme 上刚排到 "awemeACLShareInfo" 就满了，
+     * 于是 images / imagePostStruct / video / statistics 这些
+     * 字母表后半段的关键字段一个都没输出。而它们恰恰是要找的。
+     * 提到 1200，并配合 dumpPriority 先输出关键字段。
+     */
+    private static final int DUMP_LIMIT = 1200;
+
+    /**
+     * 优先转储的字段。先按名字精确抓这些，再走字母序补其余 ——
+     * 光靠提高上限不够稳：字段总数可能仍然超限，
+     * 而关键字段必须保证出现。
+     */
+    private static final String[] DUMP_PRIORITY = {
+        "video", "images", "imagePostStruct", "imagePost", "imageInfos",
+        "statistics", "awemeType", "aweme_type", "createTime", "duration",
+        "music", "anchors", "photoModeImageInfo", "slidesMusicBeats",
+    };
 
     private static void dumpInto(java.util.Map<String, String> out, Object obj,
                                  String prefix, int depth) {

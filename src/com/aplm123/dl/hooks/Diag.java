@@ -37,7 +37,7 @@ public final class Diag {
      * PackageInfo（Android 11+ 包可见性限制），只能编译期写死。
      * build.sh 会核对这里与 Manifest 是否一致，不一致直接拒绝出包。
      */
-    public static final String MODULE_VERSION = "1.10";
+    public static final String MODULE_VERSION = "1.11";
     public static final String MODULE_PACKAGE = "com.aplm123.dl";
 
     /** 模块被加载进宿主的时刻，用来判断"这份诊断是本次启动的吗"。 */
@@ -57,6 +57,19 @@ public final class Diag {
     public static volatile int playerSetters = -1;
     /** 播放器候选类里实际命中的那个。 */
     public static volatile String playerClass = "-";
+
+    /** 播放器 hook 走的哪条通路：方法名匹配 / 值形状过滤。 */
+    public static volatile String playerMode = "-";
+
+    /**
+     * 候选类里带 String 参的方法清单。
+     * 真机日志证实 TikTok 46.6.3 上 TTVideoEngine 类存在但没有 setVideoID
+     * 这类名字（R8 混淆了），所以必须把真实方法名落进报告 ——
+     * 那是下一轮精确适配的唯一依据。只 dump 到 LSPosed 日志不够：
+     * 要另开 app 从几万行里翻。
+     */
+    public static volatile java.util.Map<String, String> playerMethods =
+            new java.util.LinkedHashMap<>();
 
     /** 分享面板：检测过多少个容器、命中多少次、注入成功多少次。 */
     private static int panelsInspected;
@@ -168,7 +181,8 @@ public final class Diag {
         // 放在最末尾：这一节可能上百行，前面的常规内容不该被它顶下去。
         // 用途是定位图5「视频信息」面板需要的字段名（发布地址/时长/点赞数…），
         // 那些字段名我没有实证，先看真机数据再写取值代码。
-        section(b, "作品字段转储（定位字段名用）", dumpRows());
+section(b, "播放器候选类方法清单（定位混淆名用）", playerMethodRows());
+                section(b, "作品字段转储（定位字段名用）", dumpRows());
 
         b.append("\n--- 错误历史（最近 ").append(ERRORS.size()).append(" 条）---\n");
         if (ERRORS.isEmpty()) {
@@ -277,6 +291,7 @@ public final class Diag {
         r.put("作品 getter", count(awemeGetters));
         r.put("播放器类", playerClass);
         r.put("播放器 setter", count(playerSetters));
+        r.put("hook 通路", playerMode);
         r.put("作品缓存", cacheSize + " 条");
         r.put("正在播 id", playingId == null ? "播放器未给出" : playingId);
         try {
@@ -327,6 +342,22 @@ public final class Diag {
             r.put("最近取到地址", clip(lastVideoUrl, 300));
             r.put("去水印前", clip(lastRewriteBefore, 220));
             r.put("去水印后", clip(lastRewriteAfter, 220));
+            return r;
+        }
+    }
+
+    private static Map<String, String> playerMethodRows() {
+        try {
+            Map<String, String> m = playerMethods;
+            if (m == null || m.isEmpty()) {
+                Map<String, String> r = new LinkedHashMap<>();
+                r.put("(空)", "PlayerTracker 尚未执行或候选类都不存在");
+                return r;
+            }
+            return m;
+        } catch (Throwable t) {
+            Map<String, String> r = new LinkedHashMap<>();
+            r.put("(读取失败)", String.valueOf(t));
             return r;
         }
     }

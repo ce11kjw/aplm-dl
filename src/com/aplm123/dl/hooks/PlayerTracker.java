@@ -78,13 +78,142 @@ final class PlayerTracker {
         }
 
         if (total == 0) {
-            XposedBridge.log(TAG + ": 一个 setter 都没 hook 上，候选类=[" + tried.toString().trim() + "]");
-            Diag.error("player", "候选类全部落空: " + tried.toString().trim());
-            dumpCandidates(cl);
-            XposedBridge.log(TAG + ": 回退到 getter 顺序判定（可能取到预加载的下一条）");
+            // 真机日志（TikTok 46.6.3）证实：TTVideoEngine **类存在**（Class.forName 成功，
+            // 所以它出现在 tried 里），但 hookClass 返回 0 —— 即没有任何方法叫
+            // setVideoID / setDirectURL 之类。TikTok 的 R8 把方法名混淆了。
+            //
+            // 猜混淆后的名字是徒劳的。改换判据：**不看方法名，看参数值的形状**。
+            // setVideoID(String) / setDirectURL(String) 的签名不会因混淆改变，
+            // 而它们的入参一定是 videoId（v + 31 位字母数字）或 http/mdl 地址。
+            // 于是把所有带 String 参数的方法都 hook 上，在回调里按值形状过滤 ——
+            // 混淆改名它也躲不掉，因为值的样子不会变。
+            XposedBridge.log(TAG + ": 名字匹配全落空，改走值形状过滤");
+            total = hookByValueShape(cl, tried);
+            if (total == 0) {
+                Diag.error("player", "值形状过滤也落空: " + tried.toString().trim());
+                XposedBridge.log(TAG + ": 回退到 getter 热度判定");
+            } else {
+                Diag.playerMode = "值形状过滤（方法名被混淆）";
+            }
+        } else {
+            Diag.playerMode = "方法名匹配";
         }
         Diag.playerSetters = total;
+        Diag.playerMethods = collectMethodNames(cl);
         return total > 0;
+    }
+
+    /**
+     * 兜底通路：hook 所有带 String 参数的方法，靠**值的形状**筛出视频源。
+     *
+     * 为什么可行：混淆改方法名，但不改方法签名，也不改入参的内容。
+     * videoId 形如 v14044g50000d9m6857og65jtbp45v6g（TikTok 真机实测），
+     * 抖音是 v0300fg10000da9dmhvog65oenqla6ug —— 都是 v + 31 位字母数字。
+     * 地址则以 http 或 mdl:// 开头。这三种形状之外的字符串一律忽略。
+     *
+     * 代价：会 hook 到一批无关方法（setTag / setSubTag 这类）。
+     * 但 record() 只做两三次字符检查，开销可忽略，且不匹配就直接丢弃。
+     */
+    private static int hookByValueShape(ClassLoader cl, StringBuilder tried) {
+        int total = 0;
+        for (String name : ENGINE_CLASSES) {
+            Class<?> engine;
+            try {
+                engine = Class.forName(name, false, cl);
+            } catch (Throwable ignored) {
+                continue;
+            }
+            Method[] methods;
+            try {
+                methods = engine.getDeclaredMethods();
+            } catch (Throwable t) {
+                continue;
+            }
+            int n = 0;
+            for (Method m : methods) {
+                final int idx = firstStringParam(m);
+                if (idx < 0) continue;
+                try {
+                    XposedBridge.hookMethod(m, new XC_MethodHook() {
+                        @Override protected void beforeHookedMethod(MethodHookParam p) {
+                            if (p.args == null || idx >= p.args.length) return;
+                            Object v = p.args[idx];
+                            if (v instanceof String && looksLikeSource((String) v)) {
+                                record((String) v);
+                            }
+                        }
+                    });
+                    n++;
+                } catch (Throwable ignored) {
+                    // 单个方法 hook 失败不影响其他
+                }
+            }
+            total += n;
+            XposedBridge.log(TAG + ": [值形状] " + engine.getName() + " -> hooked " + n);
+            if (n > 0 && Diag.playerClass.equals("-")) Diag.playerClass = engine.getName();
+        }
+        return total;
+    }
+
+    /** 是不是"视频源"形状的字符串：videoId / http 地址 / mdl 代理地址。 */
+    private static boolean looksLikeSource(String s) {
+        if (s == null || s.length() < 16) return false;
+        if (s.startsWith("http") || s.startsWith("mdl://")) return true;
+        // videoId：v 开头，其余全字母数字，长度 20 以上（实测 32）
+        if (s.charAt(0) != 'v' || s.length() < 20 || s.length() > 64) return false;
+        for (int i = 1; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * 候选类的方法清单，写进诊断报告。
+     *
+     * 原来只 dump 到 XposedBridge 日志 —— 而看 LSPosed 日志要另开 app、
+     * 还得从几万行里翻。方法名是下一轮精确适配的唯一依据，
+     * 必须落在能直接读到的地方。只取带 String 参数的，其余无关。
+     */
+    private static java.util.Map<String, String> collectMethodNames(ClassLoader cl) {
+        java.util.Map<String, String> out = new java.util.LinkedHashMap<>();
+        for (String name : ENGINE_CLASSES) {
+            Class<?> c;
+            try {
+                c = Class.forName(name, false, cl);
+            } catch (Throwable ignored) {
+                continue;
+            }
+            StringBuilder b = new StringBuilder();
+            int n = 0;
+            try {
+                for (Method m : c.getDeclaredMethods()) {
+                    if (firstStringParam(m) < 0) continue;
+                    if (b.length() > 0) b.append(", ");
+                    b.append(m.getName()).append('(');
+                    Class<?>[] ps = m.getParameterTypes();
+                    for (int i = 0; i < ps.length; i++) {
+                        if (i > 0) b.append(',');
+                        b.append(ps[i].getSimpleName());
+                    }
+                    b.append(')');
+                    n++;
+                    if (b.length() > 1200) { b.append(" …"); break; }
+                }
+            } catch (Throwable t) {
+                b.append("列举失败 ").append(t);
+            }
+            out.put(shortName(name), n == 0 ? "（无带 String 参的方法）" : (n + " 个: " + b));
+        }
+        if (out.isEmpty()) out.put("(无)", "候选类在本宿主中都不存在");
+        return out;
+    }
+
+    private static String shortName(String fq) {
+        int i = fq.lastIndexOf('.');
+        return i < 0 ? fq : fq.substring(i + 1);
     }
 
     /** hook 一个类里所有形似"设置视频源"的方法。 */
