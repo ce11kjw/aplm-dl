@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 
 import de.robv.android.xposed.XC_MethodHook;
+import de.robv.android.xposed.XC_MethodHook.MethodHookParam;
 import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
 import de.robv.android.xposed.callbacks.XC_LoadPackage;
@@ -105,7 +106,39 @@ public class AwemeHook {
         SharePanelHook.install();
         LongPressMenu.install();
         CommentPanelProbe.install();
+        hookLongClickCapture();
         hookActivityLifecycle();
+    }
+
+    /**
+     * v1.29：记录最近长按的 View（供评论区图片保存）。
+     * 只在 View 树含 >=120px 宽的 ImageView 时记 —— 长按文字不记。
+     * 不拦截事件，TikTok 自己的长按菜单照常弹出。
+     */
+    private static void hookLongClickCapture() {
+        XposedBridge.hookAllMethods(View.class, "performLongClick", new XC_MethodHook() {
+            @Override protected void afterHookedMethod(MethodHookParam param) {
+                Object r = param.getResult();
+                if (!(r instanceof Boolean) || !((Boolean) r)) return;   // 没消费=非长按场景
+                View v = (View) param.thisObject;
+                if (hasBigImage(v, 0)) {
+                    CommentPanelProbe.lastCommentView = v;
+                    CommentPanelProbe.lastCommentAt = System.currentTimeMillis();
+                }
+            }
+        });
+    }
+
+    private static boolean hasBigImage(View v, int depth) {
+        if (depth > 4) return false;
+        if (v instanceof android.widget.ImageView && v.getWidth() >= 120) return true;
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                if (hasBigImage(g.getChildAt(i), depth + 1)) return true;
+            }
+        }
+        return false;
     }
 
     /** 宿主 ClassLoader，给 ClassFinder 用。 */
