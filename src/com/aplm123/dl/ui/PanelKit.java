@@ -92,6 +92,13 @@ public final class PanelKit {
     public static final int ACCENT        = 0xfffe2c55;
 
     /**
+     * v1.35：兜底圆底加深。真机反馈 LIGHT_CIRCLE(#F1F1F2) 太浅 ——
+     * 原生图标位图自带圆圈底，只有抓不到时才画这层，得比原生略深才看得出边界。
+     */
+    public static final int CIRCLE_LIGHT_STRONG = 0xffe0e0e3;
+    public static final int CIRCLE_DARK_STRONG  = 0xff3c3c42;
+
+    /**
      * 面板是否深色。先找不透明纯色背景取亮度，拿不到就看系统夜间模式。
      * 写死一套配色在另一种主题下会看不见 —— v1.3.3 修过一次。
      */
@@ -174,9 +181,11 @@ public final class PanelKit {
                                         final Runnable action) {
         float d = ctx.getResources().getDisplayMetrics().density;
 
+        // v1.35：圆格 = 原生图标实测尺寸（156px≈48dp），不再 ×1.7。
+        // ×1.7 是"太大"的直接原因 —— 位图本身已含圆底，无需再放大。
         int circleSize = (int) (48 * d);
         if (st != null && st.ok && st.iconSizePx > 0) {
-            circleSize = (int) Math.max(40 * d, Math.min(64 * d, st.iconSizePx * 1.7f));
+            circleSize = (int) Math.max(36 * d, Math.min(56 * d, st.iconSizePx));
         }
         int labelPx = (int) (11 * d);
         int labelCol = dark ? DARK_SECOND : LIGHT_SECOND;
@@ -197,16 +206,23 @@ public final class PanelKit {
         cbg.setColor(dark ? DARK_CIRCLE : LIGHT_CIRCLE);
 
         View glyph;
+        int glyphSize;
         if (icon != null && !icon.isRecycled()) {
+            // v1.35：抓到的原生位图**本身就带原生圆圈底** ——
+            // 再套一层我们的浅灰底就成了"双重底 + 比原生大一圈"（真机反馈
+            // 太大太浅的根因）。这里按位图原始尺寸直出，不设任何背景。
             ImageView iv = new ImageView(ctx);
             iv.setImageBitmap(icon);
-            iv.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
             glyph = iv;
+            glyphSize = Math.max(icon.getWidth(), icon.getHeight());
         } else {
+            // 抓不到（我们独有的功能）→ 加深圆底 + 手绘线条图标
+            cbg.setColor(dark ? CIRCLE_DARK_STRONG : CIRCLE_LIGHT_STRONG);
             Bitmap v = vectorIcon(emojiKeyOf(label),
                     st != null && st.ok && st.labelColor != 0
                             ? st.labelColor : (dark ? DARK_PRIMARY : LIGHT_PRIMARY),
-                    (int) (24 * d));
+                    (int) (circleSize * 0.52f));
             if (v != null) {
                 ImageView iv = new ImageView(ctx);
                 iv.setImageBitmap(v);
@@ -215,13 +231,14 @@ public final class PanelKit {
             } else {
                 TextView tv = new TextView(ctx);
                 tv.setText(emoji);
-                tv.setTextSize(22);
+                tv.setTextSize(20);
                 tv.setGravity(Gravity.CENTER);
                 glyph = tv;
             }
+            glyph.setBackground(cbg);
+            glyphSize = circleSize;
         }
-        glyph.setBackground(cbg);
-        col.addView(glyph, new LinearLayout.LayoutParams(circleSize, circleSize));
+        col.addView(glyph, new LinearLayout.LayoutParams(glyphSize, glyphSize));
 
         TextView text = new TextView(ctx);
         text.setText(label);

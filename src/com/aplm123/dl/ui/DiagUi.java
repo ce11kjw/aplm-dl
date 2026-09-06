@@ -1,9 +1,19 @@
 package com.aplm123.dl.ui;
 
+import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.LinearLayout;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.method.ScrollingMovementMethod;
@@ -57,28 +67,13 @@ public final class DiagUi {
         MAIN.post(new Runnable() {
             @Override public void run() {
                 try {
-                    TextView tv = new TextView(ctx);
-                    tv.setText(shown);
-                    tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-                    tv.setTypeface(android.graphics.Typeface.MONOSPACE);
-                    tv.setTextIsSelectable(true);
-                    tv.setMovementMethod(new ScrollingMovementMethod());
-                    int pad = (int) (16 * ctx.getResources().getDisplayMetrics().density);
-                    tv.setPadding(pad, pad, pad, pad);
-
-                    ScrollView sv = new ScrollView(ctx);
-                    sv.addView(tv);
-
-                    new AlertDialog.Builder(ctx)
-                        .setTitle("aplm下载 · 运行诊断")
-                        .setView(sv)
-                        .setPositiveButton("关闭", null)
-                        .setNeutralButton("复制", new android.content.DialogInterface.OnClickListener() {
-                            @Override public void onClick(android.content.DialogInterface d, int w) {
-                                copy(ctx, shown);
-                            }
-                        })
-                        .show();
+                    // v1.35：系统 AlertDialog（灰白标题栏）与其余悬浮卡不协调，
+                    // 改成同一套居中悬浮卡。非 Activity 场景保留旧弹窗兜底。
+                    if (ctx instanceof Activity) {
+                        showCard((Activity) ctx, shown, saved);
+                    } else {
+                        legacyDialog(ctx, shown);
+                    }
                 } catch (Throwable t) {
                     // 拿不到窗口时至少把落盘结果告诉用户 —— 文件已经写了
                     XposedBridge.log(TAG + ": dialog failed " + t);
@@ -87,6 +82,165 @@ public final class DiagUi {
                 }
             }
         });
+    }
+
+    /** 悬浮卡版报告页：标题+✕ / 落盘信息 / 等宽滚动体 / 复制全文+关闭。 */
+    private static void showCard(final Activity act, final String shown,
+                                 final DiagLog.Result saved) {
+        float d = act.getResources().getDisplayMetrics().density;
+        boolean dark = PanelKit.isDark(act.getWindow().getDecorView());
+        int cBg    = dark ? 0xff1f1f24 : 0xffffffff;
+        int cTitle = dark ? PanelKit.DARK_PRIMARY : PanelKit.LIGHT_PRIMARY;
+        int cBody  = dark ? 0xffb9bac2 : 0xff53545c;
+        int cSub   = dark ? PanelKit.DARK_SECOND : PanelKit.LIGHT_SECOND;
+        int cDiv   = dark ? 0x1fffffff : 0x14000000;
+
+        LinearLayout card = new LinearLayout(act);
+        card.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (18 * d);
+        card.setPadding(pad, (int) (16 * d), pad, pad);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(cBg);
+        bg.setCornerRadius(20 * d);
+        card.setBackground(bg);
+
+        LinearLayout head = new LinearLayout(act);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = new TextView(act);
+        title.setText("运行诊断");
+        title.setTextSize(21);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTextColor(cTitle);
+        head.addView(title, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView x = new TextView(act);
+        x.setText("✕");
+        x.setTextSize(16);
+        x.setTextColor(cSub);
+        x.setPadding((int) (10 * d), (int) (4 * d), 0, (int) (4 * d));
+        x.setClickable(true);
+        head.addView(x);
+        card.addView(head);
+
+        TextView sub = new TextView(act);
+        sub.setText(saved.describe());
+        sub.setTextSize(12);
+        sub.setTextColor(cSub);
+        sub.setMaxLines(1);
+        sub.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        subLp.topMargin = (int) (4 * d);
+        card.addView(sub, subLp);
+
+        TextView tv = new TextView(act);
+        tv.setText(shown);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tv.setTypeface(Typeface.MONOSPACE);
+        tv.setTextColor(cBody);
+        tv.setTextIsSelectable(true);
+        tv.setMovementMethod(new ScrollingMovementMethod());
+        int tpad = (int) (12 * d);
+        tv.setPadding(tpad, tpad, tpad, tpad);
+        GradientDrawable tbg = new GradientDrawable();
+        tbg.setColor(dark ? 0x14ffffff : 0x0d000000);
+        tbg.setCornerRadius(12 * d);
+        tv.setBackground(tbg);
+        ScrollView sv = new ScrollView(act);
+        sv.addView(tv);
+        LinearLayout.LayoutParams svLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, (int) (400 * d));
+        svLp.topMargin = (int) (10 * d);
+        card.addView(sv, svLp);
+
+        LinearLayout foot = new LinearLayout(act);
+        foot.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams footLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        footLp.topMargin = (int) (14 * d);
+        card.addView(foot, footLp);
+
+        TextView copyBtn = new TextView(act);
+        copyBtn.setText("复制全文");
+        copyBtn.setTextSize(15);
+        copyBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        copyBtn.setTextColor(0xffffffff);
+        copyBtn.setGravity(Gravity.CENTER);
+        copyBtn.setPadding(0, (int) (12 * d), 0, (int) (12 * d));
+        GradientDrawable cbg = new GradientDrawable();
+        cbg.setColor(PanelKit.ACCENT);
+        cbg.setCornerRadius(14 * d);
+        copyBtn.setBackground(cbg);
+        copyBtn.setClickable(true);
+        copyBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { copy(act, shown); }
+        });
+        foot.addView(copyBtn, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView closeBtn = new TextView(act);
+        closeBtn.setText("关闭");
+        closeBtn.setTextSize(15);
+        closeBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        closeBtn.setTextColor(cBody);
+        closeBtn.setGravity(Gravity.CENTER);
+        closeBtn.setPadding(0, (int) (12 * d), 0, (int) (12 * d));
+        GradientDrawable gbg = new GradientDrawable();
+        gbg.setColor(0x00000000);
+        gbg.setStroke((int) Math.max(1, d), cDiv);
+        gbg.setCornerRadius(14 * d);
+        closeBtn.setBackground(gbg);
+        closeBtn.setClickable(true);
+        LinearLayout.LayoutParams clLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        clLp.leftMargin = (int) (10 * d);
+        foot.addView(closeBtn, clLp);
+
+        final Dialog dlg = new Dialog(act);
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dlg.setContentView(card);
+        Window w = dlg.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x00000000));
+            w.setGravity(Gravity.CENTER);
+            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            w.setDimAmount(0.45f);
+            w.setLayout((int) (act.getResources().getDisplayMetrics().widthPixels * 0.86f),
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+        View.OnClickListener close = new View.OnClickListener() {
+            @Override public void onClick(View v) { dlg.dismiss(); }
+        };
+        x.setOnClickListener(close);
+        closeBtn.setOnClickListener(close);
+        dlg.show();
+    }
+
+    /** 非 Activity 场景的兜底弹窗（原实现）。 */
+    private static void legacyDialog(final Context ctx, final String shown) {
+        TextView tv = new TextView(ctx);
+        tv.setText(shown);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tv.setTypeface(Typeface.MONOSPACE);
+        tv.setTextIsSelectable(true);
+        tv.setMovementMethod(new ScrollingMovementMethod());
+        int pad = (int) (16 * ctx.getResources().getDisplayMetrics().density);
+        tv.setPadding(pad, pad, pad, pad);
+
+        ScrollView sv = new ScrollView(ctx);
+        sv.addView(tv);
+
+        new AlertDialog.Builder(ctx)
+            .setTitle("aplm下载 · 运行诊断")
+            .setView(sv)
+            .setPositiveButton("关闭", null)
+            .setNeutralButton("复制", new android.content.DialogInterface.OnClickListener() {
+                @Override public void onClick(android.content.DialogInterface d, int w) {
+                    copy(ctx, shown);
+                }
+            })
+            .show();
     }
 
     /** 长按悬浮球走这里：生成 + 落盘 + 复制，不弹窗。 */
