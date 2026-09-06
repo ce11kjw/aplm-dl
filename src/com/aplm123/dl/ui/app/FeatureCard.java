@@ -1,4 +1,4 @@
-package com.aplm123.dl.ui.dyyds;
+package com.aplm123.dl.ui.app;
 
 /**
  * 功能条目。对应 Dyyds MainActivity 里被 Lyyds/ᲀᛶᲇᛸ; 字段持有的类型，

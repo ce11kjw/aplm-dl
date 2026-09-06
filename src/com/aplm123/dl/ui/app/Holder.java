@@ -1,4 +1,4 @@
-package com.aplm123.dl.ui.dyyds;
+package com.aplm123.dl.ui.app;
 
 /**
  * 轻量只读快照。

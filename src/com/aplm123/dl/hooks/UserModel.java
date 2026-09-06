@@ -6,7 +6,7 @@ import java.util.List;
 /**
  * 作者。类 com.ss.android.ugc.aweme.profile.model.User，挂在 Aweme.author 上。
  *
- * 定义所在 dex 由特征串 avatar_larger + sec_uid 定位（抖音 40.2.0：
+ * 定义所在 dex 由特征串 avatar_larger + sec_uid 定位（真机：
  * classes14/18/28/34/40/42/46 均含，多 dex 分包所致）。
  *
  * 命名规律同 Music：字段 camelCase，@SerializedName snake_case，

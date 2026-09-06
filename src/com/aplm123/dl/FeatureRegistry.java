@@ -25,61 +25,43 @@ public final class FeatureRegistry {
         public final String name;
         public final String group;
         public final String summary;
-        /** 抖音系状态。 */
-        final String douyin;
-        /** TikTok 系状态。 */
+        /** TikTok 状态。 */
         final String tiktok;
 
-        Feature(String id, String name, String group, String summary,
-                String douyin, String tiktok) {
+        Feature(String id, String name, String group, String summary, String tiktok) {
             this.id = id; this.name = name; this.group = group;
-            this.summary = summary; this.douyin = douyin; this.tiktok = tiktok;
+            this.summary = summary; this.tiktok = tiktok;
         }
     }
-
-    // 抖音状态依据：40.2.0 真机 models.jsonl / events.jsonl / ui.jsonl
-    // TikTok 状态依据：模型类名与抖音同源（Dyyds dex 证实 aweme 代码库共用），
+    // TikTok 状态依据：模型类名沿用字节 aweme 代码库，
     //                 但未在 TikTok 真机上验证过，故一律不高于 PARTIAL。
     public static final List<Feature> ALL = Arrays.asList(
         new Feature("video_download", "视频下载", "视频",
-                "解析 playAddr 取无水印地址",
-                OK + " 已验证", PARTIAL + " 模型同源，未真机验证"),
+                "解析 playAddr 取无水印地址", PARTIAL + " 模型同源，未真机验证"),
         new Feature("video_info", "作品信息", "视频",
-                "aid / 作者 / 音乐 / 类型 / 描述",
-                OK + " 已验证", PARTIAL + " 模型同源，未真机验证"),
+                "aid / 作者 / 音乐 / 类型 / 描述", PARTIAL + " 模型同源，未真机验证"),
         new Feature("music_download", "下载音乐", "视频",
-                "Aweme.music → Music → UrlModel",
-                PARTIAL + " 类名已确认，未真机跑通", UNKNOWN + " 未验证"),
+                "Aweme.music → Music → UrlModel", UNKNOWN + " 未验证"),
         new Feature("photo_download", "图集下载", "图片",
-                "Aweme.images → ImageUrlStruct",
-                OK + " 已验证", PARTIAL + " 模型同源，未真机验证"),
+                "Aweme.images → ImageUrlStruct", PARTIAL + " 模型同源，未真机验证"),
         new Feature("live_photo", "实况合成", "图片",
-                "图片 + 动态部分合成 Motion Photo",
-                OK + " 已验证", PARTIAL + " 模型同源，未真机验证"),
+                "图片 + 动态部分合成 Motion Photo", PARTIAL + " 模型同源，未真机验证"),
         new Feature("video_pick", "视频插眼", "插眼",
-                "aid 存入本地 SQLite",
-                OK + " 已验证", OK + " 与宿主无关"),
+                "aid 存入本地 SQLite", OK + " 与宿主无关"),
         new Feature("pick_list", "插眼列表", "插眼",
-                "查看已收集的视频与作者",
-                OK + " 已验证", OK + " 与宿主无关"),
+                "查看已收集的视频与作者", OK + " 与宿主无关"),
         new Feature("author_pick", "作者插眼", "作者",
-                "Aweme.author → User.uid",
-                PARTIAL + " 类名已确认，未真机跑通", UNKNOWN + " 未验证"),
+                "Aweme.author → User.uid", UNKNOWN + " 未验证"),
         new Feature("cover_download", "主页背景图", "作者",
-                "User.coverUrl，UI 锚点 BannerViewPager",
-                PARTIAL + " 锚点已采到，取址未验证", UNKNOWN + " 未验证"),
+                "User.coverUrl，UI 锚点 BannerViewPager", UNKNOWN + " 未验证"),
         new Feature("comment_image", "评论图片", "评论",
-                "Comment → CommentImageStruct",
-                PARTIAL + " 类名已确认，UI 未接", NONE + " 未做"),
+                "Comment → CommentImageStruct", NONE + " 未做"),
         new Feature("batch_download", "批量下载", "作者",
-                "主页作品格子多选",
-                NONE + " 未做", NONE + " 未做"),
+                "主页作品格子多选", NONE + " 未做"),
         new Feature("author_note", "设置备注", "作者",
-                "备注写入 WardDatabase，列表优先显示",
-                OK + " 已验证", OK + " 与宿主无关"),
+                "备注写入 WardDatabase，列表优先显示", OK + " 与宿主无关"),
         new Feature("host_ingest", "宿主接入", "系统",
-                "模块是否注入该宿主进程",
-                OK + " 已验证", UNKNOWN + " 待验证")
+                "模块是否注入该宿主进程", UNKNOWN + " 待验证")
     );
 
     private FeatureRegistry() {}
@@ -94,6 +76,6 @@ public final class FeatureRegistry {
     public static String stateOf(Feature f, Hosts.Profile p, boolean installed) {
         if (f == null || p == null) return UNKNOWN;
         if (!installed) return NONE + " 宿主未安装";
-        return p.isTikTok() ? f.tiktok : f.douyin;
+        return f.tiktok;
     }
 }

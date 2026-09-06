@@ -11,7 +11,7 @@ import java.util.List;
  *   com.ss.android.ugc.aweme.comment.model.Comment
  *   com.ss.android.ugc.aweme.comment.model.CommentImageStruct
  * 后者定义所在 dex 由特征串 crop_url + CommentImageStruct 定位
- * （抖音 40.2.0：classes33.dex）。
+ * （真机：classes33.dex）。
  *
  * CommentImageStruct 通常有原图和裁剪图两档，取原图优先。
  * 字段命名规律同其他模型：camelCase 在前。

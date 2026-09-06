@@ -8,7 +8,7 @@ import java.util.Locale;
 /**
  * 不靠字段名找媒体地址。
  *
- * 为什么不能靠字段名：抖音 40.2.0 真机 dump 显示 Video 的字段被 R8 混淆成单字母 ——
+ * 为什么不能靠字段名：真机 dump 显示 Video 的字段被 R8 混淆成单字母 ——
  *   video.a / video.b / video.d : VideoUrlModel   uri='v0d00fg...' urlList.size()=1
  *   video.O                     : UrlModel        urlKey='..._h264_540p_1013069'
  *   video.A / video.n / video.v : UrlModel        urlList.size=3
@@ -252,10 +252,10 @@ public final class UrlFinder {
     }
 
     private static final String[] VIDEO_HINTS = {
-        "douyinvod", "/play", ".mp4", "tos-cn-ve", "aweme/v1/play", "/video/tos/"
+        "/play", ".mp4", "tos-cn-ve", "tos-ap", "aweme/v1/play", "/video/tos/", "tiktokcdn"
     };
     private static final String[] IMAGE_HINTS = {
-        "douyinpic", ".jpeg", ".jpg", ".heic", ".webp", ".awebp", "/img/", "image"
+        ".jpeg", ".jpg", ".heic", ".webp", ".awebp", "/img/", "image", "tiktokcdn"
     };
 
     /** URL 属于视频还是图片，按内容判断而非字段名。 */
@@ -263,7 +263,7 @@ public final class UrlFinder {
         String u = url.toLowerCase(Locale.ROOT);
         boolean image = containsAny(u, IMAGE_HINTS);
         boolean video = containsAny(u, VIDEO_HINTS);
-        // 实况的动态部分是 mp4，域名却可能带 douyinpic，视频特征优先
+        // 实况的动态部分是 mp4，域名可能与图片同源，视频特征优先
         if (wantVideo) return video && !u.endsWith(".jpeg") && !u.endsWith(".heic");
         return image && !u.contains(".mp4");
     }
@@ -302,9 +302,6 @@ public final class UrlFinder {
         if (!wantVideo && (f.contains("urllist") || f.contains("url_list"))) score += 30;
         // 封面明确降权：cover 字段名实测未混淆
         if (f.contains("cover") || f.contains("thumb") || f.contains("dynamic")) score -= 60;
-
-        // 带水印那一路要避开
-        if (u.contains("playwm")) score -= 20;
         return score;
     }
 

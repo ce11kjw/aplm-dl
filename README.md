@@ -1,107 +1,95 @@
 # aplm-dl
 
-主流短视频 **无水印 / 实况(Live Photo)** 保存 —— LSPosed / Xposed 模块。
+**TikTok 无水印 / 实况(Live Photo) 保存** —— LSPosed / Xposed 模块。
 
-在目标 App 进程内 Hook 已解密的 API 响应，直接拿到无水印播放地址与实况配对，
+在 TikTok 进程内 Hook 已解密的 API 响应，直接拿到无水印播放地址与实况配对，
 本地合成 Motion Photo 存入相册。**免 Cookie、免签名逆向、支持实况。**
 
-## 支持平台
+## 支持宿主
 
-| 平台 | 包名 | 状态 |
+| 宿主 | 包名 | 状态 |
 |------|------|------|
-| 旧宿主 | `com.ss.android.ugc.aweme` | ✅ 视频 / 图集 / 实况 |
-| 旧宿主极速版 | `com.ss.android.ugc.aweme.lite` | ✅ 同上 |
-| 旧宿主港澳版 | `com.ss.android.ugc.aweme.mobile` | ✅ 同上 |
-| 旧宿主火山版 | `com.ss.android.ugc.live` | ✅ 同上 |
-| TikTok | `com.zhiliaoapp.musically` | ⏳ |
-| TikTok (trill) | `com.ss.android.ugc.trill` | ⏳ |
-| 快手 | `com.smile.gifmaker` | ⏳ |
-| 快手极速版 | `com.kuaishou.nebula` | ⏳ |
-| 快手概念版 | `com.kwai.thanos` | ⏳ |
-| 小红书 | `com.xingin.xhs` | ⏳ |
-| B站 | `tv.danmaku.bili` | ⏳ |
-| 微博 | `com.sina.weibo` | ⏳ |
+| TikTok | `com.zhiliaoapp.musically` | ✅ 视频 / 图集 |
+| TikTok 分支 | `com.ss.android.ugc.trill` | ✅ 同上 |
 
-旧宿主系 4 个包共用同一份 hook 实现（账号体系与客户端代码基本一致）。
+作用域只声明这两个包（`res/values/arrays.xml`）。注入进别的进程只会让诊断日志
+混在一起，分不清是哪个宿主的问题。
 
 ## 用法
 
-装好并在 LSPosed 启用后，打开旧宿主，屏幕右侧会出现一个「存」悬浮球（可拖动）。
-刷到想保存的作品时点它：
+LSPosed 里启用模块并勾选 TikTok → **强停 TikTok 再打开**（模块代码只在宿主进程
+启动时注入）。刷到想存的作品：
 
-- 视频 → `Movies/aplm-dl/`
-- 图集 → `Pictures/aplm-dl/`
-- 实况 → 合成 Motion Photo 存 `Pictures/aplm-dl/`，相册直接识别为实况
+- **长按分享** → 面板底部出现一排圆形按钮：下载音乐 / 下载视频 / 视频信息 /
+  模块设置 / 视频插眼 / 插眼列表 / 画质诊断
+- **原生「下载 / Save video / 保存至相册」按钮已被接管** —— 外观文字位置不变，
+  点它即下载无水印版本
+- 视频下载：右侧悬浮球显示红弧进度与百分比（不弹卡片）
+- 多图作品：先弹「选择照片」，选哪张下哪张
+
+产物位置：视频 `Movies/aplm-dl/`、图片 `Pictures/aplm-dl/`、音乐 `Music/aplm-dl/`、
+诊断日志 `Download/aplm-dl/`。
 
 ## 实现要点
 
-**取当前作品分两步。**
+**取当前作品。** hook Aweme 的 getter，把见过的作品按 `videoId` 存进 LRU 缓存
+（16 条），同时记住"最后被触碰的那条"。打开分享面板时当前作品的 getter 必然刚
+跑过（面板要渲染它的数据），所以一律优先取它。
 
-1. hook Aweme getter，把见到的作品按 `videoId` 存进 LRU 缓存（16 条）
-2. hook 播放器（`TTVideoEngine`）拿正在播的 `videoId`，用它去缓存里精确取
+**为什么不优先用播放器的 `videoId`**：播放器方法名被 R8 混淆，只能按"参数值的
+形状"识别（`videoId` 恒为 `v` + 31 位字母数字），而这条路会 hook 到所有带 String
+参的方法 —— 预加载下一条时宿主也会调 `setVideoID`，于是拿到的常是下一条。
+真机印证：图片对、视频错。
 
-**为什么不能只靠第 1 步**：旧宿主会预加载下一条，你看 A 的时候 B 的 getter 已经
-被调用了（预取封面、预缓冲）。"最后调用 getter 的那条"≠"屏幕上那条" ——
-实测会存成下一个视频。[refimpl](https://github.com/ldykxmm/refimpl)（MIT）
-的 `setCurrentAweme` 就是这么做的。
+**取址不靠字段名。** `Video` 的字段被混淆（`video.a` / `video.O` …），
+`playAddr` 这类名字根本不存在。改由 `UrlFinder` 按类型（`*UrlModel`）+
+URL 内容特征 + `urlKey` 画质打分选取。TikTok 的 `downloadAddr` 带水印而
+`playAddr` 不带，故取址时不回落 `downloadAddr`。
 
-播放器 hook 失败时退回"最后见到的那条"，同时 toast 会显示作品描述前 12 字，
-方便核对存的是不是想要的那条。
+**图集字段是嵌套的。** 顶层没有 `images`，实际在
+`aweme.photoModeImageInfo.imageList`（`PhotoModeImageUrlModel`）。
+`awemeType == 150` 是 photo mode，但不写死这个值做判断 —— 版本相关常量
+正是别的项目锁死某版本、其他版本静默失效的原因。
 
-**字段名以真机 dump 为准。** 类名和字段名都没被混淆，但命名跟常见猜法不同：
-id 是 `aid` 不是 `awemeId`，播放地址带下划线前缀 `_playAddr`，h264 那路词序是
-`_h264PlayAddr` 而非 `playAddrH264`。
+**注入按钮的质感与原生一致。** 运行时把原生图标 View `draw(Canvas)` 成 Bitmap
+量出尺寸/字号/描边色（原生图标是自定义 View，取不到 Drawable），我们的按钮
+一律自绘固定图标 + 实测色 —— 复用原生图标会导致"有原生下载按钮时一致、
+没有时变深"。
 
-**走过的弯路**：
-- hook `JSONObject(String)` 嗅探接口返回 —— 旧宿主不走 `org.json`，一条都抓不到
-- 按 `playAddr` / `awemeId` 等常见名读字段 —— 全部返回 null
+**跨 ClassLoader 的坑。** 宿主的 `ConstraintLayout` 由宿主 ClassLoader 加载，
+模块代码里的同名引用解析到模块自带的那个，`instanceof` 恒 false。判类型一律
+遍历 superclass 链比对 `getName()` 字符串。
 
-**悬浮球**：`Activity.onResume` 往 DecorView 挂，不依赖宿主任何 View id 或布局层级。
+**Dialog 里的 View 拿不到 Activity。** 分享面板是 Dialog，其 View 的 context 是
+`ContextThemeWrapper`，`ctx instanceof Activity` 为 false —— 凡需要 Activity 的
+地方（挂悬浮球、弹选择框）必须沿 ContextWrapper 链解析。
 
-**只在主进程注入**：旧宿主会起 `:minigame0` / `:sandboxed_process0` 等子进程，
-那里没有作品数据。
-
-**去水印**：路径里的 `wm` 换成 `play`（`wm` = watermark）。同时处理 URL
-编码形态 `%2Fwm%2F`（地址嵌套在 query 参数里时出现），并把 `ratio` 提到
-1080p —— 带水印链接常被压到 540p。
-
-**实况合成**：JPEG 尾部追加 MP4，并在 JPEG 的 APP1 段写 XMP
-`GCamera:MicroVideo=1` + `MicroVideoOffset=<mp4字节数>`，相册按「文件总长 − offset」
-定位视频起点。合成失败时回退为图 + 视频两个文件。
+**注入代码全程 try/catch。** 它跑在宿主进程，一个未捕获异常会让宿主崩，
+用户会认为是宿主的问题，而且不留线索。
 
 ## 环境
+
 - Android 8.0+
 - LSPosed（或 LSPatch 免 Root）
-- 模块作用域勾选目标 App
+- 模块作用域勾选 TikTok
 
 ## 构建
 
 ```bash
 # 依赖：Android SDK build-tools 34、JDK 17、libs/xposed-api-82.jar
-./build.sh                      # 产物 out/aplm-dl-vX.Y.Z.apk
-
-# 三个自检（纯 JVM，不需要设备）
-javac -d /tmp/t1 src/com/aplm123/dl/util/MotionPhoto.java test/MotionPhotoTest.java && java -cp /tmp/t1 MotionPhotoTest
-javac -d /tmp/t2 src/com/aplm123/dl/util/UrlUtil.java    test/UrlUtilTest.java     && java -cp /tmp/t2 UrlUtilTest
-javac -d /tmp/t3 src/com/aplm123/dl/util/Refl.java       test/AwemeModelTest.java  && java -cp /tmp/t3 AwemeModelTest
+./build.sh            # 产物 out/aplm-dl-v<版本>.apk，含空 jar 拦截 + dex 依赖闭包校验
 ```
 
-xposed-api 只进 `javac -classpath` 和 `d8 --lib`（compileOnly），运行时由框架提供，
-不会打进 dex。
+xposed-api 只进 `javac -classpath` 与 `d8 --lib`（compileOnly），运行时由框架提供，
+不打进 dex。
 
-## 真机验证状态
+## 诊断
 
-测试机 Redmi K70 / Android 16 / APatch + LSPosed。
-
-| 项 | 状态 |
-|----|------|
-| 模块被 LSPosed 加载 | ✅ 旧宿主国内版与港澳版均确认 |
-| 取到当前作品数据 | ✅ v0.3.0 确认（Aweme 类与对象都拿到了）|
-| 字段名定位 | ✅ v0.3.1 dump 确认视频作品的字段 |
-| 定位到屏幕上那条（非预加载的下一条）| ⏳ v0.5.0 待测 |
-| 保存视频 | ⏳ 待测 |
-| 图集 / 实况字段名 | ⏳ 缺 dump 数据，仍是推测 |
-| 相册识别 Motion Photo 为实况 | ⏳ 待测 |
+长按圆形按钮 → 运行诊断（居中悬浮卡），同时落盘
+`Download/aplm-dl/diag-<宿主>-<时间>.txt`。报告含：宿主与版本、Hook 状态、
+当前作品判据、分享面板/接管原生下载计数、面板观测记录、命中面板子树、
+作品字段转储。排查以它为准，不靠猜。
 
 ## 声明
+
 仅学习研究用途，尊重创作者版权，勿商用或未经授权传播。

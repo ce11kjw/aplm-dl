@@ -1,4 +1,4 @@
-package com.aplm123.dl.ui.dyyds;
+package com.aplm123.dl.ui.app;
 
 import android.app.Activity;
 import android.content.ComponentName;
@@ -390,7 +390,7 @@ public final class MainActivity extends Activity {
 
     public void refreshHeader() {
         if (titleText != null) titleText.setText("aplm下载");
-        if (subtitleText != null) subtitleText.setText("抖音 · TikTok 无水印与实况保存");
+        if (subtitleText != null) subtitleText.setText("TikTok 无水印与实况保存");
         if (accentBar != null) accentBar.setBackground(barBackground(accentColor));
     }
 

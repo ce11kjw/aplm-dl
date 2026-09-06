@@ -1,29 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  LSPosed 作用域。
+  LSPosed 作用域：只有 TikTok 两个包。
 
-  只声明 TikTok 两个包 —— 抖音那 9 个移到下方注释保留（不删除，
-  Hosts.java 里的 Profile 也仍在），随时能恢复。
-
-  为什么要缩：作用域留着抖音，注入就会进抖音进程，诊断日志混在一起
-  分不清是哪个宿主的问题。缩到只有 TikTok，日志天然干净。
+  作用域里不留其他宿主 —— 留着的话注入会进那些进程，
+  诊断日志混在一起分不清是哪个宿主的问题。
 -->
 <resources>
     <string-array name="scopes" translatable="false">
         <item>com.zhiliaoapp.musically</item>
         <item>com.ss.android.ugc.trill</item>
     </string-array>
-
-    <!--
-      抖音系（暂不启用，Hosts.java 里的 Profile 仍保留）：
-        com.ss.android.ugc.aweme
-        com.ss.android.ugc.aweme.mobile
-        com.ss.android.ugc.aweme.lite
-        com.ss.android.spark
-        com.ss.android.yumme.video
-        com.ss.android.ugc.live
-        com.ss.android.ugc.aweme.hubble
-        my.maya.android
-        com.ss.android.ugc.livelite
-    -->
 </resources>

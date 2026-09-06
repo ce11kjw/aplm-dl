@@ -16,7 +16,7 @@ import java.net.URL;
 
 import com.aplm123.dl.util.Progress;
 
-/** 下载 + 写入相册。抖音 CDN 要 Referer 才给内容，直接裸请求会 403。 */
+/** 下载 + 写入相册。CDN 要 Referer 才给内容，直接裸请求会 403。 */
 public final class Media {
     private Media() {}
 

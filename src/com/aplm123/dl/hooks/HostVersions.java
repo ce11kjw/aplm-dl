@@ -12,7 +12,7 @@ import java.util.Map;
  * Dyyds 的 versions.json 每项：
  *   { id, name, versionCode, updateVersionCode }
  *   id                —— 宿主包名
- *   name              —— 中文名（抖音 / 抖音极速版 / AI抖音 / 多闪 …）
+ *   name              —— 中文名（TikTok / TikTok 分支 …）
  *   versionCode       —— 已适配到的最低宿主版本
  *   updateVersionCode —— 该适配有效的最高宿主版本（超出说明宿主更新了、字段可能变）
  *

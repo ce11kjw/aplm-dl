@@ -4,55 +4,15 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 媒体地址处理：去水印与提清晰度。
+ * 媒体地址处理：清晰度提升与图片原图还原。
  *
- * 抖音：同一视频有多种地址形态，水印规律在路径上
- *   .../aweme/v1/playwm/?video_id=xxx   带水印（wm = watermark）
- *   .../aweme/v1/play/?video_id=xxx     无水印
- * 把 playwm 换成 play 即可；带水印链接常被限制在 540p，顺带提到 1080p。
- *
- * TikTok：playAddr 本身不带水印，带水印的是 downloadAddr，
- * 路径上没有 playwm 这种标记，所以改写在 TikTok 上是空操作（见 Hosts.rewritePlaywm）。
- * TikTok 侧的去水印靠"不取 downloadAddr"实现，在 AwemeModel 里控制。
+ * TikTok 的 playAddr 本身不带水印，带水印的是 downloadAddr，
+ * 路径上没有水印标记 —— 去水印靠"不取 downloadAddr"实现，
+ * 在 AwemeModel / UrlFinder 的取址打分里控制。
  */
 public final class UrlUtil {
     private UrlUtil() {}
 
-    /**
-     * 去水印。非抖音形态的地址原样返回，不做无谓改动。
-     *
-     * 处理两种写法：路径 /playwm/ 和 URL 编码后的 %2Fplaywm%2F
-     * （地址被当作 query 参数嵌套时会出现后者）。
-     */
-    public static String dewatermark(String url) {
-        if (url == null || url.isEmpty()) return url;
-
-        String u = url;
-        if (u.contains("/playwm/")) {
-            u = u.replace("/playwm/", "/play/");
-        }
-        if (u.contains("%2Fplaywm%2F")) {
-            u = u.replace("%2Fplaywm%2F", "%2Fplay%2F");
-        }
-
-        // 新版抖音改用 query 参数控水印，路径本身已经是 /play/。
-        // v1.6 真机日志里省流档地址带：
-        //   ...&ratio=540p&watermark=1&media_type=4&logo_name=aweme_search_suffix
-        // 旧版只改路径，对这种地址是空操作 —— 切省流会存下带水印的视频。
-        if (u.contains("watermark=1")) {
-            u = u.replace("watermark=1", "watermark=0");
-        }
-        if (u.contains("%26watermark%3D1")) {
-            u = u.replace("%26watermark%3D1", "%26watermark%3D0");
-        }
-        // logo_name 是水印图案名，留着可能仍被服务端重新贴上
-        u = dropParam(u, "logo_name");
-
-        // 没动过就说明本来就不带水印，直接返回原串
-        if (u.equals(url)) return url;
-
-        return raiseRatio(u);
-    }
 
     /** 删掉一个 query 参数（连其前导 & 一起）。 */
     private static String dropParam(String url, String key) {
@@ -74,13 +34,13 @@ public final class UrlUtil {
     /**
      * 图片去水印。与视频完全不同的一条通路。
      *
-     * 抖音图片 CDN 用**模板参数**做服务端图片处理，水印是它贴的：
-     *   https://p26-sign.douyinpic.com/tos-cn-i-xxx/oQyyy~tplv-dy-aweme-images:q75.webp?x-expires=...
+     * 图片 CDN 用**模板参数**做服务端图片处理，水印是它贴的：
+     *   https://p16-sign.tiktokcdn.com/tos-cn-i-xxx/oQyyy~tplv-tiktokx-aweme-images:q75.webp?x-expires=...
      *                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-     * 剥掉 ~tplv-* 段就是原图。dewatermark() 只处理视频的 /playwm/ 与 watermark=1，
+     * 剥掉 ~tplv-* 段就是原图。
      * 对图片是空操作 —— 这是"照片有水印"的第二层原因。
      *
-     * ⚠️ 签名 CDN（p*-sign.douyinpic.com）的 x-signature 覆盖路径，
+     * ⚠️ 签名 CDN（p*-sign.tiktokcdn*）的 x-signature 覆盖路径，
      * 剥模板后签名可能失效。所以这里返回**候选列表**而非单值，
      * 调用方按序试，失败回落原址，不做单向改写。
      *
@@ -127,7 +87,7 @@ public final class UrlUtil {
 
     /**
      * 带水印链接的 ratio 常被压到 540p，去水印后提到 1080p。
-     * 只在确实改过 playwm 的地址上做，避免影响其他链接。
+     * 只在确实含清晰度参数的地址上做，避免影响其他链接。
      */
     private static String raiseRatio(String url) {
         int i = url.indexOf("ratio=");
@@ -173,7 +133,7 @@ public final class UrlUtil {
     public static List<String> mdlUrls(String mdl) {
         List<String> out = new ArrayList<>();
         if (!isMdl(mdl)) return out;
-        // u0..u9 已足够；实测抖音 40.2.0 只给到 u3
+        // u0..u9 已足够；实测真机 40.2.0 只给到 u3
         for (int i = 0; i < 10; i++) {
             String v = param(mdl, "u" + i);
             if (v == null) continue;

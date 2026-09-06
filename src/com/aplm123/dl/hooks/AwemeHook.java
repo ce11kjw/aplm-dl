@@ -31,14 +31,14 @@ import com.aplm123.dl.ui.DiagUi;
 import com.aplm123.dl.ui.SharePanelHook;
 
 /**
- * 抖音系与 TikTok 系（共用字节 aweme 代码库）。
+ * TikTok（字节 aweme 代码库）。
  *
  * 取"当前作品"分两步（思路参考 dou-plus, MIT，但判定方式不同）：
  *
  * 1. hook Aweme getter，把见到的作品按 videoId 存进 LRU 缓存
  * 2. hook 播放器拿正在播的 videoId，用它去缓存里精确取
  *
- * 为什么不能只靠第 1 步：抖音会预加载下一条，看 A 时 B 的 getter 已经被调用
+ * 为什么不能只靠第 1 步：宿主会预加载下一条，看 A 时 B 的 getter 已经被调用
  * （预取封面、预缓冲）。"最后调用 getter 的那条"≠"屏幕上那条" ——
  * dou-plus 的 setCurrentAweme 就是这么做的，实测会存到下一个视频。
  *
@@ -409,7 +409,7 @@ public class AwemeHook {
      * 当前作品的**全字段转储**。给诊断报告用。
      *
      * 为什么需要：图5 那个「视频信息」面板要的发布地址、发布时间、时长、
-     * 点赞/评论/收藏/分享，字段名我一个都没有实证 —— 抖音的 IP 归属地是较新功能，
+     * 点赞/评论/收藏/分享，字段名我一个都没有实证 —— IP 归属地是较新功能，
      * 可能叫 ipAttribution / anchorInfo / cityCode，猜着写死必然错。
      * 这里把 Aweme 顶层与第二层的所有非空字段原样打出来，
      * 拿真机日志比对后再写取值代码，不猜。
@@ -440,7 +440,7 @@ public class AwemeHook {
         return r;
     }
 
-    /** 字段上限。抖音 Aweme 字段极多，无上限会让报告膨胀到没法读。 */
+    /** 字段上限。Aweme 字段极多，无上限会让报告膨胀到没法读。 */
     /**
      * 字段上限。
      *

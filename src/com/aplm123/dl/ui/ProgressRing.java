@@ -47,7 +47,7 @@ public final class ProgressRing extends View {
         arc.setStyle(Paint.Style.STROKE);
         arc.setStrokeWidth(3f * d);
         arc.setStrokeCap(Paint.Cap.ROUND);
-        arc.setColor(0xfffe2c55);           // 抖音红
+        arc.setColor(0xfffe2c55);           // 强调红
 
         text.setColor(0xff161823);
         text.setTextAlign(Paint.Align.CENTER);

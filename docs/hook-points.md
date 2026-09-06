@@ -2,22 +2,18 @@
 
 ## 宿主范围
 
-自研，只做旧宿主系 3 个 + TikTok 系 2 个。共用字节 aweme 代码库，模型类名一致。
+自研，只做TikTok 两个包。共用字节 aweme 代码库，模型类名一致。
 
 | 包名 | 名称 | 族 | Referer | 去水印方式 |
 |---|---|---|---|---|
-| com.ss.android.ugc.aweme | 旧宿主 | legacy | legacy.com | `/wm/` → `/play/` |
-| com.ss.android.ugc.aweme.lite | 旧宿主极速版 | legacy | legacy.com | 同上 |
-| com.ss.android.ugc.aweme.mobile | 旧宿主 mobile | legacy | legacy.com | 同上 |
 | com.zhiliaoapp.musically | TikTok | tiktok | tiktok.com | 跳过 downloadAddr |
 | com.ss.android.ugc.trill | TikTok 分支 | tiktok | tiktok.com | 同上 |
 
-去水印差异是关键：旧宿主带水印的是 `wm` 路径，改写即可；TikTok 的 `playAddr`
 本身无水印，带水印的是 `downloadAddr`，所以取址链不回落到它（`Hosts.avoidDownloadAddr`）。
 
 ## 数据模型
 
-类名由 参考实现 dex 静态分析确认（未混淆，Gson keep），旧宿主 40.2.0 真机
+类名由 参考实现 dex 静态分析确认（未混淆，Gson keep），真机 40.2.0 真机
 `models.jsonl` 复核 `Aweme` 字段存在。
 
 ```
@@ -74,10 +70,10 @@ v0.6.3 曾用 id 优先，是错的，v0.7.0 已改。
 
 ## 适配状态
 
-口径见 `FeatureRegistry` 注释。旧宿主列依据 40.2.0 真机采集；TikTok 列因
+口径见 `FeatureRegistry` 注释。宿主列依据 40.2.0 真机采集；TikTok 列因
 模型同源可推断，但未在 TikTok 真机验证，故一律不高于 ⚠。
 
-| 功能 | 旧宿主 | TikTok |
+| 功能 | 宿主 | TikTok |
 |---|---|---|
 | 视频下载 | ✓ | ⚠ 未真机验证 |
 | 作品信息 | ✓ | ⚠ 未真机验证 |
@@ -98,7 +94,7 @@ v0.6.3 曾用 id 优先，是错的，v0.7.0 已改。
 /sdcard/Android/data/<host>/files/aplm-report/*.jsonl
 ```
 
-`uiautomator dump` 在旧宿主里两种身份都返回 `null root node`（反 UiAutomation），
+`uiautomator dump` 在宿主里两种身份都返回 `null root node`（反 UiAutomation），
 所以自动化点击不可用，只能靠模块内部 dump。
 
 ## 待办

@@ -128,7 +128,7 @@ public final class PanelKit {
     // ---------- 控件工厂 ----------
 
     /**
-     * 抖音原生同款：圆形底 + emoji 图标 + 下方小字。
+     * 原生同款：圆形底 + emoji 图标 + 下方小字。
      * 用 emoji 而不是矢量图标 —— 模块的 R 资源在宿主进程里取不到，
      * 而 emoji 是字体字符，任何进程都能画。Dyyds 也是这么做的（见截图）。
      */
@@ -427,8 +427,8 @@ public final class PanelKit {
 
     /**
      * 点击回调包一层 try。
-     * 注入的按钮跑在宿主进程，一个未捕获异常会让整个抖音崩 ——
-     * 用户会认为是抖音的问题，而且不会留下任何线索。
+     * 注入的按钮跑在宿主进程，一个未捕获异常会让宿主崩 ——
+     * 用户会认为是宿主的问题，而且不会留下任何线索。
      */
     private static View.OnClickListener guard(final Runnable action) {
         return new View.OnClickListener() {

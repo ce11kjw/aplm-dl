@@ -19,7 +19,7 @@ import com.aplm123.dl.ui.ProgressRing;
  * 诊断悬浮球。
  *
  * 挂在宿主 Activity 的 DecorView 上，不碰宿主任何 resource id，也不申请
- * SYSTEM_ALERT_WINDOW —— 抖音的 aapt 短名每版都变，而 DecorView 是框架层的，
+ * SYSTEM_ALERT_WINDOW —— 宿主的 aapt 短名每版都变，而 DecorView 是框架层的，
  * 宿主换版本、改布局都不影响。代价是只在本进程的 Activity 内可见，
  * 这正好够用：诊断数据本身也只存在于宿主进程。
  *

@@ -12,7 +12,7 @@ import com.aplm123.dl.util.UrlUtil;
 /**
  * 跟踪播放器正在播哪个视频。
  *
- * 为什么需要：抖音会预加载下一条作品，看 A 时 B 的 Aweme getter 已经被调用了
+ * 为什么需要：宿主会预加载下一条作品，看 A 时 B 的 Aweme getter 已经被调用了
  * （预取封面、预缓冲）。"最后调用 getter 的那条"不等于"屏幕上那条"。
  * 播放器拿到的 videoId 才是真正在播的那条。
  *
@@ -118,7 +118,7 @@ final class PlayerTracker {
      *
      * 为什么可行：混淆改方法名，但不改方法签名，也不改入参的内容。
      * videoId 形如 v14044g50000d9m6857og65jtbp45v6g（TikTok 真机实测），
-     * 抖音是 v0300fg10000da9dmhvog65oenqla6ug —— 都是 v + 31 位字母数字。
+     * 旧版实测 v0300fg10000da9dmhvog65oenqla6ug —— 都是 v + 31 位字母数字。
      * 地址则以 http 或 mdl:// 开头。这三种形状之外的字符串一律忽略。
      *
      * 代价：会 hook 到一批无关方法（setTag / setSubTag 这类）。

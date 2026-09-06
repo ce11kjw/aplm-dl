@@ -9,8 +9,8 @@ import de.robv.android.xposed.XposedBridge;
 /**
  * 把宿主对象的真实结构打到 LSPosed 日志，用来定位被混淆的字段/方法名。
  *
- * 猜字段名是徒劳的 —— 抖音混淆后 video 可能叫 a / LIZ / 什么都可能。
- * 先看清结构再精准适配。定位完成后这个类就没用了，但留着方便下次抖音改版。
+ * 猜字段名是徒劳的 —— 宿主混淆后 video 可能叫 a / LIZ / 什么都可能。
+ * 先看清结构再精准适配。定位完成后这个类就没用了，但留着方便下次宿主改版。
  */
 public final class Dumper {
     private Dumper() {}

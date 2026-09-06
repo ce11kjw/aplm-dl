@@ -40,13 +40,13 @@ import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
 
 /**
- * 往抖音原生分享面板底部插一行「保存到相册」。
+ * 往原生分享面板底部插一行「保存到相册」。
  *
- * 为什么这样定位：抖音的 resource id 是 aapt 生成的短名（qbw / wqm），每版都变，
+ * 为什么这样定位：宿主的 resource id 是 aapt 生成的短名（qbw / wqm），每版都变，
  * 硬编码等于每次升级都失效。这里只看 View 树的结构特征 —— 类名、文案、子控件类型、
  * 屏幕位置，这些跨版本稳定得多。做法参考 dou-plus（github.com/ldykxmm/dou-plus），
  * 但判定条件收紧了：它只要"可点击子项 ≥3 且位于屏幕 40% 以下"就算分享面板，
- * 抖音底部任何多按钮容器都会误中。
+ * 底部任何多按钮容器都会误中。
  *
  * 长按这一行出诊断菜单 —— 模块跑在宿主进程，独立 APP 在另一个进程，
  * 两边不共享内存；要看"hook 上了几个 getter"只能在宿主内展示。
@@ -145,7 +145,7 @@ public final class SharePanelHook {
      *   FrameLayout        —— child 默认堆在左上角，直接盖住面板内容
      *   RelativeLayout     —— 无规则时同样堆左上角
      *   横向 LinearLayout  —— 整行被当成一列挤进去，挤窄原有按钮
-     * 抖音面板外层常是 WrapSizeLinearLayout（竖向），但匹配也会
+     * 面板外层常是竖向 LinearLayout，但匹配也会
      * 命中 ConstraintLayout / FrameLayout 子容器，必须分型处理。
      */
     private static void addRow(ViewGroup group, View row) {
@@ -491,7 +491,7 @@ public final class SharePanelHook {
         final Activity activity = findActivity(panel);
         final Context target = activity != null ? activity : context;
 
-        // 先定色：抖音分享面板跟系统主题变亮/深色，
+        // 先定色：分享面板跟系统主题变亮/深色，
         // 写死近黑色文字在深色面板上看不见。
         boolean dark = isDarkPanel(panel);
         // colorPrimary 随长条一起去掉了 —— 圆形格子的配色由 PanelKit 内部按 dark 定，
@@ -499,7 +499,7 @@ public final class SharePanelHook {
         int colorSecond = dark ? DARK_SECOND : LIGHT_SECOND;
         int colorDivider = dark ? DARK_DIVIDER : LIGHT_DIVIDER;
 
-        // Dyyds 截图 3 的样式：抖音原生同款圆形图标横排，不再是长方形整行。
+        // Dyyds 截图 3 的样式：原生同款圆形图标横排，不再是长方形整行。
         //
         // 圆形格子由 PanelKit.circleItem 出，七项功能清单从 Actions.aweme 取 ——
         // 这两处 v1.9 就写好了，但 **Actions 从未被任何地方调用**
@@ -582,7 +582,7 @@ public final class SharePanelHook {
 
     /**
      * 面板是否深色。从自身往上找第一个不透明的纯色背景取亮度；
-     * 都拿不到就看系统夜间模式配置（抖音面板跟系统）。
+     * 都拿不到就看系统夜间模式配置（面板跟系统）。
      */
     private static boolean isDarkPanel(View from) {
         View v = from;

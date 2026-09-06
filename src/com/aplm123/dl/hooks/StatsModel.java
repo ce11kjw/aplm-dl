@@ -70,7 +70,7 @@ public final class StatsModel {
     }
 
     /**
-     * 发布时间。抖音用**秒**级 epoch（createTime），不是毫秒 ——
+     * 发布时间。用**秒**级 epoch（createTime），不是毫秒 ——
      * 直接当毫秒用会算出 1970 年。
      */
     public static long createTimeMs(Object aweme) {
@@ -83,7 +83,7 @@ public final class StatsModel {
     /**
      * 发布地址（IP 归属地）。
      *
-     * ⚠️ 这一项最不确定。抖音的归属地是较新加的功能，字段名可能是
+     * ⚠️ 这一项最不确定。归属地是较新加的功能，字段名可能是
      * ipAttribution / distributeCityName / cityName / district 之一，
      * 也可能挂在某个子对象上。这里按候选名逐个试，全落空返回 null。
      * 真机字段转储日志出来后收敛。

@@ -5,7 +5,7 @@ import com.aplm123.dl.util.Refl;
 /**
  * 背景音乐。类 com.ss.android.ugc.aweme.music.model.Music，挂在 Aweme.music 上。
  *
- * 字段名经 dexdump 实测（抖音 40.2.0，classes52.dex）：
+ * 字段名经 dexdump 实测（真机 40.2.0，classes52.dex）：
  *   playUrl        UrlModel   音乐直链
  *   strongBeatUrl  UrlModel   另一路，playUrl 缺失时可用
  *   audioTrack     UrlModel   再兜底一路

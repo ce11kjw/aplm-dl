@@ -1,4 +1,4 @@
-package com.aplm123.dl.ui.dyyds;
+package com.aplm123.dl.ui.app;
 
 /**
  * 配色常量。
@@ -21,7 +21,7 @@ public final class Palette {
     public static final int TRACK = 0xff203044;
 
     /** MainActivity 的 SharedPreferences 名与键，同理不放在 Activity 里。 */
-    public static final String PREFS = "com.aplm123.dl.ui.dyyds.MainActivity";
+    public static final String PREFS = "com.aplm123.dl.ui.app.MainActivity";
     public static final String KEY_LIST_MODE = "app_list_mode";
     public static final String MODE_CAROUSEL = "carousel";
     public static final String MODE_LIST = "list";

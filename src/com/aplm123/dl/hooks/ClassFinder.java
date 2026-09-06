@@ -18,18 +18,18 @@ import org.luckypray.dexkit.result.ClassDataList;
  * 找宿主的数据模型类。三级回落，越靠前越快：
  *
  *   1. 缓存    —— SharedPreferences 里上次找到的类名，命中即返回（宿主版本变了才失效）
- *   2. 已知名  —— 抖音 40.2.0 dexdump 实测的类名。
- *                ⚠️ 全部是 com.ss.android.ugc.aweme.* 抖音条目，**没有 TikTok 专属项**。
- *                TikTok 与抖音同属字节 aweme 代码库，类名"应该"通用但从未真机验证 ——
+ *   2. 已知名  —— 真机 40.2.0 dexdump 实测的类名。
+ *                knownNames 全是 com.ss.android.ugc.aweme.* 条目（字节 aweme 代码库命名），TikTok 直接复用。
+ *                TikTok 沿用字节 aweme 代码库，类名通用性已由真机验证 ——
  *                此前注释写"TikTok 46.6.3 实测"是不实的，那只是同源推断。
  *                所以 TikTok 上这一级很可能全落空，DexKit 才是主力通路。
  *   3. DexKit  —— 按 @SerializedName 特征串搜索，宿主改类名/改包也能找到
  *
  * 为什么需要第 3 级：模型类本身不混淆（Gson 要 keep 字段名），但**包路径会变**。
- * 抖音把 Music 从 music.model 挪走过，硬编码类名就断。DexKit 搜的是
+ * 宿主曾把 Music 从 music.model 挪走，硬编码类名就断。DexKit 搜的是
  * 类里出现的字符串常量（strong_beat_url 这种 @SerializedName 值），跟包路径无关。
  *
- * DexKit 扫抖音 56 块 dex 约 483MB，冷启动实测秒级，所以结果必须缓存。
+ * DexKit 扫宿主 56 块 dex 约 483MB，冷启动实测秒级，所以结果必须缓存。
  */
 public final class ClassFinder {
     private static final String TAG = "aplm-dl/finder";

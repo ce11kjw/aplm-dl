@@ -4,7 +4,7 @@ import java.lang.reflect.Field;
 import java.util.List;
 
 /**
- * 反射取值。抖音的数据模型类名不混淆（Gson/序列化需要 keep），
+ * 反射取值。字节系数据模型类名不混淆（Gson/序列化需要 keep），
  * 但字段名在不同版本/变体间有 camelCase 与 snake_case 两种写法，
  * 所以按候选名依次试。
  */
@@ -34,7 +34,7 @@ public final class Refl {
         return null;
     }
 
-    /** 取 List 里第一个非空字符串。抖音的 urlList 是多 CDN 候选，首条通常最快。 */
+    /** 取 List 里第一个非空字符串。urlList 是多 CDN 候选，首条通常最快。 */
     public static String firstString(Object listObj) {
         if (!(listObj instanceof List)) return null;
         for (Object o : (List<?>) listObj) {

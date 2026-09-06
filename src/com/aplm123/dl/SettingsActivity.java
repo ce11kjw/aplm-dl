@@ -30,7 +30,7 @@ public class SettingsActivity extends Activity {
         root.setPadding(dp(18), dp(28), dp(18), dp(20));
 
         root.addView(text("aplm-dl", 30, Color.WHITE, true));
-        root.addView(text("抖音 · TikTok 功能状态", 14, 0xff9fb0c4, false));
+        root.addView(text("TikTok 功能状态", 14, 0xff9fb0c4, false));
 
         List<Hosts.Profile> installed = PlatformRegistry.installedHosts(this);
         root.addView(text("已安装宿主 " + installed.size() + " / " + Hosts.all().length,

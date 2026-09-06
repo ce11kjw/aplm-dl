@@ -7,9 +7,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 从 Aweme 对象读媒体地址。抖音与 TikTok 共用（同属字节 aweme 代码库）。
+ * 从 Aweme 对象读媒体地址（字节 aweme 代码库，TikTok 用）。
  *
- * 取址不靠字段名。抖音 40.2.0 真机 dump 证实 Video 的字段被 R8 混淆：
+ * 取址不靠字段名。真机 dump 证实 Video 的字段被 R8 混淆：
  *   video.a / video.b / video.d : VideoUrlModel  uri='v0d00fg...'
  *   video.O                     : UrlModel  urlKey='..._h264_540p_...'
  *   video.A / video.n / video.v : UrlModel  urlList.size=3
@@ -17,13 +17,13 @@ import java.util.List;
  * 旧版按名字取址 100% 落空 —— 这就是「没找到视频地址」的根因。
  * 改由 UrlFinder 按类型（*UrlModel）+ URL 内容特征 + urlKey 画质打分选取。
  *
- * 仍按名字读的只有未混淆的标量：aid / desc / images —— dump 已确认它们存在，
+ * 仍按名字读的只有未混淆的标量：aid / desc —— dump 已确认它们存在，
  * 因为 Gson 反序列化需要 keep 这些名字。
  *
- * TikTok 差异：downloadAddr 带水印而 playAddr 不带，由
+ * downloadAddr 带水印而 playAddr 不带，由
  * Hosts.current().avoidDownloadAddr 控制是否回落，见 UrlFinder 的打分。
  *
- * 实况判定思路参考 dou-plus (github.com/ldykxmm/dou-plus)。
+
  */
 public final class AwemeModel {
     private AwemeModel() {}
@@ -84,7 +84,7 @@ public final class AwemeModel {
             url = UrlFinder.video(aweme, preferSmall);
         }
         if (url == null) return null;
-        return Hosts.current().rewritePlaywm ? UrlUtil.dewatermark(url) : url;
+        return url;   // TikTok 的 playAddr 本身无水印
     }
 
     /** images() 实际取自哪条路径，写进诊断。空串表示还没调用过。 */
@@ -101,15 +101,15 @@ public final class AwemeModel {
      *   ★photoModeImageInfo.photoModeImageList  List[12] first=PhotoModeImage
      * 于是 Refl.list 返回 null，images() 返回空表，"图集项数 0" —— 照片全下不了。
      *
-     * 旧注释写"images 这个字段名实测未混淆（Gson keep）"：那是**抖音**的实测结论，
+     * 旧注释写"images 这个字段名实测未混淆（Gson keep）"：那是**旧宿主版本**的实测结论，
      * 被当成通用事实用到 TikTok 上了。与之前纠正过的 ClassFinder 注释同一类错误 ——
      * 把同源推断当成实测。
      *
-     * 现在按候选路径依次试，抖音路径仍排在最前，两边都能走。
+     * 现在按候选路径依次试，顶层路径仍排在最前。
      * 每项的地址照旧交给 UrlFinder：项内 UrlModel 字段名会混淆，按名字取不可靠。
      */
     public static List<Item> images(Object aweme) {
-        // 顶层（抖音）→ photoModeImageInfo 下（TikTok）。
+        // 顶层 → photoModeImageInfo 下。
         // TikTok 的两个平行列表都试：都是 12 项，哪个能解出地址用哪个。
         // 不写死 awemeType==150 做判断 —— 版本相关常量正是参考项目锁死 46.0.3 的原因。
         List<Item> out = tryList(Refl.list(aweme, "images", "imageList", "image_list"), "顶层 images");
@@ -143,16 +143,11 @@ public final class AwemeModel {
         List<Item> out = new ArrayList<>();
         if (imgs == null || imgs.isEmpty()) return out;
 
-        boolean rewrite = Hosts.current().rewritePlaywm;
         for (Object img : imgs) {
             if (img == null) continue;
             String pic = UrlFinder.image(img);
             if (pic == null) continue;
             String live = UrlFinder.video(img, false);
-            if (rewrite) {
-                pic = UrlUtil.dewatermark(pic);
-                if (live != null) live = UrlUtil.dewatermark(live);
-            }
             out.add(new Item(pic, live));
         }
         if (!out.isEmpty()) {
