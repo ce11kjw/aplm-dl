@@ -87,26 +87,76 @@ public final class AwemeModel {
         return Hosts.current().rewritePlaywm ? UrlUtil.dewatermark(url) : url;
     }
 
+    /** images() 实际取自哪条路径，写进诊断。空串表示还没调用过。 */
+    public static volatile String imagesFrom = "-";
+
     /**
      * 图集/实况列表。带动态部分的项是实况。
-     * images 这个字段名实测未混淆（Gson keep），但项内部的 UrlModel 字段名会混淆，
-     * 所以列表本身按名字取，每项的地址交给 UrlFinder。
+     *
+     * ❌ 旧版只在 aweme **顶层**找 images / imageList / image_list。
+     * TikTok 46.6.3 真机日志证实顶层这三个名字**一个都不存在**（grep 全文为空），
+     * 列表实际嵌在一层里：
+     *   ★awemeType                              150   ← photo mode
+     *   ★photoModeImageInfo.imageList           List[12] first=PhotoModeImageUrlModel
+     *   ★photoModeImageInfo.photoModeImageList  List[12] first=PhotoModeImage
+     * 于是 Refl.list 返回 null，images() 返回空表，"图集项数 0" —— 照片全下不了。
+     *
+     * 旧注释写"images 这个字段名实测未混淆（Gson keep）"：那是**抖音**的实测结论，
+     * 被当成通用事实用到 TikTok 上了。与之前纠正过的 ClassFinder 注释同一类错误 ——
+     * 把同源推断当成实测。
+     *
+     * 现在按候选路径依次试，抖音路径仍排在最前，两边都能走。
+     * 每项的地址照旧交给 UrlFinder：项内 UrlModel 字段名会混淆，按名字取不可靠。
      */
     public static List<Item> images(Object aweme) {
-        List<Item> out = new ArrayList<>();
-        List<?> imgs = Refl.list(aweme, "images", "imageList", "image_list");
-        if (imgs == null) return out;
+        // 顶层（抖音）→ photoModeImageInfo 下（TikTok）。
+        // TikTok 的两个平行列表都试：都是 12 项，哪个能解出地址用哪个。
+        // 不写死 awemeType==150 做判断 —— 版本相关常量正是参考项目锁死 46.0.3 的原因。
+        List<Item> out = tryList(Refl.list(aweme, "images", "imageList", "image_list"), "顶层 images");
+        if (!out.isEmpty()) return out;
 
+        Object info = Refl.field(aweme, "photoModeImageInfo", "photo_mode_image_info");
+        if (info != null) {
+            out = tryList(Refl.list(info, "imageList", "image_list"),
+                          "photoModeImageInfo.imageList");
+            if (!out.isEmpty()) return out;
+
+            out = tryList(Refl.list(info, "photoModeImageList", "photo_mode_image_list"),
+                          "photoModeImageInfo.photoModeImageList");
+            if (!out.isEmpty()) return out;
+        }
+
+        // 兜底：imagePostStruct（部分分支用这个名字挂图集）
+        Object post = Refl.field(aweme, "imagePostStruct", "image_post_struct", "imagePost");
+        if (post != null) {
+            out = tryList(Refl.list(post, "images", "imageList", "image_list"),
+                          "imagePostStruct.images");
+            if (!out.isEmpty()) return out;
+        }
+
+        imagesFrom = "全部候选路径落空";
+        return new ArrayList<>();
+    }
+
+    /** 把一个候选列表解成 Item；解不出地址就返回空表，交由调用方试下一条路径。 */
+    private static List<Item> tryList(List<?> imgs, String label) {
+        List<Item> out = new ArrayList<>();
+        if (imgs == null || imgs.isEmpty()) return out;
+
+        boolean rewrite = Hosts.current().rewritePlaywm;
         for (Object img : imgs) {
             if (img == null) continue;
             String pic = UrlFinder.image(img);
             if (pic == null) continue;
             String live = UrlFinder.video(img, false);
-            if (Hosts.current().rewritePlaywm) {
+            if (rewrite) {
                 pic = UrlUtil.dewatermark(pic);
                 if (live != null) live = UrlUtil.dewatermark(live);
             }
             out.add(new Item(pic, live));
+        }
+        if (!out.isEmpty()) {
+            imagesFrom = label + "（" + imgs.size() + " 项，解出 " + out.size() + "）";
         }
         return out;
     }
