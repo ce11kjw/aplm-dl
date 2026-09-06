@@ -187,10 +187,10 @@ public final class PanelKit {
         // tint/灰底通路保留（cbg 还在，只是不设色不挂背景），
         // 万一后续要强调色直接 setColor 回来。
         cbg.setColor(0x00000000);
-        // v1.20：彻底不挂任何 Drawable。v1.19 挂的全透明 GradientDrawable
-        // 理论上不可见，用户仍报有底 —— 要么宿主跑的旧码，要么另有绘制源；
-        // setBackground(null) 把后者排除。真还有底色时必然来自宿主本身。
-        circle.setBackground(null);
+        // v1.21：用户拍板 —— 和 TikTok 原生格一致，实心圆底、深浅自适应。
+        // v1.19/v1.20 的透明实验作废；emoji 尺寸保持 26sp。
+        cbg.setColor(dark ? DARK_CIRCLE : LIGHT_CIRCLE);
+        circle.setBackground(cbg);
         col.addView(circle, new LinearLayout.LayoutParams(size, size));
 
         TextView text = new TextView(ctx);
