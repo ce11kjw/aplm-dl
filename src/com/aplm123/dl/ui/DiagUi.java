@@ -1,17 +1,9 @@
 package com.aplm123.dl.ui;
 
-import android.app.Activity;
 import android.app.AlertDialog;
-import android.app.Dialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
-import android.view.Gravity;
-import android.view.View;
-import android.view.ViewGroup;
-import android.widget.LinearLayout;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.method.ScrollingMovementMethod;
@@ -65,13 +57,28 @@ public final class DiagUi {
         MAIN.post(new Runnable() {
             @Override public void run() {
                 try {
-                    // v1.16：系统 AlertDialog（标题栏 + 灰白配色）是全模块最不协调的一块，
-                    // 改成与其他面板同一套悬浮卡。非 Activity 场景保留旧弹窗兜底。
-                    if (ctx instanceof Activity) {
-                        showCard((Activity) ctx, shown, saved);
-                    } else {
-                        legacyDialog(ctx, shown);
-                    }
+                    TextView tv = new TextView(ctx);
+                    tv.setText(shown);
+                    tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                    tv.setTypeface(android.graphics.Typeface.MONOSPACE);
+                    tv.setTextIsSelectable(true);
+                    tv.setMovementMethod(new ScrollingMovementMethod());
+                    int pad = (int) (16 * ctx.getResources().getDisplayMetrics().density);
+                    tv.setPadding(pad, pad, pad, pad);
+
+                    ScrollView sv = new ScrollView(ctx);
+                    sv.addView(tv);
+
+                    new AlertDialog.Builder(ctx)
+                        .setTitle("aplm下载 · 运行诊断")
+                        .setView(sv)
+                        .setPositiveButton("关闭", null)
+                        .setNeutralButton("复制", new android.content.DialogInterface.OnClickListener() {
+                            @Override public void onClick(android.content.DialogInterface d, int w) {
+                                copy(ctx, shown);
+                            }
+                        })
+                        .show();
                 } catch (Throwable t) {
                     // 拿不到窗口时至少把落盘结果告诉用户 —— 文件已经写了
                     XposedBridge.log(TAG + ": dialog failed " + t);
@@ -80,152 +87,6 @@ public final class DiagUi {
                 }
             }
         });
-    }
-
-    /** 统一悬浮卡版报告页：标题+✕ / 落盘信息 / 等宽报告体 / 复制+关闭。 */
-    private static void showCard(final Activity act, final String shown, final DiagLog.Result saved) {
-        float d = act.getResources().getDisplayMetrics().density;
-        boolean dark = PanelKit.isDark(act.getWindow().getDecorView());
-        int[] pl = PanelKit.palette(dark);
-
-        LinearLayout card = new LinearLayout(act);
-        card.setOrientation(LinearLayout.VERTICAL);
-        int pad = (int) (18 * d);
-        card.setPadding(pad, (int) (16 * d), pad, pad);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(pl[0]);
-        bg.setCornerRadius(20 * d);
-        card.setBackground(bg);
-
-        LinearLayout head = new LinearLayout(act);
-        head.setOrientation(LinearLayout.HORIZONTAL);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = new TextView(act);
-        title.setText("运行诊断");
-        title.setTextSize(21);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setTextColor(pl[1]);
-        head.addView(title, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        final TextView x = new TextView(act);
-        x.setText("✕");
-        x.setTextSize(16);
-        x.setTextColor(pl[3]);
-        x.setPadding((int) (10 * d), (int) (4 * d), 0, (int) (4 * d));
-        x.setClickable(true);
-        head.addView(x);
-        card.addView(head);
-
-        TextView sub = new TextView(act);
-        sub.setText(saved.describe());
-        sub.setTextSize(12);
-        sub.setTextColor(pl[3]);
-        sub.setMaxLines(1);
-        sub.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
-        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        subLp.topMargin = (int) (4 * d);
-        card.addView(sub, subLp);
-
-        // 报告体。固定高度而不是 WRAP —— 十节报告很长，滚动区域内翻
-        TextView tv = new TextView(act);
-        tv.setText(shown);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        tv.setTypeface(Typeface.MONOSPACE);
-        tv.setTextColor(pl[2]);
-        tv.setTextIsSelectable(true);
-        tv.setMovementMethod(new ScrollingMovementMethod());
-        int tpad = (int) (12 * d);
-        tv.setPadding(tpad, tpad, tpad, tpad);
-        GradientDrawable tbg = new GradientDrawable();
-        tbg.setColor(dark ? 0x14ffffff : 0x0d000000);
-        tbg.setCornerRadius(12 * d);
-        tv.setBackground(tbg);
-        ScrollView sv = new ScrollView(act);
-        sv.addView(tv);
-        LinearLayout.LayoutParams svLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, (int) (400 * d));
-        svLp.topMargin = (int) (10 * d);
-        card.addView(sv, svLp);
-
-        // 底部两个按钮：复制全文（强调）/ 关闭（描边）
-        LinearLayout foot = new LinearLayout(act);
-        foot.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams footLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        footLp.topMargin = (int) (14 * d);
-        card.addView(foot, footLp);
-
-        TextView copyBtn = new TextView(act);
-        copyBtn.setText("复制全文");
-        copyBtn.setTextSize(15);
-        copyBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        copyBtn.setTextColor(0xffffffff);
-        copyBtn.setGravity(Gravity.CENTER);
-        copyBtn.setPadding(0, (int) (12 * d), 0, (int) (12 * d));
-        GradientDrawable cbg = new GradientDrawable();
-        cbg.setColor(pl[5]);
-        cbg.setCornerRadius(14 * d);
-        copyBtn.setBackground(cbg);
-        copyBtn.setClickable(true);
-        copyBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { copy(act, shown); }
-        });
-        foot.addView(copyBtn, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        TextView closeBtn = new TextView(act);
-        closeBtn.setText("关闭");
-        closeBtn.setTextSize(15);
-        closeBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        closeBtn.setTextColor(pl[2]);
-        closeBtn.setGravity(Gravity.CENTER);
-        closeBtn.setPadding(0, (int) (12 * d), 0, (int) (12 * d));
-        GradientDrawable gbg = new GradientDrawable();
-        gbg.setColor(0x00000000);
-        gbg.setStroke((int) d, pl[4]);
-        gbg.setCornerRadius(14 * d);
-        closeBtn.setBackground(gbg);
-        closeBtn.setClickable(true);
-        LinearLayout.LayoutParams clLp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        clLp.leftMargin = (int) (10 * d);
-        foot.addView(closeBtn, clLp);
-
-        final Dialog dlg = PanelKit.floatDialog(act, card, false);
-        x.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { dlg.dismiss(); }
-        });
-        closeBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { dlg.dismiss(); }
-        });
-        dlg.show();
-    }
-
-    /** 非 Activity 场景的兜底弹窗（原实现）。 */
-    private static void legacyDialog(Context ctx, String shown) {
-        TextView tv = new TextView(ctx);
-        tv.setText(shown);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        tv.setTypeface(Typeface.MONOSPACE);
-        tv.setTextIsSelectable(true);
-        tv.setMovementMethod(new ScrollingMovementMethod());
-        int pad = (int) (16 * ctx.getResources().getDisplayMetrics().density);
-        tv.setPadding(pad, pad, pad, pad);
-
-        ScrollView sv = new ScrollView(ctx);
-        sv.addView(tv);
-
-        new AlertDialog.Builder(ctx)
-            .setTitle("aplm下载 · 运行诊断")
-            .setView(sv)
-            .setPositiveButton("关闭", null)
-            .setNeutralButton("复制", new android.content.DialogInterface.OnClickListener() {
-                @Override public void onClick(android.content.DialogInterface d, int w) {
-                    copy(ctx, shown);
-                }
-            })
-            .show();
     }
 
     /** 长按悬浮球走这里：生成 + 落盘 + 复制，不弹窗。 */

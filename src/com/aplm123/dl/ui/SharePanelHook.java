@@ -25,7 +25,6 @@ import android.widget.TextView;
 
 import com.aplm123.dl.hooks.AwemeHook;
 import com.aplm123.dl.hooks.Diag;
-import com.aplm123.dl.ui.NativePanel;
 import com.aplm123.dl.hooks.Settings;
 import com.aplm123.dl.store.Config;
 import com.aplm123.dl.util.FloatBall;
@@ -52,7 +51,7 @@ import de.robv.android.xposed.XposedBridge;
  */
 public final class SharePanelHook {
     private static final String TAG = "aplm-dl/share";
-    private static final String MARK = PanelKit.INJECTED_TAG;
+    private static final String MARK = "aplm-dl-share-save";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static boolean installed;
 
@@ -114,35 +113,12 @@ public final class SharePanelHook {
         synchronized (DONE) {
             if (root != null && DONE.containsKey(root)) return;
         }
-        // v1.24：跨 hook 去重改查标记视图（v1.23 的 claimWindow 永久认领
-        // 把主窗口全占了，按钮全没了 —— 见 PanelKit 注释）。
-        if (PanelKit.alreadyInjected(root)) return;
 
         Diag.panelInspected();
-
-        Signals signals = new Signals();
-        collect(group, signals, 0);
-        String cls = group.getClass().getName();
-        String verdict = shareVerdict(group, signals);
-        // v1.26：只在含强动作词时记录 —— 真机日志证实长按菜单的"举报"被
-        // share hook 反复记录，12 条环形区全被刷掉，[lp] 观测一条看不到。
-        // "举报/收藏"是长按菜单的地盘，交给 lp hook 记。
-        if (hasStrong(signals.words) || cls.toLowerCase(Locale.ROOT).contains("share")) {
-            Diag.observePanel("share", cls, wordsOf(signals), signals.clickable,
-                    signals.listLike, verdict);
-        }
-        if (!verdict.startsWith("命中")) return;
-        Diag.panelMatched(cls);
+        if (!isSharePanel(group)) return;
+        Diag.panelMatched(group.getClass().getName());
 
         try {
-            // v1.27：子树转储 + 接管原生下载（保留）
-            Diag.panelSubtree = NativePanel.subtreeDump(group);
-            NativePanel.hijackNativeDownload(group);
-
-            // v1.32：恢复 v1.15 的注入行为 —— addRow 三型落点 + 竖向 append。
-            // v1.31 重写时错误假设"位置保持顶部"，把三型落点删了；
-            // 用户确认 v1.15 的分享面板才是对的（圆形横排在原生按钮下面）。
-            // 接管原生下载/子树转储是 v1.27+ 的功能，保留。
             addRow(group, createSaveRow(group));
             synchronized (DONE) {
                 if (root != null) DONE.put(root, Boolean.TRUE);
@@ -165,6 +141,59 @@ public final class SharePanelHook {
      * 抖音面板外层常是 WrapSizeLinearLayout（竖向），但匹配也会
      * 命中 ConstraintLayout / FrameLayout 子容器，必须分型处理。
      */
+    private static void addRow(ViewGroup group, View row) {
+        int margin = dp(group, 12);
+
+        // ConstraintLayout 必须最先判，而且不能用 instanceof（详见 isConstraint 的注释）。
+        if (isConstraint(group)) {
+            if (addToConstraint(group, row, margin)) return;
+            // 反射失败才往下走兼容路径
+        }
+
+        if (group instanceof LinearLayout) {
+            LinearLayout parent = (LinearLayout) group;
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (parent.getOrientation() == LinearLayout.HORIZONTAL) {
+                // 横向容器塞不下一整行，改插到它的竖向祖先上。
+                ViewGroup column = findVerticalAncestor(parent);
+                if (column != null) { addRow(column, row); return; }
+                lp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+                Diag.lastInjectMode = "横向 LinearLayout（降级为一列）";
+            } else {
+                Diag.lastInjectMode = "竖向 LinearLayout（append）";
+            }
+            lp.leftMargin = lp.rightMargin = margin;
+            lp.topMargin = dp(group, 6);
+            lp.bottomMargin = margin;
+            parent.addView(row, lp);
+            return;
+        }
+
+        if (group instanceof RelativeLayout) {
+            RelativeLayout.LayoutParams lp = new RelativeLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.addRule(RelativeLayout.ALIGN_PARENT_BOTTOM);
+            lp.leftMargin = lp.rightMargin = lp.bottomMargin = margin;
+            Diag.lastInjectMode = "RelativeLayout（靠底）";
+            group.addView(row, lp);
+            return;
+        }
+
+        // FrameLayout 及其子类：靠 gravity 钉到底部。
+        ViewGroup column = findVerticalAncestor(group);
+        if (column != null) { addRow(column, row); return; }
+
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        lp.leftMargin = lp.rightMargin = lp.bottomMargin = margin;
+        Diag.lastInjectMode = "Gravity.BOTTOM 钉底 (" + group.getClass().getSimpleName() + ")";
+        group.addView(row, lp);
+    }
 
     /**
      * 是不是 ConstraintLayout —— 按**类名字符串**判，不用 instanceof。
@@ -300,8 +329,7 @@ public final class SharePanelHook {
      *   2. 位于屏幕下三成 + 去重后 ≥2 个分享词 + 含列表型子控件
      * 第 2 条的三个条件缺一不可 —— 只满足位置或只满足文案都容易误判。
      */
-    /** 判定改为返回具体结论 —— 观测记录里"为什么没中"一目了然。 */
-    private static String shareVerdict(ViewGroup group, Signals signals) {
+    private static boolean isSharePanel(ViewGroup group) {
         String className = group.getClass().getName().toLowerCase(Locale.ROOT);
         boolean namedShare = className.contains("share")
                 && (className.contains("panel") || className.contains("dialog")
@@ -312,39 +340,11 @@ public final class SharePanelHook {
         int screenHeight = group.getResources().getDisplayMetrics().heightPixels;
         boolean inLowerScreen = location[1] + group.getHeight() > screenHeight * 0.70f;
 
-        // v1.26：强动作词豁免 —— 真机日志（210121）证实 TikTok 分享面板外层
-        // 是 FrameLayout、listLike=false，被"非列表状"误拒（词:Email、分享 已命中）。
-        // 强词是分享面板专属文案（Email/WhatsApp/Copy link…），
-        // 诊断卡只有"分享"1 个词，不会误中。
-        boolean strong = hasStrong(signals.words);
-        if (namedShare && signals.clickable >= 2) return "命中(类名)";
-        if (inLowerScreen && signals.words.size() >= 2
-                && (signals.listLike || strong)) return "命中(词表)";
-        if (!strong && signals.words.size() < 2) return "拒绝:命中词<2";
-        if (!strong && !signals.listLike) return "拒绝:非列表状";
-        if (!inLowerScreen) return "拒绝:在上半屏";
-        return "拒绝:无强动作词";
-    }
+        Signals signals = new Signals();
+        collect(group, signals, 0);
 
-    /**
-     * 强动作词：分享面板专属文案，出现即近乎确定是分享面板。
-     * 统计行高频词（收藏/点赞/评论）刻意不在列 —— 那是误判弹药。
-     */
-    private static final String[] STRONG_WORDS = {
-        "分享", "转发", "复制链接", "私信", "微信", "朋友圈",
-        "Copy link", "Save video", "Save image", "WhatsApp", "Instagram", "Messages", "Email",
-    };
-
-    private static boolean hasStrong(Set<String> words) {
-        for (String w : STRONG_WORDS) if (words.contains(w)) return true;
-        return false;
-    }
-
-    private static String wordsOf(Signals s) {
-        if (s.words.isEmpty()) return "-";
-        StringBuilder b = new StringBuilder();
-        for (String w : s.words) { if (b.length() > 0) b.append("、"); b.append(w); }
-        return b.toString();
+        if (namedShare && signals.clickable >= 2) return true;
+        return inLowerScreen && signals.words.size() >= 2 && signals.listLike;
     }
 
     private static final class Signals {
@@ -354,66 +354,9 @@ public final class SharePanelHook {
         boolean listLike;
     }
 
-    // v1.25：补 TikTok 分享面板词（用户截图2 的实际按钮文案）
     private static final String[] SHARE_WORDS = {
-        "分享", "转发", "复制链接", "私信", "微信", "朋友圈", "保存本地", "举报",
-        "Copy link", "Report", "Not interested", "Save video", "Save image",
-        "WhatsApp", "Instagram", "Messages", "Email",
+        "分享", "转发", "复制链接", "私信", "微信", "朋友圈", "保存本地", "举报"
     };
-
-    private static void addRow(ViewGroup group, View row) {
-        int margin = dp(group, 12);
-
-        // ConstraintLayout 必须最先判，而且不能用 instanceof（详见 isConstraint 的注释）。
-        if (isConstraint(group)) {
-            if (addToConstraint(group, row, margin)) return;
-            // 反射失败才往下走兼容路径
-        }
-
-        if (group instanceof LinearLayout) {
-            LinearLayout parent = (LinearLayout) group;
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-            if (parent.getOrientation() == LinearLayout.HORIZONTAL) {
-                // 横向容器塞不下一整行，改插到它的竖向祖先上。
-                ViewGroup column = findVerticalAncestor(parent);
-                if (column != null) { addRow(column, row); return; }
-                lp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
-                Diag.lastInjectMode = "横向 LinearLayout（降级为一列）";
-            } else {
-                Diag.lastInjectMode = "竖向 LinearLayout（append）";
-            }
-            lp.leftMargin = lp.rightMargin = margin;
-            lp.topMargin = dp(group, 6);
-            lp.bottomMargin = margin;
-            parent.addView(row, lp);
-            return;
-        }
-
-        if (group instanceof RelativeLayout) {
-            RelativeLayout.LayoutParams lp = new RelativeLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.addRule(RelativeLayout.ALIGN_PARENT_BOTTOM);
-            lp.leftMargin = lp.rightMargin = lp.bottomMargin = margin;
-            Diag.lastInjectMode = "RelativeLayout（靠底）";
-            group.addView(row, lp);
-            return;
-        }
-
-        // FrameLayout 及其子类：靠 gravity 钉到底部。
-        ViewGroup column = findVerticalAncestor(group);
-        if (column != null) { addRow(column, row); return; }
-
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        lp.leftMargin = lp.rightMargin = lp.bottomMargin = margin;
-        Diag.lastInjectMode = "Gravity.BOTTOM 钉底 (" + group.getClass().getSimpleName() + ")";
-        group.addView(row, lp);
-    }
 
     private static void collect(View view, Signals out, int depth) {
         if (view == null || depth > 5) return;
@@ -501,10 +444,7 @@ public final class SharePanelHook {
 
         int added = 0;
         for (Actions.Item item : Actions.aweme(target)) {
-            // v1.18：tint 彩底撤销 —— 用户对比后觉得统一灰底好看，
-            // 问题只在 emoji 太小（已在 PanelKit 里加大到 26sp/54dp）。
-            // tint 通路保留在 PanelKit，不再使用。
-            View cell = PanelKit.circleItem(context, item.emoji, item.label, dark, 0, item.action);
+            View cell = PanelKit.circleItem(context, item.emoji, item.label, dark, item.action);
             // 长按每个格子都出诊断菜单。挂在格子上而非只挂容器：
             // 格子自身 clickable，触摸被它消费，长按不会冒泡到父容器 ——
             // 只挂容器的话得正好戳到格子之间的缝隙才触发。

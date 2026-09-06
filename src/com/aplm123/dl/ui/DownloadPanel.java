@@ -64,21 +64,17 @@ public final class DownloadPanel {
 
     private static void build(Activity act) {
         float d = act.getResources().getDisplayMetrics().density;
-        // v1.16 统一调色板：下载卡此前是写死浅色，TikTok 深色界面里突兀
-        boolean dark = PanelKit.isDark(act.getWindow().getDecorView());
-        int[] pl = PanelKit.palette(dark);
 
         final Dialog dlg = new Dialog(act);
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dlg.setCanceledOnTouchOutside(false);
 
         LinearLayout root = new LinearLayout(act);
-        root.setTag(PanelKit.OWN_TAG);   // v1.26：自有弹窗标记（不走 floatDialog，手动打）
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = (int) (18 * d);
         root.setPadding(pad, pad, pad, pad);
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(dark ? 0xf71f1f24 : 0xf7ffffff);
+        bg.setColor(0xf7ffffff);
         bg.setCornerRadius(20 * d);
         root.setBackground(bg);
 
@@ -91,7 +87,7 @@ public final class DownloadPanel {
         title.setText("文件下载");
         title.setTextSize(19);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setTextColor(pl[1]);
+        title.setTextColor(0xff161823);
         bar.addView(title);
 
         final TextView badge = new TextView(act);
@@ -126,16 +122,16 @@ public final class DownloadPanel {
         int fp = (int) (14 * d);
         fileBox.setPadding(fp, fp, fp, fp);
         GradientDrawable fbg = new GradientDrawable();
-        fbg.setColor(dark ? 0x1fffffff : 0x0d000000);
+        fbg.setColor(0x0d000000);
         fbg.setCornerRadius(14 * d);
         fileBox.setBackground(fbg);
 
-        fileBox.addView(label(act, "保存文件", 12, pl[3]));
-        final TextView fname = label(act, "-", 16, pl[1]);
+        fileBox.addView(label(act, "保存文件", 12, 0xff8a8b91));
+        final TextView fname = label(act, "-", 16, 0xff161823);
         fname.setMaxLines(1);
         fname.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         fileBox.addView(fname);
-        final TextView fpath = label(act, "-", 11, pl[3]);
+        final TextView fpath = label(act, "-", 11, 0xff8a8b91);
         fpath.setMaxLines(1);
         fpath.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         fileBox.addView(fpath);
@@ -149,7 +145,7 @@ public final class DownloadPanel {
         LinearLayout pRow = new LinearLayout(act);
         pRow.setOrientation(LinearLayout.HORIZONTAL);
         pRow.setGravity(Gravity.CENTER_VERTICAL);
-        pRow.addView(label(act, "下载进度", 15, pl[1]),
+        pRow.addView(label(act, "下载进度", 15, 0xff161823),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         final TextView pct = label(act, "0%", 26, 0xfffe2c55);
         pct.setTypeface(Typeface.DEFAULT_BOLD);
@@ -168,13 +164,13 @@ public final class DownloadPanel {
         root.addView(pb, pbLp);
 
         // ---- 字节与速度 ----
-        final TextView bytes = label(act, "已下载 0 B / 未知", 15, pl[1]);
+        final TextView bytes = label(act, "已下载 0 B / 未知", 15, 0xff161823);
         LinearLayout.LayoutParams byLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         byLp.topMargin = (int) (14 * d);
         root.addView(bytes, byLp);
 
-        final TextView speed = label(act, "速度 -- /s · 剩余 --", 12, pl[3]);
+        final TextView speed = label(act, "速度 -- /s · 剩余 --", 12, 0xff8a8b91);
         root.addView(speed);
 
         // ---- 取消按钮 ----
@@ -204,18 +200,10 @@ public final class DownloadPanel {
         cLp.topMargin = (int) (18 * d);
         root.addView(cancel, cLp);
 
-        // v1.27 P0：补回 setContentView —— v1.17 改居中时这行丢失，
-        // Dialog 显示空内容 = "点下载没弹窗"的根因。
         dlg.setContentView(root);
-        // v1.17：贴底改居中悬浮卡（用户要求所有卡片统一居中）；
-        // 不用 floatDialog：下载卡要长期持有 dlg 引用（hide/dismiss），
-        // 而它在内部类里被引用，必须 final —— 就地补配置比绕开 final 简单
         Window w = dlg.getWindow();
         if (w != null) {
             w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x00000000));
-            w.setGravity(Gravity.CENTER);
-            w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            w.setDimAmount(0.45f);
             w.setLayout((int) (act.getResources().getDisplayMetrics().widthPixels * 0.86f),
                     ViewGroup.LayoutParams.WRAP_CONTENT);
         }

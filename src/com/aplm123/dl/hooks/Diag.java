@@ -37,7 +37,7 @@ public final class Diag {
      * PackageInfo（Android 11+ 包可见性限制），只能编译期写死。
      * build.sh 会核对这里与 Manifest 是否一致，不一致直接拒绝出包。
      */
-    public static final String MODULE_VERSION = "1.32";
+    public static final String MODULE_VERSION = "1.33";
     public static final String MODULE_PACKAGE = "com.aplm123.dl";
 
     /** 模块被加载进宿主的时刻，用来判断"这份诊断是本次启动的吗"。 */
@@ -76,49 +76,6 @@ public final class Diag {
      * 从外部看和"功能坏了"一模一样，必须有个数字能对。
      */
     public static volatile int panelItems;
-
-    /** 长按菜单（v1.16 新增）的注入计数。字段含义与分享面板那组一一对应。 */
-    public static volatile int lpInspected, lpMatched, lpInjected;
-    /** v1.23：窗口被对方认领而让位的次数（两层按钮问题的观测点）。 */
-    public static volatile int shareYield, lpYield;
-
-    /** v1.27：已接管的原生"下载/Save video"按钮数。 */
-    public static volatile int nativeHooked;
-    /** v1.27：最近一次命中面板的子树摘要（类名+文本+层级）。 */
-    public static volatile String panelSubtree = "-";
-
-    /**
-     * 面板观测记录（v1.25）：三个面板 hook 每次评估都记一条 ——
-     * 报告里直接看得见"看到了哪个容器、命中哪些词、为什么没注入"。
-     * 这是回答"能不能看出这些面板"的核心：不再只有计数，拒绝原因写明。
-     */
-    public static final class PanelObs {
-        public final long ts;
-        public final String src, cls, words, verdict;
-        public final int clickable;
-        public final boolean listLike;
-        PanelObs(long ts, String src, String cls, String words,
-                 int clickable, boolean listLike, String verdict) {
-            this.ts = ts; this.src = src; this.cls = cls; this.words = words;
-            this.clickable = clickable; this.listLike = listLike; this.verdict = verdict;
-        }
-    }
-
-    private static final java.util.ArrayDeque<PanelObs> OBSS = new java.util.ArrayDeque<>();
-
-    public static void observePanel(String src, String cls, String words,
-                                    int clickable, boolean listLike, String verdict) {
-        synchronized (OBSS) {
-            OBSS.addLast(new PanelObs(
-                    System.currentTimeMillis(), src, cls, words, clickable, listLike, verdict));
-            while (OBSS.size() > 12) OBSS.removeFirst();
-        }
-    }
-    public static volatile String lpLastClass = "-";
-
-    public static void lpInspected() { lpInspected++; }
-    public static void lpMatched(String cls) { lpMatched++; lpLastClass = cls; }
-    public static void lpInjected() { lpInjected++; }
 
     /**
      * 候选类里带 String 参的方法清单。
@@ -233,17 +190,6 @@ public final class Diag {
         section(b, "已解析类名", classRows());
         section(b, "当前作品", awemeRows(ctx));
         section(b, "分享面板注入", panelRows());
-        Map<String, String> lpr = new LinkedHashMap<>();
-        lpr.put("检测容器", lpInspected + " 次");
-        lpr.put("判定命中", lpMatched + " 次");
-        lpr.put("注入成功", lpInjected + " 次");
-        lpr.put("最近命中容器", lpLastClass);
-        lpr.put("让位给分享面板", lpYield + " 次");
-        section(b, "长按菜单注入", lpr);
-        section(b, "面板观测记录（最近12次）", panelObsRows());
-        Map<String, String> st = new LinkedHashMap<>();
-        st.put("子树", panelSubtree);
-        section(b, "命中面板子树（最近一次，定位原生结构）", st);
         section(b, "配置", configRows(ctx));
         section(b, "存储", storageRows(ctx));
         section(b, "结果统计", resultRows(ctx));
@@ -429,29 +375,6 @@ section(b, "作品缓存清单（分辨照片是否入缓存）", cacheRows());
         }
     }
 
-    private static Map<String, String> panelObsRows() {
-        Map<String, String> r = new LinkedHashMap<>();
-        java.util.List<PanelObs> list;
-        synchronized (OBSS) { list = new java.util.ArrayList<>(OBSS); }
-        if (list.isEmpty()) {
-            r.put("(空)", "尚未评估过容器 —— 打开分享面板/长按作品后再点悬浮球");
-            return r;
-        }
-        int i = 1;
-        java.text.SimpleDateFormat f =
-                new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US);
-        for (PanelObs o : list) {
-            String cls = o.cls;
-            int dot = cls.lastIndexOf('.');
-            if (dot >= 0) cls = cls.substring(dot + 1);
-            r.put(i + ". " + f.format(new java.util.Date(o.ts)) + " [" + o.src + "] " + cls,
-                    "词:" + o.words + "  点击:" + (o.clickable < 0 ? "-" : String.valueOf(o.clickable))
-                            + "  列表:" + (o.listLike ? "是" : "否") + "  → " + o.verdict);
-            i++;
-        }
-        return r;
-    }
-
     private static Map<String, String> playerMethodRows() {
         try {
             Map<String, String> m = playerMethods;
@@ -486,9 +409,7 @@ section(b, "作品缓存清单（分辨照片是否入缓存）", cacheRows());
         r.put("最近命中容器", lastPanelClass);
         r.put("容器继承链", lastPanelChain);
         r.put("落点策略", lastInjectMode);
-        r.put("让位给长按菜单", shareYield + " 次");
         r.put("功能格数", panelItems + " 个");
-        r.put("接管原生下载", nativeHooked + " 个");
         return r;
     }
 

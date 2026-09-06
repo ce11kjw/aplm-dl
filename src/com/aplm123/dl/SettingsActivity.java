@@ -26,18 +26,18 @@ public class SettingsActivity extends Activity {
     private View build() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(0xff15161a);
+        root.setBackgroundColor(0xff0d1622);
         root.setPadding(dp(18), dp(28), dp(18), dp(20));
 
         root.addView(text("aplm-dl", 30, Color.WHITE, true));
-        root.addView(text("抖音 · TikTok 功能状态", 14, 0xff9a9aa2, false));
+        root.addView(text("抖音 · TikTok 功能状态", 14, 0xff9fb0c4, false));
 
         List<Hosts.Profile> installed = PlatformRegistry.installedHosts(this);
         root.addView(text("已安装宿主 " + installed.size() + " / " + Hosts.all().length,
-                13, 0xffb9bac2, false));
+                13, 0xffb8c7d6, false));
         for (Hosts.Profile p : installed) {
             String ver = PlatformRegistry.version(this, p.pkg);
-            root.addView(text("· " + p.name + (ver == null ? "" : "  " + ver), 12, 0xff8a8b91, false));
+            root.addView(text("· " + p.name + (ver == null ? "" : "  " + ver), 12, 0xff8fa5b8, false));
         }
 
         GridLayout grid = new GridLayout(this);
@@ -49,8 +49,8 @@ public class SettingsActivity extends Activity {
         root.addView(grid);
 
         root.addView(text("状态口径", 17, Color.WHITE, true));
-        root.addView(text("✓ 真机验证通过    ⚠ 部分确认    ? 未验证    × 未做", 12, 0xff9a9aa2, false));
-        root.addView(text("本页只读；下载与插眼操作在宿主内的面板里。", 12, 0xff6f7076, false));
+        root.addView(text("✓ 真机验证通过    ⚠ 部分确认    ? 未验证    × 未做", 12, 0xff9fb0c4, false));
+        root.addView(text("本页只读；下载与插眼操作在宿主内的面板里。", 12, 0xff6f8298, false));
 
         ScrollView s = new ScrollView(this);
         s.addView(root);
@@ -69,7 +69,7 @@ public class SettingsActivity extends Activity {
         c.setOrientation(LinearLayout.VERTICAL);
         c.setLayoutParams(lp);
         c.setPadding(dp(14), dp(14), dp(14), dp(12));
-        c.setBackground(round(0xff23252d, 16));
+        c.setBackground(round(0xff1a2a3a, 16));
         c.setElevation(dp(6));
         c.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
@@ -79,11 +79,11 @@ public class SettingsActivity extends Activity {
             }
         });
         c.addView(text(f.name, 19, Color.WHITE, true));
-        c.addView(text(f.group, 11, 0xff8a8b91, false));
-        TextView sum = text(f.summary, 12, 0xffe8e8ec, false);
+        c.addView(text(f.group, 11, 0xff8fa5b8, false));
+        TextView sum = text(f.summary, 12, 0xffe5edf5, false);
         sum.setMaxLines(3);
         c.addView(sum);
-        c.addView(text("各宿主状态 ›", 11, 0xfffe2c55, false));
+        c.addView(text("各宿主状态 ›", 11, 0xffb8c7d6, false));
         return c;
     }
 

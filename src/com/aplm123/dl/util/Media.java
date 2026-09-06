@@ -87,13 +87,6 @@ public final class Media {
     }
 
     /** 存图片到 Pictures/aplm-dl/ */
-    /** v1.29：位图直接落盘（评论区图片用 —— 评论对象字段未探测，从 View 抓）。 */
-    public static void saveBitmap(Context ctx, String name, android.graphics.Bitmap bmp) throws Exception {
-        java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
-        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, bos);
-        saveImage(ctx, name, "image/jpeg", bos.toByteArray());
-    }
-
     public static Uri saveImage(Context ctx, String name, String mime, byte[] data)
             throws IOException {
         return save(ctx, MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
