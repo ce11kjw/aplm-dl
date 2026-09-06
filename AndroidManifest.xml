@@ -12,6 +12,9 @@
         <meta-data android:name="xposeddescription" android:value="@string/desc"/>
         <meta-data android:name="xposedscope" android:resource="@array/scopes"/>
         <activity android:name=".ui.FeatureDetailActivity" android:exported="false" />
+        <!-- exported=true：面板「模块设置」从宿主进程拉起本页，非导出会被
+             Android 12+ 直接拒绝（v1.17 的教训，回退后必须重打）。
+             页面只读展示，无敏感操作。 -->
         <activity android:name=".SettingsActivity" android:exported="true"/>
         <activity android:name=".ui.dyyds.MainActivity" android:exported="false"
             android:label="@string/app_name"/>
