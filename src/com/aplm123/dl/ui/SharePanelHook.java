@@ -123,8 +123,10 @@ public final class SharePanelHook {
         collect(group, signals, 0);
         String cls = group.getClass().getName();
         String verdict = shareVerdict(group, signals);
-        // 词表没命中且类名也不含 share 的容器不记录 —— 喂feed会刷爆12条环形区
-        if (!signals.words.isEmpty() || cls.toLowerCase(Locale.ROOT).contains("share")) {
+        // v1.26：只在含强动作词时记录 —— 真机日志证实长按菜单的"举报"被
+        // share hook 反复记录，12 条环形区全被刷掉，[lp] 观测一条看不到。
+        // "举报/收藏"是长按菜单的地盘，交给 lp hook 记。
+        if (hasStrong(signals.words) || cls.toLowerCase(Locale.ROOT).contains("share")) {
             Diag.observePanel("share", cls, wordsOf(signals), signals.clickable,
                     signals.listLike, verdict);
         }
@@ -354,12 +356,32 @@ public final class SharePanelHook {
         int screenHeight = group.getResources().getDisplayMetrics().heightPixels;
         boolean inLowerScreen = location[1] + group.getHeight() > screenHeight * 0.70f;
 
+        // v1.26：强动作词豁免 —— 真机日志（210121）证实 TikTok 分享面板外层
+        // 是 FrameLayout、listLike=false，被"非列表状"误拒（词:Email、分享 已命中）。
+        // 强词是分享面板专属文案（Email/WhatsApp/Copy link…），
+        // 诊断卡只有"分享"1 个词，不会误中。
+        boolean strong = hasStrong(signals.words);
         if (namedShare && signals.clickable >= 2) return "命中(类名)";
-        if (inLowerScreen && signals.words.size() >= 2 && signals.listLike) return "命中(词表)";
-        if (signals.words.size() < 2) return "拒绝:命中词<2";
-        if (!signals.listLike) return "拒绝:非列表状";
+        if (inLowerScreen && signals.words.size() >= 2
+                && (signals.listLike || strong)) return "命中(词表)";
+        if (!strong && signals.words.size() < 2) return "拒绝:命中词<2";
+        if (!strong && !signals.listLike) return "拒绝:非列表状";
         if (!inLowerScreen) return "拒绝:在上半屏";
-        return "拒绝:类名不符";
+        return "拒绝:无强动作词";
+    }
+
+    /**
+     * 强动作词：分享面板专属文案，出现即近乎确定是分享面板。
+     * 统计行高频词（收藏/点赞/评论）刻意不在列 —— 那是误判弹药。
+     */
+    private static final String[] STRONG_WORDS = {
+        "分享", "转发", "复制链接", "私信", "微信", "朋友圈",
+        "Copy link", "Save video", "Save image", "WhatsApp", "Instagram", "Messages", "Email",
+    };
+
+    private static boolean hasStrong(Set<String> words) {
+        for (String w : STRONG_WORDS) if (words.contains(w)) return true;
+        return false;
     }
 
     private static String wordsOf(Signals s) {

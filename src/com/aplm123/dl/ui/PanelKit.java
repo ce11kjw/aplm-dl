@@ -41,9 +41,19 @@ public final class PanelKit {
      */
     public static final String INJECTED_TAG = "aplm-dl-injected";
 
-    /** 该窗口是否已被任一 hook 注入过（视图还在才有效）。 */
+    /**
+     * 模块自有弹窗标记（v1.26）。诊断卡/视频信息/画质诊断/下载卡的根 View
+     * 都打这个 tag，三个面板 hook 的 alreadyInjected 会连带检查 ——
+     * 物理性排除"诊断卡上出现下载按钮"这类误注入（词表永远可能被
+     * 卡内文本偶然凑中，标记是唯一可靠排除源）。
+     */
+    public static final String OWN_TAG = "aplm-dl-own";
+
+    /** 该窗口是否已被任一 hook 注入过，或是模块自有弹窗（视图还在才有效）。 */
     public static boolean alreadyInjected(View root) {
-        return root != null && root.findViewWithTag(INJECTED_TAG) != null;
+        if (root == null) return false;
+        return root.findViewWithTag(INJECTED_TAG) != null
+                || root.findViewWithTag(OWN_TAG) != null;
     }
 
     // ---------- 容器识别 ----------
@@ -127,6 +137,7 @@ public final class PanelKit {
     public static Dialog floatDialog(Activity act, View content, boolean bottom) {
         Dialog dlg = new Dialog(act);
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        content.setTag(OWN_TAG);   // v1.26：自有弹窗标记，面板 hook 据此跳过
         dlg.setContentView(content);
         Window w = dlg.getWindow();
         if (w != null) {

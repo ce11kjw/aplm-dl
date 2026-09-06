@@ -73,6 +73,7 @@ public final class DownloadPanel {
         dlg.setCanceledOnTouchOutside(false);
 
         LinearLayout root = new LinearLayout(act);
+        root.setTag(PanelKit.OWN_TAG);   // v1.26：自有弹窗标记（不走 floatDialog，手动打）
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = (int) (18 * d);
         root.setPadding(pad, pad, pad, pad);

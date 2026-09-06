@@ -65,13 +65,23 @@ public final class CommentPanelProbe {
         collect(group, hits, 0);
         if (hits.isEmpty()) return;   // 词表一个没中 → 不是评论面板，不记录
 
-        synchronized (SEEN) {
-            if (root != null) SEEN.put(root, Boolean.TRUE);
+        // v1.26：必须有"照片专属锚点词"才算命中 —— 真机日志（210121）证实
+        // 主界面 DecorView 的隐藏无障碍文本含 "Favorite"，单词误中且 SEEN
+        // 把主窗口标记死，真面板永远看不到。
+        boolean photo = hits.contains("保存照片") || hits.contains("保存为贴纸")
+                || hits.contains("Save photo") || hits.contains("Save sticker");
+        if (!photo) return;   // 不观测、不 SEEN
+
+        boolean ok = hits.size() >= 2;
+        if (ok) {
+            synchronized (SEEN) {
+                if (root != null) SEEN.put(root, Boolean.TRUE);
+            }
         }
 
         Diag.observePanel("comment", group.getClass().getName(),
                 join(hits), -1, countRows(group, 0) >= 3,
-                "仅观测（v1.26 实现注入与下载）");
+                ok ? "命中（v1.27 实现注入与下载）" : "拒绝:词<2");
         XposedBridge.log(TAG + ": comment panel " + group.getClass().getName() + " " + hits);
     }
 
