@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.Dialog;
 import android.content.ContentValues;
 import android.content.Context;
+import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.MediaStore;
@@ -33,10 +34,19 @@ public final class SaveFlowProbe {
 
     private static final String TAG = "aplm-dl/saveflow";
 
-    /** 只记宿主自己的栈帧，框架与我们的帧没有信息量。 */
-    private static final String[] HOST_PREFIXES = {
-        "com.zhiliaoapp.musically", "com.ss.android", "com.tiktok",
-        "com.bytedance", "com.byted.kylin", "com.ss.",
+    /**
+     * 只记宿主自己的栈帧 —— 用**排除法**。
+     *
+     * ❌ v1.42/1.43 用的是放行名单（com.ss.android / com.tiktok / com.bytedance …），
+     * 而 TikTok 的混淆类包名是单字母（真机日志里对话框类就叫 X.0HXm），
+     * 全部不在放行名单内 → 4 条图片入库的栈都成了"(无宿主帧)"，探测白做。
+     * 框架前缀是有限且稳定的，排除它们即可，剩下的都算宿主。
+     */
+    private static final String[] FRAMEWORK_PREFIXES = {
+        "android.", "androidx.", "java.", "javax.", "jdk.", "sun.", "kotlin.", "kotlinx.",
+        "art.", "libcore.", "dalvik.", "com.android.internal.", "com.google.android.",
+        "com.android.okhttp", "okhttp3.", "okio.", "org.json.", "org.apache.",
+        "retrofit2.", "com.aplm123.dl",
     };
 
     /** 与保存有关的提示词，命中才抓栈（Toast 每秒可能很多次）。 */
@@ -48,6 +58,8 @@ public final class SaveFlowProbe {
     private static final Set<String> TOASTS = new LinkedHashSet<>();
     private static final Set<String> DIALOGS = new LinkedHashSet<>();
     private static final Set<String> ACTIVITIES = new LinkedHashSet<>();
+    private static final Set<String> TOAST_ALL = new LinkedHashSet<>();
+    private static final Set<String> INTENTS = new LinkedHashSet<>();
     private static volatile boolean busy;
 
     private SaveFlowProbe() {}
@@ -79,9 +91,11 @@ public final class SaveFlowProbe {
                             try {
                                 CharSequence cs = (CharSequence) p.args[1];
                                 if (cs == null) return;
-                                String s = cs.toString();
-                                if (!containsSaveWord(s)) return;
-                                add(TOASTS, s + " ← " + stack());
+                                String t = cs.toString();
+                                // 全部提示都记（只存文本，便宜）—— 上一版只记命中
+                                // 保存词的，结果"（无）"分不清是没弹还是弹了不含词。
+                                add(TOAST_ALL, t);
+                                if (containsSaveWord(t)) add(TOASTS, t + " ← " + stack());
                             } catch (Throwable ignored) { }
                         }
                     });
@@ -97,6 +111,23 @@ public final class SaveFlowProbe {
                 }
             });
         } catch (Throwable t) { Diag.error("probe.dialog", t); }
+
+        try {
+            XposedHelpers.findAndHookMethod(Activity.class, "startActivity",
+                    Intent.class, android.os.Bundle.class, new XC_MethodHook() {
+                        @Override protected void beforeHookedMethod(MethodHookParam p) {
+                            try {
+                                Intent it = (Intent) p.args[0];
+                                if (it == null) return;
+                                String cls = it.getComponent() != null
+                                        ? it.getComponent().flattenToShortString()
+                                        : String.valueOf(it.getData());
+                                if (cls == null || cls.length() == 0 || cls.equals("null")) return;
+                                add(INTENTS, cls + " ← " + stack());
+                            } catch (Throwable ignored) { }
+                        }
+                    });
+        } catch (Throwable t) { Diag.error("probe.intent", t); }
 
         try {
             XposedHelpers.findAndHookMethod(Activity.class, "onCreate", Bundle.class,
@@ -134,7 +165,6 @@ public final class SaveFlowProbe {
             for (StackTraceElement e : st) {
                 String c = e.getClassName();
                 if (!hostClass(c)) continue;
-                if (c.startsWith("com.aplm123.dl")) continue;
                 if (b.length() > 0) b.append(" ← ");
                 b.append(simple(c)).append('#').append(e.getMethodName());
                 if (++kept >= 6) break;
@@ -148,8 +178,8 @@ public final class SaveFlowProbe {
     }
 
     private static boolean hostClass(String c) {
-        for (String p : HOST_PREFIXES) if (c.startsWith(p)) return true;
-        return false;
+        for (String p : FRAMEWORK_PREFIXES) if (c.startsWith(p)) return false;
+        return true;
     }
 
     private static String simple(String cls) {
@@ -168,6 +198,8 @@ public final class SaveFlowProbe {
         r.put("保存类 Toast", TOASTS.isEmpty() ? "（无）" : join(TOASTS));
         r.put("对话框 Dialog", DIALOGS.isEmpty() ? "（无）" : join(DIALOGS));
         r.put("界面 Activity", ACTIVITIES.isEmpty() ? "（无）" : join(ACTIVITIES));
+        r.put("启动 Intent", INTENTS.isEmpty() ? "（无）" : join(INTENTS));
+        r.put("全部 Toast", TOAST_ALL.isEmpty() ? "（无）" : join(TOAST_ALL));
         return r;
     }
 
