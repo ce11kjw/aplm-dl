@@ -37,7 +37,7 @@ public final class Diag {
      * PackageInfo（Android 11+ 包可见性限制），只能编译期写死。
      * build.sh 会核对这里与 Manifest 是否一致，不一致直接拒绝出包。
      */
-    public static final String MODULE_VERSION = "1.39";
+    public static final String MODULE_VERSION = "1.40";
     public static final String MODULE_PACKAGE = "com.aplm123.dl";
 
     /** 模块被加载进宿主的时刻，用来判断"这份诊断是本次启动的吗"。 */
@@ -127,6 +127,9 @@ public final class Diag {
     public static volatile String lastError = "-";
     /** 最近一次保存结果。 */
     public static volatile String lastSave = "-";
+
+    /** v1.40：最近一张图按魔数判出的格式，排查"文件损坏"用。 */
+    public static volatile String lastFormat = "-";
 
     /**
      * 错误环形缓冲。
@@ -479,6 +482,7 @@ section(b, "作品缓存清单（分辨照片是否入缓存）", cacheRows());
         r.put("保存成功", saveOk + " 次");
         r.put("保存失败", saveFail + " 次");
         r.put("最近保存", lastSave);
+        r.put("图片实际格式", lastFormat);
         r.put("最近错误", lastError);
         try {
             r.put("插眼记录", Ward.dao(ctx).count() + " 条");

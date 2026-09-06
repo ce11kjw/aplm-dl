@@ -850,27 +850,40 @@ public class AwemeHook {
 
     /** 图集逐项保存；带动态部分的合成 Motion Photo。 */
     private static void saveItems(Context ctx, Object aweme, String id, List<AwemeModel.Item> items) {
-        int ok = 0, live = 0;
+        int ok = 0, liveCount = 0;
         for (int i = 0; i < items.size(); i++) {
             AwemeModel.Item it = items.get(i);
             String base = Hosts.current().filePrefix + id + "_" + (i + 1);
             try {
-                byte[] jpeg = Media.fetch(it.image, Hosts.current().referer);
-                if (it.isLive()) {
-                    Media.saveLivePhoto(ctx, base, jpeg, Media.fetch(it.video, Hosts.current().referer));
-                    live++;
+                byte[] img = Media.fetch(it.image, Hosts.current().referer);
+                // v1.40：扩展名与 MIME 由字节决定。TikTok 图集常给 HEIC / WebP，
+                // 写死 .jpg 会让相册按 JPEG 解 → "文件损坏"。
+                com.aplm123.dl.util.ImgFmt.Fmt f = com.aplm123.dl.util.ImgFmt.detect(img);
+                boolean live = false;
+                if (it.isLive() && f.jpeg) {
+                    // 实况还要求视频那路真是 MP4：HEIC 容器里也带 miaf/视频轨，
+                    // 往非 JPEG 尾部拼 MP4 只会得到两头都解不开的文件。
+                    byte[] vid = Media.fetch(it.video, Hosts.current().referer);
+                    if (com.aplm123.dl.util.ImgFmt.detect(vid).mp4) {
+                        Media.saveLivePhoto(ctx, base, img, vid);
+                        live = true;
+                        liveCount++;
+                    } else {
+                        Media.saveImage(ctx, base + "." + f.ext, f.mime, img);
+                    }
                 } else {
-                    Media.saveImage(ctx, base + ".jpg", "image/jpeg", jpeg);
+                    Media.saveImage(ctx, base + "." + f.ext, f.mime, img);
                 }
                 ok++;
+                Diag.lastFormat = f.ext;
             } catch (Throwable t) {
                 Diag.error("item" + i, t);
                 XposedBridge.log(TAG + ": item " + i + " failed " + t);
             }
         }
-        Diag.lastSave = "图集 " + ok + "/" + items.size() + (live > 0 ? "（含 " + live + " 实况）" : "");
+        Diag.lastSave = "图集 " + ok + "/" + items.size() + (liveCount > 0 ? "（含 " + liveCount + " 实况）" : "");
         Diag.saved(ok > 0);
-        toast(ctx, "已保存 " + ok + " 项" + (live > 0 ? "（含 " + live + " 实况）" : "")
+        toast(ctx, "已保存 " + ok + " 项" + (liveCount > 0 ? "（含 " + liveCount + " 实况）" : "")
                 + " · " + brief(aweme));
     }
 

@@ -121,17 +121,24 @@ public final class Media {
 
         Uri uri = cr.insert(collection, v);
         if (uri == null) throw new IOException("MediaStore insert 失败: " + name);
-        OutputStream out = cr.openOutputStream(uri);
-        if (out == null) throw new IOException("openOutputStream 失败: " + name);
         try {
-            out.write(data);
-            out.flush();
-        } finally {
-            out.close();
+            OutputStream out = cr.openOutputStream(uri);
+            if (out == null) throw new IOException("openOutputStream 失败: " + name);
+            try {
+                out.write(data);
+                out.flush();
+            } finally {
+                out.close();
+            }
+            v.clear();
+            v.put(MediaStore.MediaColumns.IS_PENDING, 0);
+            cr.update(uri, v, null, null);
+        } catch (IOException e) {
+            // v1.40：写入失败必须删行 —— 否则 IS_PENDING 一直是 1，
+            // 目录里留下 .pending-<ts>-<名字> 的半成品，相册显示"文件损坏"。
+            try { cr.delete(uri, null, null); } catch (Throwable ignored) { }
+            throw e;
         }
-        v.clear();
-        v.put(MediaStore.MediaColumns.IS_PENDING, 0);
-        cr.update(uri, v, null, null);
         return uri;
     }
 }
