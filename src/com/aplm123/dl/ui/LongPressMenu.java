@@ -40,10 +40,12 @@ public final class LongPressMenu {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static boolean installed;
 
+    // v1.25：按 TikTok 46.6.3 长按面板实际文案补齐（用户截图1）。抖音旧词保留在后。
     private static final String[] MENU_WORDS = {
-        "不感兴趣", "不喜欢", "举报", "举报作品", "保存至相册", "保存本地",
-        "收藏", "取消关注", "自动滑动",
-        "Not interested", "Report", "Save video", "Favorite", "Unfollow",
+        "转发", "分享至", "举报", "感兴趣", "不感兴趣", "保存至相册",
+        "自动滑动", "取消关注", "置顶", "收藏", "播放速度",
+        "Not interested", "Report", "Save video", "Unfollow", "Pin", "Favorite", "Playback",
+        "不喜欢", "举报作品", "保存本地",
     };
 
     private static final WeakHashMap<View, Boolean> DONE = new WeakHashMap<>();
@@ -88,18 +90,53 @@ public final class LongPressMenu {
         Diag.lpMatched(group.getClass().getName());
 
         try {
-            View rows = buildRows(group);
-            if (rows == null) return;
-            if (!addRow(group, rows)) return;
+            // v1.25：直接注入原始面板 —— 不再有包装容器（旧 box 让用户看到
+            // "贴上去的一块"）。7 行逐个 addView 进原生列表，与原生按钮
+            // 完全同级混排，视觉上就是面板自己的行。
+            int added = injectRows(group, group);
+            if (added == 0) {
+                // 命中的是外层壳：内容通常包在一层里，进壳找竖向列表
+                ViewParent p = group.getParent();
+                if (p instanceof ViewGroup) {
+                    added = injectRows(group, (ViewGroup) p);
+                }
+            }
+            if (added == 0) return;
             synchronized (DONE) {
                 if (root != null) DONE.put(root, Boolean.TRUE);
             }
             Diag.lpInjected();
-            XposedBridge.log(TAG + ": grid added to " + group.getClass().getName());
+            XposedBridge.log(TAG + ": " + added + " rows into " + group.getClass().getName());
         } catch (Throwable t) {
             Diag.error("lpInject", t);
             XposedBridge.log(TAG + ": inject failed " + t);
         }
+    }
+
+    /**
+     * 把功能行逐个插进最内层竖向 LinearLayout 的 child 0。
+     * 返回实际插入行数。tag 打在每行上（findViewWithTag 去重用）。
+     */
+    private static int injectRows(ViewGroup outer, ViewGroup list) {
+        if (!(list instanceof LinearLayout)
+                || ((LinearLayout) list).getOrientation() != LinearLayout.VERTICAL) {
+            return 0;
+        }
+        final Context context = list.getContext();
+        final Activity activity = findActivity(list);
+        final Context target = activity != null ? activity : context;
+        boolean dark = PanelKit.isDark(list);
+
+        int added = 0;
+        for (Actions.Item item : Actions.aweme(target)) {
+            View row = PanelKit.listItem(context, item.emoji, item.label, dark, item.action);
+            row.setTag(MARK);
+            // 用 added 作下标：逐个 addView(row, 0) 会让七行倒序
+            list.addView(row, added, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            added++;
+        }
+        return added;
     }
 
     private static void collect(View view, Set<String> out, int depth) {
@@ -115,61 +152,6 @@ public final class LongPressMenu {
             int limit = Math.min(group.getChildCount(), 24);
             for (int i = 0; i < limit; i++) collect(group.getChildAt(i), out, depth + 1);
         }
-    }
-
-    /** Dyyds 图4：圆角卡片，内放两行功能格（4+3）。 */
-    /**
-     * v1.24：用户定稿 —— **和 TikTok 原生长按表同款**：列表行（图标+文字、
-     * 整行宽度），不用圆形按钮也不用卡片。PanelKit.listItem 的行样式
-     * 就是照原生动作表做的。圆形横排（v1.22）只适合分享面板，
-     * 长按表里形状不合群。
-     */
-    private static View buildRows(ViewGroup panel) {
-        final Context context = panel.getContext();
-        final Activity activity = findActivity(panel);
-        final Context target = activity != null ? activity : context;
-        float d = panel.getResources().getDisplayMetrics().density;
-
-        boolean dark = PanelKit.isDark(panel);
-
-        LinearLayout box = new LinearLayout(context);
-        box.setTag(MARK);
-        box.setOrientation(LinearLayout.VERTICAL);
-
-        for (Actions.Item item : Actions.aweme(target)) {
-            View row = PanelKit.listItem(context, item.emoji, item.label, dark, item.action);
-            box.addView(row, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        }
-        return box;
-    }
-
-    /** 与 SharePanelHook.addRow 同一套落点判断，但不碰 ConstraintLayout ——
-     *  长按表没实测过那种容器，宁可不插也不插错位置。 */
-    private static boolean addRow(ViewGroup group, View row) {
-        ViewParent p = group.getParent();
-        if (p instanceof ViewGroup && ((ViewGroup) p).getChildCount() <= 2
-                && !(group instanceof LinearLayout)) {
-            group = (ViewGroup) p;   // 内容包了一层壳时插到壳里
-        }
-        if (group instanceof LinearLayout
-                && ((LinearLayout) group).getOrientation() == LinearLayout.VERTICAL) {
-            // v1.24：插在最前面 —— 用户要求我们的行排在原生按钮之前
-            group.addView(row, 0, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            return true;
-        }
-        if (group instanceof FrameLayout) {
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                    Gravity.BOTTOM);
-            int m = (int) (12 * group.getResources().getDisplayMetrics().density);
-            lp.setMargins(m, m, m, m);
-            group.addView(row, lp);
-            return true;
-        }
-        XposedBridge.log(TAG + ": 容器类型不认识 " + group.getClass().getName() + "，跳过");
-        return false;
     }
 
     private static Activity findActivity(View view) {

@@ -37,7 +37,7 @@ public final class Diag {
      * PackageInfo（Android 11+ 包可见性限制），只能编译期写死。
      * build.sh 会核对这里与 Manifest 是否一致，不一致直接拒绝出包。
      */
-    public static final String MODULE_VERSION = "1.24";
+    public static final String MODULE_VERSION = "1.25";
     public static final String MODULE_PACKAGE = "com.aplm123.dl";
 
     /** 模块被加载进宿主的时刻，用来判断"这份诊断是本次启动的吗"。 */
@@ -81,6 +81,34 @@ public final class Diag {
     public static volatile int lpInspected, lpMatched, lpInjected;
     /** v1.23：窗口被对方认领而让位的次数（两层按钮问题的观测点）。 */
     public static volatile int shareYield, lpYield;
+
+    /**
+     * 面板观测记录（v1.25）：三个面板 hook 每次评估都记一条 ——
+     * 报告里直接看得见"看到了哪个容器、命中哪些词、为什么没注入"。
+     * 这是回答"能不能看出这些面板"的核心：不再只有计数，拒绝原因写明。
+     */
+    public static final class PanelObs {
+        public final long ts;
+        public final String src, cls, words, verdict;
+        public final int clickable;
+        public final boolean listLike;
+        PanelObs(long ts, String src, String cls, String words,
+                 int clickable, boolean listLike, String verdict) {
+            this.ts = ts; this.src = src; this.cls = cls; this.words = words;
+            this.clickable = clickable; this.listLike = listLike; this.verdict = verdict;
+        }
+    }
+
+    private static final java.util.ArrayDeque<PanelObs> OBSS = new java.util.ArrayDeque<>();
+
+    public static void observePanel(String src, String cls, String words,
+                                    int clickable, boolean listLike, String verdict) {
+        synchronized (OBSS) {
+            OBSS.addLast(new PanelObs(
+                    System.currentTimeMillis(), src, cls, words, clickable, listLike, verdict));
+            while (OBSS.size() > 12) OBSS.removeFirst();
+        }
+    }
     public static volatile String lpLastClass = "-";
 
     public static void lpInspected() { lpInspected++; }
@@ -207,6 +235,7 @@ public final class Diag {
         lpr.put("最近命中容器", lpLastClass);
         lpr.put("让位给分享面板", lpYield + " 次");
         section(b, "长按菜单注入", lpr);
+        section(b, "面板观测记录（最近12次）", panelObsRows());
         section(b, "配置", configRows(ctx));
         section(b, "存储", storageRows(ctx));
         section(b, "结果统计", resultRows(ctx));
@@ -390,6 +419,29 @@ section(b, "作品缓存清单（分辨照片是否入缓存）", cacheRows());
             r.put("(读取失败)", String.valueOf(t));
             return r;
         }
+    }
+
+    private static Map<String, String> panelObsRows() {
+        Map<String, String> r = new LinkedHashMap<>();
+        java.util.List<PanelObs> list;
+        synchronized (OBSS) { list = new java.util.ArrayList<>(OBSS); }
+        if (list.isEmpty()) {
+            r.put("(空)", "尚未评估过容器 —— 打开分享面板/长按作品后再点悬浮球");
+            return r;
+        }
+        int i = 1;
+        java.text.SimpleDateFormat f =
+                new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US);
+        for (PanelObs o : list) {
+            String cls = o.cls;
+            int dot = cls.lastIndexOf('.');
+            if (dot >= 0) cls = cls.substring(dot + 1);
+            r.put(i + ". " + f.format(new java.util.Date(o.ts)) + " [" + o.src + "] " + cls,
+                    "词:" + o.words + "  点击:" + (o.clickable < 0 ? "-" : String.valueOf(o.clickable))
+                            + "  列表:" + (o.listLike ? "是" : "否") + "  → " + o.verdict);
+            i++;
+        }
+        return r;
     }
 
     private static Map<String, String> playerMethodRows() {

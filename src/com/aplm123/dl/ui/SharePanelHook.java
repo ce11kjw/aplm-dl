@@ -118,8 +118,18 @@ public final class SharePanelHook {
         if (PanelKit.alreadyInjected(root)) return;
 
         Diag.panelInspected();
-        if (!isSharePanel(group)) return;
-        Diag.panelMatched(group.getClass().getName());
+
+        Signals signals = new Signals();
+        collect(group, signals, 0);
+        String cls = group.getClass().getName();
+        String verdict = shareVerdict(group, signals);
+        // 词表没命中且类名也不含 share 的容器不记录 —— 喂feed会刷爆12条环形区
+        if (!signals.words.isEmpty() || cls.toLowerCase(Locale.ROOT).contains("share")) {
+            Diag.observePanel("share", cls, wordsOf(signals), signals.clickable,
+                    signals.listLike, verdict);
+        }
+        if (!verdict.startsWith("命中")) return;
+        Diag.panelMatched(cls);
 
         try {
             addRow(group, createSaveRow(group));
@@ -332,7 +342,8 @@ public final class SharePanelHook {
      *   2. 位于屏幕下三成 + 去重后 ≥2 个分享词 + 含列表型子控件
      * 第 2 条的三个条件缺一不可 —— 只满足位置或只满足文案都容易误判。
      */
-    private static boolean isSharePanel(ViewGroup group) {
+    /** 判定改为返回具体结论 —— 观测记录里"为什么没中"一目了然。 */
+    private static String shareVerdict(ViewGroup group, Signals signals) {
         String className = group.getClass().getName().toLowerCase(Locale.ROOT);
         boolean namedShare = className.contains("share")
                 && (className.contains("panel") || className.contains("dialog")
@@ -343,11 +354,19 @@ public final class SharePanelHook {
         int screenHeight = group.getResources().getDisplayMetrics().heightPixels;
         boolean inLowerScreen = location[1] + group.getHeight() > screenHeight * 0.70f;
 
-        Signals signals = new Signals();
-        collect(group, signals, 0);
+        if (namedShare && signals.clickable >= 2) return "命中(类名)";
+        if (inLowerScreen && signals.words.size() >= 2 && signals.listLike) return "命中(词表)";
+        if (signals.words.size() < 2) return "拒绝:命中词<2";
+        if (!signals.listLike) return "拒绝:非列表状";
+        if (!inLowerScreen) return "拒绝:在上半屏";
+        return "拒绝:类名不符";
+    }
 
-        if (namedShare && signals.clickable >= 2) return true;
-        return inLowerScreen && signals.words.size() >= 2 && signals.listLike;
+    private static String wordsOf(Signals s) {
+        if (s.words.isEmpty()) return "-";
+        StringBuilder b = new StringBuilder();
+        for (String w : s.words) { if (b.length() > 0) b.append("、"); b.append(w); }
+        return b.toString();
     }
 
     private static final class Signals {
@@ -357,8 +376,11 @@ public final class SharePanelHook {
         boolean listLike;
     }
 
+    // v1.25：补 TikTok 分享面板词（用户截图2 的实际按钮文案）
     private static final String[] SHARE_WORDS = {
-        "分享", "转发", "复制链接", "私信", "微信", "朋友圈", "保存本地", "举报"
+        "分享", "转发", "复制链接", "私信", "微信", "朋友圈", "保存本地", "举报",
+        "Copy link", "Report", "Not interested", "Save video", "Save image",
+        "WhatsApp", "Instagram", "Messages", "Email",
     };
 
     private static void collect(View view, Signals out, int depth) {
