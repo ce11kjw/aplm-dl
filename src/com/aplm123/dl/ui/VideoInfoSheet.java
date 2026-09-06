@@ -82,11 +82,9 @@ public final class VideoInfoSheet {
         // 用户要的是**居中悬浮卡**（参照图：四角圆角 + 周围留空 + 背景压暗），
         // 贴底样式在深色 TikTok 里还刺眼 —— 白卡是从宿主深色界面上突然弹出的。
         boolean dark = PanelKit.isDark(act.getWindow().getDecorView());
-        sBg     = dark ? 0xff1f1f24 : 0xffffffff;
-        sTitle  = dark ? 0xffe8e8ec : 0xff161823;
-        sValue  = dark ? 0xffb9bac2 : 0xff53545c;
-        sLabel  = dark ? 0xff9a9aa2 : 0xff8a8b91;
-        sDiv    = dark ? 0x1fffffff : 0x14000000;
+        // v1.16：调色板收进 PanelKit 一份，不再这里手写五个色值
+        int[] pl = PanelKit.palette(dark);
+        sBg = pl[0]; sTitle = pl[1]; sValue = pl[2]; sLabel = pl[3]; sDiv = pl[4];
 
         LinearLayout root = new LinearLayout(act);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -97,9 +95,15 @@ public final class VideoInfoSheet {
         bg.setCornerRadius(20 * d);   // 悬浮卡四角全圆
         root.setBackground(bg);
 
+        // 标题行 + 右上角关闭。悬浮卡没有下滑手势，得给显式关闭。
+        LinearLayout head = new LinearLayout(act);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = text(act, "视频信息", 22, sTitle);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        root.addView(title);
+        head.addView(title, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        root.addView(head);
 
         // ---- 三行元信息 ----
         root.addView(infoRow(act, "发布地址", StatsModel.ipLocationText(aweme)));
@@ -184,19 +188,19 @@ public final class VideoInfoSheet {
         ScrollView scroll = new ScrollView(act);
         scroll.addView(root);
 
-        Dialog dlg = new Dialog(act);
-        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        dlg.setContentView(scroll);
-        Window w = dlg.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x00000000));
-            // 居中悬浮卡：周围留空 + 背景压暗，与贴底 BottomSheet 区分开
-            w.setGravity(Gravity.CENTER);
-            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            w.setDimAmount(0.45f);
-            w.setLayout((int) (act.getResources().getDisplayMetrics().widthPixels * 0.86f),
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-        }
+        // 先建 Dialog 再补关闭钮：关闭要引用 dlg.dismiss()，
+        // 而 floatDialog 需要 content 就绪 —— 顺序只能是 content → dialog → close → show
+        final Dialog dlg = PanelKit.floatDialog(act, scroll, false);
+        TextView x = new TextView(act);
+        x.setText("✕");
+        x.setTextSize(16);
+        x.setTextColor(sLabel);
+        x.setPadding((int) (10 * d), (int) (4 * d), 0, (int) (4 * d));
+        x.setClickable(true);
+        x.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { dlg.dismiss(); }
+        });
+        head.addView(x);
         dlg.show();
     }
 

@@ -37,7 +37,7 @@ public final class Diag {
      * PackageInfo（Android 11+ 包可见性限制），只能编译期写死。
      * build.sh 会核对这里与 Manifest 是否一致，不一致直接拒绝出包。
      */
-    public static final String MODULE_VERSION = "1.15";
+    public static final String MODULE_VERSION = "1.16";
     public static final String MODULE_PACKAGE = "com.aplm123.dl";
 
     /** 模块被加载进宿主的时刻，用来判断"这份诊断是本次启动的吗"。 */
@@ -76,6 +76,14 @@ public final class Diag {
      * 从外部看和"功能坏了"一模一样，必须有个数字能对。
      */
     public static volatile int panelItems;
+
+    /** 长按菜单（v1.16 新增）的注入计数。字段含义与分享面板那组一一对应。 */
+    public static volatile int lpInspected, lpMatched, lpInjected;
+    public static volatile String lpLastClass = "-";
+
+    public static void lpInspected() { lpInspected++; }
+    public static void lpMatched(String cls) { lpMatched++; lpLastClass = cls; }
+    public static void lpInjected() { lpInjected++; }
 
     /**
      * 候选类里带 String 参的方法清单。
@@ -190,6 +198,12 @@ public final class Diag {
         section(b, "已解析类名", classRows());
         section(b, "当前作品", awemeRows(ctx));
         section(b, "分享面板注入", panelRows());
+        Map<String, String> lpr = new LinkedHashMap<>();
+        lpr.put("检测容器", lpInspected + " 次");
+        lpr.put("判定命中", lpMatched + " 次");
+        lpr.put("注入成功", lpInjected + " 次");
+        lpr.put("最近命中容器", lpLastClass);
+        section(b, "长按菜单注入", lpr);
         section(b, "配置", configRows(ctx));
         section(b, "存储", storageRows(ctx));
         section(b, "结果统计", resultRows(ctx));

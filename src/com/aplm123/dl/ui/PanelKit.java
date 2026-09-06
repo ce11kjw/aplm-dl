@@ -6,6 +6,10 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.view.Gravity;
+import android.app.Activity;
+import android.app.Dialog;
+import android.view.Window;
+import android.view.WindowManager;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
@@ -86,6 +90,38 @@ public final class PanelKit {
     public static final int DARK_SECOND   = 0xff9a9aa2;
     public static final int DARK_CIRCLE   = 0xff2f2f34;
     public static final int ACCENT        = 0xfffe2c55;
+
+    /**
+     * 统一调色板。v1.16 起所有面板走这一份，不再各写各的。
+     * 0 卡底 1 标题 2 正文 3 次要 4 分隔 5 强调。
+     * 深浅切换以 PanelKit.isDark 为准。
+     */
+    public static int[] palette(boolean dark) {
+        return dark
+            ? new int[]{0xff1f1f24, 0xffe8e8ec, 0xffb9bac2, 0xff9a9aa2, 0x1fffffff, ACCENT}
+            : new int[]{0xffffffff, 0xff161823, 0xff53545c, 0xff8a8b91, 0x14000000, ACCENT};
+    }
+
+    /**
+     * 统一悬浮 Dialog：居中或贴底、背景压暗、86% 屏宽、窗口透明（圆角由内容画）。
+     * 返回未 show 的 Dialog —— DownloadPanel 需要 hide()/dismiss() 引用，
+     * 其余调用方 show() 即可。
+     */
+    public static Dialog floatDialog(Activity act, View content, boolean bottom) {
+        Dialog dlg = new Dialog(act);
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dlg.setContentView(content);
+        Window w = dlg.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x00000000));
+            w.setGravity(bottom ? Gravity.BOTTOM : Gravity.CENTER);
+            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            w.setDimAmount(bottom ? 0.35f : 0.45f);
+            w.setLayout((int) (act.getResources().getDisplayMetrics().widthPixels * 0.86f),
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+        return dlg;
+    }
 
     /**
      * 面板是否深色。先找不透明纯色背景取亮度，拿不到就看系统夜间模式。

@@ -28,6 +28,7 @@ import com.aplm123.dl.store.Ward;
 import com.aplm123.dl.store.WardDatabase;
 import com.aplm123.dl.store.WardEntity;
 import com.aplm123.dl.ui.DiagUi;
+import com.aplm123.dl.ui.LongPressMenu;
 import com.aplm123.dl.ui.SharePanelHook;
 
 /**
@@ -101,6 +102,7 @@ public class AwemeHook {
             PlayerTracker.install(loader);
         }
         SharePanelHook.install();
+        LongPressMenu.install();
         hookActivityLifecycle();
     }
 

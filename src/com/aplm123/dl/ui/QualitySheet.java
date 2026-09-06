@@ -64,11 +64,8 @@ public final class QualitySheet {
         }
         float d = act.getResources().getDisplayMetrics().density;
         boolean dark = PanelKit.isDark(act.getWindow().getDecorView());
-        int cBg    = dark ? 0xff1f1f24 : 0xffffffff;
-        int cTitle = dark ? 0xffe8e8ec : 0xff161823;
-        int cValue = dark ? 0xffb9bac2 : 0xff53545c;
-        int cLabel = dark ? 0xff9a9aa2 : 0xff8a8b91;
-        int cDiv   = dark ? 0x1fffffff : 0x14000000;
+        int[] pl = PanelKit.palette(dark);
+        int cBg = pl[0], cTitle = pl[1], cValue = pl[2], cLabel = pl[3], cDiv = pl[4];
 
         LinearLayout root = new LinearLayout(act);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -79,9 +76,14 @@ public final class QualitySheet {
         bg.setCornerRadius(20 * d);
         root.setBackground(bg);
 
+        LinearLayout head = new LinearLayout(act);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = text(act, "画质诊断", 22, cTitle);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        root.addView(title);
+        head.addView(title, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        root.addView(head);
 
         // ---- 当前画质 + 切换 ----
         final TextView qualityValue = text(act, qualityText(act), 16, cValue);
@@ -120,18 +122,17 @@ public final class QualitySheet {
         ScrollView scroll = new ScrollView(act);
         scroll.addView(root);
 
-        Dialog dlg = new Dialog(act);
-        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        dlg.setContentView(scroll);
-        Window w = dlg.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x00000000));
-            w.setGravity(Gravity.CENTER);
-            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            w.setDimAmount(0.45f);
-            w.setLayout((int) (act.getResources().getDisplayMetrics().widthPixels * 0.86f),
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-        }
+        final Dialog dlg = PanelKit.floatDialog(act, scroll, false);
+        TextView x = new TextView(act);
+        x.setText("✕");
+        x.setTextSize(16);
+        x.setTextColor(cLabel);
+        x.setPadding((int) (10 * d), (int) (4 * d), 0, (int) (4 * d));
+        x.setClickable(true);
+        x.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { dlg.dismiss(); }
+        });
+        head.addView(x);
         dlg.show();
     }
 

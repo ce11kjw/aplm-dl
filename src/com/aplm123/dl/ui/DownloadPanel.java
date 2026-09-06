@@ -64,6 +64,9 @@ public final class DownloadPanel {
 
     private static void build(Activity act) {
         float d = act.getResources().getDisplayMetrics().density;
+        // v1.16 统一调色板：下载卡此前是写死浅色，TikTok 深色界面里突兀
+        boolean dark = PanelKit.isDark(act.getWindow().getDecorView());
+        int[] pl = PanelKit.palette(dark);
 
         final Dialog dlg = new Dialog(act);
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -74,7 +77,7 @@ public final class DownloadPanel {
         int pad = (int) (18 * d);
         root.setPadding(pad, pad, pad, pad);
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xf7ffffff);
+        bg.setColor(dark ? 0xf71f1f24 : 0xf7ffffff);
         bg.setCornerRadius(20 * d);
         root.setBackground(bg);
 
@@ -87,7 +90,7 @@ public final class DownloadPanel {
         title.setText("文件下载");
         title.setTextSize(19);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setTextColor(0xff161823);
+        title.setTextColor(pl[1]);
         bar.addView(title);
 
         final TextView badge = new TextView(act);
@@ -122,16 +125,16 @@ public final class DownloadPanel {
         int fp = (int) (14 * d);
         fileBox.setPadding(fp, fp, fp, fp);
         GradientDrawable fbg = new GradientDrawable();
-        fbg.setColor(0x0d000000);
+        fbg.setColor(dark ? 0x1fffffff : 0x0d000000);
         fbg.setCornerRadius(14 * d);
         fileBox.setBackground(fbg);
 
-        fileBox.addView(label(act, "保存文件", 12, 0xff8a8b91));
-        final TextView fname = label(act, "-", 16, 0xff161823);
+        fileBox.addView(label(act, "保存文件", 12, pl[3]));
+        final TextView fname = label(act, "-", 16, pl[1]);
         fname.setMaxLines(1);
         fname.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         fileBox.addView(fname);
-        final TextView fpath = label(act, "-", 11, 0xff8a8b91);
+        final TextView fpath = label(act, "-", 11, pl[3]);
         fpath.setMaxLines(1);
         fpath.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         fileBox.addView(fpath);
@@ -145,7 +148,7 @@ public final class DownloadPanel {
         LinearLayout pRow = new LinearLayout(act);
         pRow.setOrientation(LinearLayout.HORIZONTAL);
         pRow.setGravity(Gravity.CENTER_VERTICAL);
-        pRow.addView(label(act, "下载进度", 15, 0xff161823),
+        pRow.addView(label(act, "下载进度", 15, pl[1]),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         final TextView pct = label(act, "0%", 26, 0xfffe2c55);
         pct.setTypeface(Typeface.DEFAULT_BOLD);
@@ -164,13 +167,13 @@ public final class DownloadPanel {
         root.addView(pb, pbLp);
 
         // ---- 字节与速度 ----
-        final TextView bytes = label(act, "已下载 0 B / 未知", 15, 0xff161823);
+        final TextView bytes = label(act, "已下载 0 B / 未知", 15, pl[1]);
         LinearLayout.LayoutParams byLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         byLp.topMargin = (int) (14 * d);
         root.addView(bytes, byLp);
 
-        final TextView speed = label(act, "速度 -- /s · 剩余 --", 12, 0xff8a8b91);
+        final TextView speed = label(act, "速度 -- /s · 剩余 --", 12, pl[3]);
         root.addView(speed);
 
         // ---- 取消按钮 ----
@@ -200,10 +203,15 @@ public final class DownloadPanel {
         cLp.topMargin = (int) (18 * d);
         root.addView(cancel, cLp);
 
-        dlg.setContentView(root);
+        // 贴底（Dyyds 图2 样式），补上此前缺的背景压暗；
+        // 不用 floatDialog：下载卡要长期持有 dlg 引用（hide/dismiss），
+        // 而它在内部类里被引用，必须 final —— 就地补配置比绕开 final 简单
         Window w = dlg.getWindow();
         if (w != null) {
             w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x00000000));
+            w.setGravity(Gravity.BOTTOM);
+            w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            w.setDimAmount(0.35f);
             w.setLayout((int) (act.getResources().getDisplayMetrics().widthPixels * 0.86f),
                     ViewGroup.LayoutParams.WRAP_CONTENT);
         }
