@@ -139,25 +139,24 @@ public final class SharePanelHook {
             Diag.panelSubtree = NativePanel.subtreeDump(group);
             NativePanel.hijackNativeDownload(group);
 
-            // v1.30：分享面板**永远用圆形横排**（用户定稿：分享=圆形；
-            // v1.27 的克隆行是给长按菜单的，分享面板不该跟随）。
-            // 位置：插在原生"举报/Not interested"排所在容器的**下一个位置**；
-            // 找不到锚点才回落 append（createSaveRow 的三型落点逻辑不变）。
-            View anchor = LongPressMenu.findAnchorPublic(group, 0);
-            boolean placed = false;
-            if (anchor != null) {
-                ViewParent p = anchor.getParent();
-                if (p instanceof ViewGroup && p != group) {
-                    ViewGroup host = (ViewGroup) p;
-                    View strip = createSaveRow(group);   // 圆形横排（v1.16 样式）
-                    if (strip != null) {
-                        host.addView(strip, Math.min(host.indexOfChild(anchor) + 1,
-                                host.getChildCount()));
-                        placed = true;
-                    }
-                }
+            // v1.31 重写：删掉克隆/锚点/三型落点全部旧注入逻辑（用户指令：
+            // "把分享面板的所有注入都删掉，重新写"——顶部的按钮本来就是
+            // 我们注入的，只是形状不是圆形）。
+            // 一条圆形横排，插到面板容器**最顶部**（child 0）——
+            // 位置与用户截图一致，只换形状。
+            View strip = createSaveRow(group);
+            if (strip == null) return;
+            if (group instanceof LinearLayout
+                    && ((LinearLayout) group).getOrientation() == LinearLayout.VERTICAL) {
+                group.addView(strip, 0, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            } else if (group instanceof FrameLayout) {
+                group.addView(strip, 0, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                        Gravity.TOP));
+            } else {
+                group.addView(strip, 0);
             }
-            if (!placed) addRow(group, createSaveRow(group));
             synchronized (DONE) {
                 if (root != null) DONE.put(root, Boolean.TRUE);
             }
@@ -179,59 +178,6 @@ public final class SharePanelHook {
      * 抖音面板外层常是 WrapSizeLinearLayout（竖向），但匹配也会
      * 命中 ConstraintLayout / FrameLayout 子容器，必须分型处理。
      */
-    private static void addRow(ViewGroup group, View row) {
-        int margin = dp(group, 12);
-
-        // ConstraintLayout 必须最先判，而且不能用 instanceof（详见 isConstraint 的注释）。
-        if (isConstraint(group)) {
-            if (addToConstraint(group, row, margin)) return;
-            // 反射失败才往下走兼容路径
-        }
-
-        if (group instanceof LinearLayout) {
-            LinearLayout parent = (LinearLayout) group;
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-            if (parent.getOrientation() == LinearLayout.HORIZONTAL) {
-                // 横向容器塞不下一整行，改插到它的竖向祖先上。
-                ViewGroup column = findVerticalAncestor(parent);
-                if (column != null) { addRow(column, row); return; }
-                lp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
-                Diag.lastInjectMode = "横向 LinearLayout（降级为一列）";
-            } else {
-                Diag.lastInjectMode = "竖向 LinearLayout（append）";
-            }
-            lp.leftMargin = lp.rightMargin = margin;
-            lp.topMargin = dp(group, 6);
-            lp.bottomMargin = margin;
-            parent.addView(row, lp);
-            return;
-        }
-
-        if (group instanceof RelativeLayout) {
-            RelativeLayout.LayoutParams lp = new RelativeLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.addRule(RelativeLayout.ALIGN_PARENT_BOTTOM);
-            lp.leftMargin = lp.rightMargin = lp.bottomMargin = margin;
-            Diag.lastInjectMode = "RelativeLayout（靠底）";
-            group.addView(row, lp);
-            return;
-        }
-
-        // FrameLayout 及其子类：靠 gravity 钉到底部。
-        ViewGroup column = findVerticalAncestor(group);
-        if (column != null) { addRow(column, row); return; }
-
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        lp.leftMargin = lp.rightMargin = lp.bottomMargin = margin;
-        Diag.lastInjectMode = "Gravity.BOTTOM 钉底 (" + group.getClass().getSimpleName() + ")";
-        group.addView(row, lp);
-    }
 
     /**
      * 是不是 ConstraintLayout —— 按**类名字符串**判，不用 instanceof。
