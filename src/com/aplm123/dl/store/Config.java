@@ -117,7 +117,12 @@ public final class Config {
     public static boolean dewatermark(Context ctx) { return flag(ctx, KEY_DEWATERMARK, true); }
     public static boolean livePhoto(Context ctx) { return flag(ctx, KEY_LIVE_PHOTO, true); }
     public static boolean panelRow(Context ctx) { return flag(ctx, KEY_PANEL_ROW, true); }
-    public static boolean diagBall(Context ctx) { return flag(ctx, KEY_DIAG_BALL, true); }
+    /**
+     * 诊断悬浮球默认**关**（v1.19）。
+     * 它是排查工具，不是日常功能 —— 每次开 TikTok 都挂个球太吵。
+     * 要用时从长按菜单里开，或模块 APP 里开。
+     */
+    public static boolean diagBall(Context ctx) { return flag(ctx, KEY_DIAG_BALL, false); }
 
     public static int rowPosition(Context ctx) {
         SharedPreferences p = of(ctx);

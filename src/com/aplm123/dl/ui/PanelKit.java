@@ -183,9 +183,10 @@ public final class PanelKit {
         GradientDrawable cbg = new GradientDrawable();
         cbg.setShape(GradientDrawable.OVAL);
         // v1.17：专属色相的半透明底，替换统一灰格 —— 与 Dyyds 区分
-        cbg.setColor(tint != 0
-                ? ((dark ? 0x3D000000 : 0x26000000) | (tint & 0xFFFFFF))
-                : (dark ? DARK_CIRCLE : LIGHT_CIRCLE));
+        // v1.19：用户定稿 —— 纯 emoji，**不要任何底色**。
+        // tint/灰底通路保留（cbg 还在，只是不设色不挂背景），
+        // 万一后续要强调色直接 setColor 回来。
+        cbg.setColor(0x00000000);
         circle.setBackground(cbg);
         col.addView(circle, new LinearLayout.LayoutParams(size, size));
 
@@ -226,9 +227,7 @@ public final class PanelKit {
         // tint 半透明底，与圆格同一套色相语言
         GradientDrawable cbg = new GradientDrawable();
         cbg.setCornerRadius(12 * d);
-        cbg.setColor(tint != 0
-                ? ((dark ? 0x3D000000 : 0x26000000) | (tint & 0xFFFFFF))
-                : 0x00000000);
+        cbg.setColor(0x00000000);   // v1.19 定稿：纯 emoji 无底色
         android.graphics.drawable.StateListDrawable sld = new android.graphics.drawable.StateListDrawable();
         GradientDrawable pressed = new GradientDrawable();
         pressed.setColor(dark ? 0x22ffffff : 0x14000000);

@@ -106,8 +106,11 @@ public final class Actions {
      */
     private static void openSettings(Context ctx) {
         try {
+            // v1.19：跳模块 APP 主页（MainActivity，功能管理卡片）而非裸的
+            // SettingsActivity —— 那个只读状态页没什么可操作的，用户反馈
+            // "点进去不像跳到 APP"。MainActivity 是桌面图标打开的那个。
             Intent i = new Intent();
-            i.setClassName("com.aplm123.dl", SettingsActivity.class.getName());
+            i.setClassName("com.aplm123.dl", "com.aplm123.dl.ui.dyyds.MainActivity");
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             ctx.startActivity(i);
         } catch (Throwable t) {
