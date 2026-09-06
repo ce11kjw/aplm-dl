@@ -187,7 +187,10 @@ public final class PanelKit {
         // tint/灰底通路保留（cbg 还在，只是不设色不挂背景），
         // 万一后续要强调色直接 setColor 回来。
         cbg.setColor(0x00000000);
-        circle.setBackground(cbg);
+        // v1.20：彻底不挂任何 Drawable。v1.19 挂的全透明 GradientDrawable
+        // 理论上不可见，用户仍报有底 —— 要么宿主跑的旧码，要么另有绘制源；
+        // setBackground(null) 把后者排除。真还有底色时必然来自宿主本身。
+        circle.setBackground(null);
         col.addView(circle, new LinearLayout.LayoutParams(size, size));
 
         TextView text = new TextView(ctx);
