@@ -17,6 +17,7 @@ import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.widget.AdapterView;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.RelativeLayout;
@@ -389,67 +390,76 @@ public final class SharePanelHook {
         // 先定色：抖音分享面板跟系统主题变亮/深色，
         // 写死近黑色文字在深色面板上看不见。
         boolean dark = isDarkPanel(panel);
-        int colorPrimary = dark ? DARK_PRIMARY : LIGHT_PRIMARY;
+        // colorPrimary 随长条一起去掉了 —— 圆形格子的配色由 PanelKit 内部按 dark 定，
+        // 这里只剩状态小字和分隔线需要颜色。
         int colorSecond = dark ? DARK_SECOND : LIGHT_SECOND;
         int colorDivider = dark ? DARK_DIVIDER : LIGHT_DIVIDER;
 
-        LinearLayout row = new LinearLayout(context);
-        row.setTag(MARK);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        int pad = dp(panel, 18);
-        row.setPadding(pad, dp(panel, 13), pad, dp(panel, 13));
-        row.setClickable(true);
-        row.setFocusable(true);
-        row.setLongClickable(true);
+        // Dyyds 截图 3 的样式：抖音原生同款圆形图标横排，不再是长方形整行。
+        //
+        // 圆形格子由 PanelKit.circleItem 出，七项功能清单从 Actions.aweme 取 ——
+        // 这两处 v1.9 就写好了，但 **Actions 从未被任何地方调用**
+        //（grep 全仓 "Actions." 结果为空），所以面板上一直只有一个
+        // "保存到相册" 长条，写好的七项功能一个都没露出来。这版把它接上。
+        LinearLayout wrap = new LinearLayout(context);
+        wrap.setTag(MARK);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setPadding(0, dp(panel, 6), 0, dp(panel, 6));
 
-        GradientDrawable background = new GradientDrawable();
-        background.setColor(Color.TRANSPARENT);
-        background.setStroke(dp(panel, 1), colorDivider);
-        background.setCornerRadius(dp(panel, 10));
-        row.setBackground(background);
+        // 与原生分组之间留一条细线，否则圆圈会像是宿主自己的东西
+        View divider = new View(context);
+        divider.setBackgroundColor(colorDivider);
+        wrap.addView(divider, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(panel, 0.5f))));
 
-        ImageView icon = new ImageView(context);
-        icon.setImageResource(android.R.drawable.stat_sys_download_done);
-        icon.setColorFilter(colorPrimary);
-        LinearLayout.LayoutParams iconParams =
-                new LinearLayout.LayoutParams(dp(panel, 24), dp(panel, 24));
-        iconParams.rightMargin = dp(panel, 14);
-        row.addView(icon, iconParams);
-
-        LinearLayout labels = new LinearLayout(context);
-        labels.setOrientation(LinearLayout.VERTICAL);
-
-        TextView title = new TextView(context);
-        title.setText("保存到相册");
-        title.setTextSize(16);
-        title.setTextColor(colorPrimary);
-        labels.addView(title);
-
+        // 状态行保留。原副标题会讲 "尚未读到作品数据，滑动一下再试"；
+        // 换成纯图标后这提示没了地方，用户只能点下去才发现取不到数据 ——
+        // 那正是旧注释里 "别让用户点了才发现" 要避免的。所以留一行小字。
         final TextView subtitle = new TextView(context);
         subtitle.setText(subtitleText(target));
         subtitle.setTextSize(11);
         subtitle.setTextColor(colorSecond);
-        // 副标题可能很长（含画质/类型/提示），不限行会把整行撑高。
         subtitle.setMaxLines(1);
         subtitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        labels.addView(subtitle);
+        int sidePad = dp(panel, 16);
+        subtitle.setPadding(sidePad, dp(panel, 8), sidePad, dp(panel, 2));
+        wrap.addView(subtitle);
 
-        row.addView(labels, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        // 七项一屏放不下，横向可滚 —— 强行等分会把 emoji 和标签挤成两行。
+        HorizontalScrollView scroller = new HorizontalScrollView(context);
+        scroller.setHorizontalScrollBarEnabled(false);
+        scroller.setOverScrollMode(View.OVER_SCROLL_NEVER);
 
-        row.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                AwemeHook.saveCurrent(target);
-            }
-        });
-        row.setOnLongClickListener(new View.OnLongClickListener() {
+        LinearLayout strip = new LinearLayout(context);
+        strip.setOrientation(LinearLayout.HORIZONTAL);
+        strip.setGravity(Gravity.CENTER_VERTICAL);
+        strip.setPadding(dp(panel, 8), dp(panel, 2), dp(panel, 8), dp(panel, 2));
+
+        final View.OnLongClickListener longMenu = new View.OnLongClickListener() {
             @Override public boolean onLongClick(View v) {
                 showDiagnostics(target, subtitle);
                 return true;
             }
-        });
-        return row;
+        };
+
+        int added = 0;
+        for (Actions.Item item : Actions.aweme(target)) {
+            View cell = PanelKit.circleItem(context, item.emoji, item.label, dark, item.action);
+            // 长按每个格子都出诊断菜单。挂在格子上而非只挂容器：
+            // 格子自身 clickable，触摸被它消费，长按不会冒泡到父容器 ——
+            // 只挂容器的话得正好戳到格子之间的缝隙才触发。
+            cell.setLongClickable(true);
+            cell.setOnLongClickListener(longMenu);
+            strip.addView(cell);
+            added++;
+        }
+        Diag.panelItems = added;
+
+        scroller.addView(strip, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        wrap.addView(scroller, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return wrap;
     }
 
     /**

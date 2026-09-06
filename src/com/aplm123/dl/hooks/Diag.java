@@ -37,7 +37,7 @@ public final class Diag {
      * PackageInfo（Android 11+ 包可见性限制），只能编译期写死。
      * build.sh 会核对这里与 Manifest 是否一致，不一致直接拒绝出包。
      */
-    public static final String MODULE_VERSION = "1.13";
+    public static final String MODULE_VERSION = "1.14";
     public static final String MODULE_PACKAGE = "com.aplm123.dl";
 
     /** 模块被加载进宿主的时刻，用来判断"这份诊断是本次启动的吗"。 */
@@ -66,6 +66,16 @@ public final class Diag {
      * 照片帖子选错成视频那个回归，就是因为无从判断它走了哪条分支。
      */
     public static volatile String pickReason = "-";
+
+    /**
+     * 分享面板这次注入了几个圆形功能格。
+     *
+     * 为什么要记：Actions.aweme() 里七项功能 v1.9 就写好了，但
+     * **Actions 从未被任何代码调用过**（grep 全仓 "Actions." 为空），
+     * 面板上只有一个"保存到相册"长条。这种"写好了但没接线"的情况
+     * 从外部看和"功能坏了"一模一样，必须有个数字能对。
+     */
+    public static volatile int panelItems;
 
     /**
      * 候选类里带 String 参的方法清单。
@@ -399,6 +409,7 @@ section(b, "作品缓存清单（分辨照片是否入缓存）", cacheRows());
         r.put("最近命中容器", lastPanelClass);
         r.put("容器继承链", lastPanelChain);
         r.put("落点策略", lastInjectMode);
+        r.put("功能格数", panelItems + " 个");
         return r;
     }
 
