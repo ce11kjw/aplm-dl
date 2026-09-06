@@ -24,7 +24,7 @@ import de.robv.android.xposed.XposedBridge;
 /**
  * 插眼列表面板。
  *
- * 之前 WardDatabase 那套是照 Dyyds 复刻的，pickVideo/pickAuthor 也能写库，
+ * 之前 WardDatabase 那套是照 参考实现 复刻的，pickVideo/pickAuthor 也能写库，
  * 但**没有任何界面能看到库里有什么** —— pickListText() 只返回一段纯文本，
  * 从没被调用过。这个面板补上出口。
  *

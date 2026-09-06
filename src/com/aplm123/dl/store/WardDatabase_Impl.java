@@ -8,11 +8,11 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * WardDatabase 的具体实现。结构对齐 Dyyds 的
+ * WardDatabase 的具体实现。结构对齐 参考实现 的
  * com.ss.android.ugc.awemes.WardDatabase_Impl：
  *   超类 WardDatabase · PUBLIC FINAL · 静态 1（int）· 实例 1 · direct 1 · virtual 6
  *
- * Dyyds 那边是 Room 注解处理器生成的类；这里手写，覆写同样 6 个方法。
+ * 参考实现 那边是 Room 注解处理器生成的类；这里手写，覆写同样 6 个方法。
  * virtual 6 与它一一对应：
  *   (LinkedHashMap)List   migrations
  *   ()Set                 requiredTypeConverters
@@ -23,7 +23,7 @@ import java.util.Set;
  */
 public final class WardDatabase_Impl extends WardDatabase {
 
-    /** 模式版本，对应 Dyyds 的静态 int。 */
+    /** 模式版本，对应 参考实现 的静态 int。 */
     static final int IDENTITY_VERSION = 1;
 
     /** 生成期附带的状态，对应 Lyyds/ᲈᛸᛲᲇ;。 */

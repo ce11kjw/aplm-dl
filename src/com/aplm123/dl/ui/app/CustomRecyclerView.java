@@ -5,9 +5,9 @@ import android.util.AttributeSet;
 import androidx.recyclerview.widget.RecyclerView;
 
 /**
- * 1:1 对应 Dyyds 的 com.android.app.CustomRecyclerView。
+ * 1:1 对应 参考实现的 com.android.app.CustomRecyclerView。
  *
- * Dyyds 侧：
+ * 参考实现 侧：
  *   超类        Lyyds/ᛱᛸᛱᛵ;（混淆后的 androidx RecyclerView）
  *   实例字段 1  ᛴᲈᛳᛴ : I  —— maxHeight
  *   direct 2    两个构造器
@@ -18,20 +18,20 @@ import androidx.recyclerview.widget.RecyclerView;
  */
 public class CustomRecyclerView extends RecyclerView {
 
-    /** 对应 Dyyds 的 ᛴᲈᛳᛴ : I。0 表示不限制。 */
+    /** 对应 参考实现的 ᛴᲈᛳᛴ : I。0 表示不限制。 */
     private int maxHeight;
 
     public CustomRecyclerView(Context context) { super(context); }
     public CustomRecyclerView(Context context, AttributeSet attrs) { super(context, attrs); }
 
-    /** 对应 Dyyds setMaxHeight(I)V。 */
+    /** 对应 参考实现 setMaxHeight(I)V。 */
     public void setMaxHeight(int px) {
         if (maxHeight == px) return;
         maxHeight = px;
         requestLayout();
     }
 
-    /** 对应 Dyyds onMeasure(II)V：先按原意测量，再夹到 maxHeight。 */
+    /** 对应 参考实现 onMeasure(II)V：先按原意测量，再夹到 maxHeight。 */
     @Override
     protected void onMeasure(int widthSpec, int heightSpec) {
         int spec = heightSpec;

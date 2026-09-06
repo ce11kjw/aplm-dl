@@ -21,7 +21,7 @@ import com.aplm123.dl.util.Progress;
 import de.robv.android.xposed.XposedBridge;
 
 /**
- * 下载卡片。对照 Dyyds 的「文件下载」弹窗：
+ * 下载卡片。对照 参考实现 的「文件下载」弹窗：
  *   标题栏：文件下载  [状态徽章]  [—] [×]
  *   保存文件：文件名 / 完整路径
  *   下载进度  ……  大号百分比

@@ -26,7 +26,7 @@ import com.aplm123.dl.hooks.StatsModel;
 import de.robv.android.xposed.XposedBridge;
 
 /**
- * 视频信息面板。对照 Dyyds 双击作品弹出的那个底部卡片：
+ * 视频信息面板。对照 参考实现 双击作品弹出的那个底部卡片：
  *   视频信息
  *   发布地址  湖南 长沙市
  *   发布时间  2026-09-02 17:26:55

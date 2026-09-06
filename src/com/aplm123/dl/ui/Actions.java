@@ -17,7 +17,7 @@ import java.util.List;
  * 抽出来的原因：同一个「下载视频」要出现在四处，各写一遍 emoji + 文案 + 动作
  * 必然漂移 —— 改一处忘三处。这里一份定义，各入口只挑自己要哪几项。
  *
- * emoji 沿用 Dyyds 截图里的那套，用户已经认得。
+ * emoji 沿用 参考实现 截图里的那套，用户已经认得。
  */
 public final class Actions {
 

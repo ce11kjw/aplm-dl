@@ -33,16 +33,16 @@ import com.aplm123.dl.ui.SharePanelHook;
 /**
  * TikTok（字节 aweme 代码库）。
  *
- * 取"当前作品"分两步（思路参考 dou-plus, MIT，但判定方式不同）：
+ * 取"当前作品"分两步（思路参考 参考实现, MIT，但判定方式不同）：
  *
  * 1. hook Aweme getter，把见到的作品按 videoId 存进 LRU 缓存
  * 2. hook 播放器拿正在播的 videoId，用它去缓存里精确取
  *
  * 为什么不能只靠第 1 步：宿主会预加载下一条，看 A 时 B 的 getter 已经被调用
  * （预取封面、预缓冲）。"最后调用 getter 的那条"≠"屏幕上那条" ——
- * dou-plus 的 setCurrentAweme 就是这么做的，实测会存到下一个视频。
+ * 参考实现 的 setCurrentAweme 就是这么做的，实测会存到下一个视频。
  *
- * 与 dou-plus 的差别：
+ * 与 参考实现 的差别：
  * - 探针 getter 按返回类型筛并限量（见 MAX_PROBES），不是无脑 hook 全部方法
  * - 读字段走已知候选名，不做全字段递归猜测，避免误判
  * - 不改宿主返回值，只读；下载与去水印都在自己这边做
@@ -670,7 +670,7 @@ public class AwemeHook {
         return Ward.dao(ctx).listText();
     }
 
-    /** 作者备注：对应 Dyyds「设置备注」。 */
+    /** 作者备注：对应 参考实现「设置备注」。 */
     public static void setAuthorNote(Context ctx, String note) {
         Object a = pickCurrent();
         Object user = a == null ? null : UserModel.of(a);

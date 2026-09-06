@@ -44,7 +44,7 @@ import de.robv.android.xposed.XposedBridge;
  *
  * 为什么这样定位：宿主的 resource id 是 aapt 生成的短名（qbw / wqm），每版都变，
  * 硬编码等于每次升级都失效。这里只看 View 树的结构特征 —— 类名、文案、子控件类型、
- * 屏幕位置，这些跨版本稳定得多。做法参考 dou-plus（github.com/ldykxmm/dou-plus），
+ * 屏幕位置，这些跨版本稳定得多。做法参考 参考实现（github.com/ldykxmm/参考实现），
  * 但判定条件收紧了：它只要"可点击子项 ≥3 且位于屏幕 40% 以下"就算分享面板，
  * 底部任何多按钮容器都会误中。
  *
@@ -499,7 +499,7 @@ public final class SharePanelHook {
         int colorSecond = dark ? DARK_SECOND : LIGHT_SECOND;
         int colorDivider = dark ? DARK_DIVIDER : LIGHT_DIVIDER;
 
-        // Dyyds 截图 3 的样式：原生同款圆形图标横排，不再是长方形整行。
+        // 参考实现的样式：原生同款圆形图标横排，不再是长方形整行。
         //
         // 圆形格子由 PanelKit.circleItem 出，七项功能清单从 Actions.aweme 取 ——
         // 这两处 v1.9 就写好了，但 **Actions 从未被任何地方调用**

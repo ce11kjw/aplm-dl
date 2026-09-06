@@ -23,7 +23,7 @@ import java.util.Locale;
  *   3. 按 URL 内容判定视频还是图片
  *   4. 按 urlKey 里的 _1080p_ / _540p_ / _bytevc1_ 打分选画质
  *
- * 自适应扫描的思路来自 dou-plus（github.com/ldykxmm/dou-plus）的 findVideoUrl，
+ * 自适应扫描的思路来自 参考实现（github.com/ldykxmm/参考实现）的 findVideoUrl，
  * 但它只按 URL 子串判断、取到第一个就返回；这里加了类型优先级与画质打分 ——
  * 否则 size=3 的封面 UrlModel 会先被取到，存下来是一张图。
  */

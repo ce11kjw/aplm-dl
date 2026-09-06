@@ -1,18 +1,18 @@
 package com.aplm123.dl.store;
 
 /**
- * 1:1 对应 Dyyds WardDatabase 里的插眼实体。
+ * 1:1 对应 参考实现 WardDatabase 里的插眼实体。
  *
- * Dyyds 用 Room（WardDatabase / WardDatabase_Impl，字段被混淆成 ᛳᛶᛲᛷ 等），
+ * 参考实现 用 Room（WardDatabase / WardDatabase_Impl，字段被混淆成 ᛳᛶᛲᛷ 等），
  * 这里保留同一份数据形态，但用 SQLite 直写落盘 —— 不引 Room 注解处理器，
  * 模块 APK 不必打包 androidx.room，dex 体积和加载都更轻。
  *
- * 字段与 Dyyds 一致的部分：
+ * 字段与 参考实现 一致的部分：
  *   id         自增主键
  *   kind       插眼类型（video / author）
  *   targetId   目标 id（aid / uid）
  *   title      展示用标题（作品描述前几字 / 作者昵称）
- *   note       用户备注（对应 Dyyds「设置备注」）
+ *   note       用户备注（对应 参考实现「设置备注」）
  *   createdAt  创建时间戳
  */
 public final class WardEntity {

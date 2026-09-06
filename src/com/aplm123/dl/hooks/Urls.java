@@ -6,7 +6,7 @@ import com.aplm123.dl.util.UrlUtil;
 /**
  * 从 UrlModel 取地址。
  *
- * 类名 com.ss.android.ugc.aweme.base.model.UrlModel 由 Dyyds dex 静态分析确认；
+ * 类名 com.ss.android.ugc.aweme.base.model.UrlModel 由 参考实现 dex 静态分析确认；
  * 字段 url_list 也在其字符串表中出现，故 snake_case 为主、camelCase 兜底。
  * TikTok 复用同一模型（同属 aweme 代码库）。
  *

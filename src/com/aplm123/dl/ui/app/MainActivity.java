@@ -38,11 +38,11 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * 独立 APP 主界面。结构对齐 Dyyds 的 com.ss.android.ugc.awemes.MainActivity：
+ * 独立 APP 主界面。结构对齐 参考实现的 com.ss.android.ugc.awemes.MainActivity：
  *   静态 1 · 实例 40 · direct 10 · virtual 43
  *
  * 字段与方法按 dexdump 签名建齐。配色放在 Palette（避免 sf 超标），
- * 读写走 Ward.dao()（与 Dyyds 的 Room 风格一致）。
+ * 读写走 Ward.dao()（与 参考实现的 Room 风格一致）。
  *
  * direct 10：
  *   <clinit>、<init>、mix(IIF)I、luminance(I)D、linear(I)D、rounded(...)、isLauncherIconShowing()Z、prefs()、listMode()、snapshot()
@@ -51,7 +51,7 @@ import java.util.Set;
  */
 public final class MainActivity extends Activity {
 
-    /** 对应 Dyyds 的唯一静态字段：条目快照。 */
+    /** 对应 参考实现 的唯一静态字段：条目快照。 */
     static final List<FeatureCard> CARDS = new ArrayList<>();
 
     // ---- 实例字段 40（package-private：避免匿名内部类生成 synthetic accessor）----
@@ -261,7 +261,7 @@ public final class MainActivity extends Activity {
         return t;
     }
 
-    // ===== virtual：往容器塞一行（返回类型对应 Dyyds 混淆的 FeatureCard）=====
+    // ===== virtual：往容器塞一行（返回类型对应宿主混淆的 FeatureCard）=====
 
     public FeatureCard addRow(LinearLayout parent, String title, String subtitle, int accent) {
         final FeatureCard card = new FeatureCard(title, title, subtitle, accent);
@@ -525,7 +525,7 @@ public final class MainActivity extends Activity {
         return cardList;
     }
 
-    // ===== 布局全部内联进 onCreate（build/divider/dividerLp/cardLp 签名不在 Dyyds 表里）=====
+    // ===== 布局全部内联进 onCreate（build/divider/dividerLp/cardLp 签名不在对账表里）=====
 
     private View build() {
         rootColumn = new LinearLayout(this);
@@ -644,7 +644,7 @@ public final class MainActivity extends Activity {
         // 轮播模式下 listColumn 改横向，13 张 dp(160) 的卡共 ~2080dp，远超屏宽：
         // 不包横向滚动容器时，第三张之后全被裁在屏外。
         // HorizontalScrollView 是 FrameLayout 子类，直接用 listHolder 字段接，不新增字段
-        //（字段数要与 Dyyds 的 40 对齐）。
+        //（字段数与参考实现保持 40 对齐）。
         // fillViewport 使竖列模式下 listColumn 仍能拿到整个视口宽，行的 MATCH_PARENT 不会塌缩。
         HorizontalScrollView listScroll = new HorizontalScrollView(this);
         listScroll.setFillViewport(true);

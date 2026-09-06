@@ -13,7 +13,7 @@ public final class Refl {
 
     /**
      * 按候选字段名取值，沿类继承链向上找。
-     * dou-plus 只查 getDeclaredField(当前类)，继承来的字段会漏，这里补上。
+     * 参考实现 只查 getDeclaredField(当前类)，继承来的字段会漏，这里补上。
      */
     public static Object field(Object obj, String... names) {
         if (obj == null) return null;

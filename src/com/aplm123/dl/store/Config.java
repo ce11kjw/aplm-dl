@@ -33,7 +33,7 @@ public final class Config {
     public static final int POS_BOTTOM = 1;   // 钉在面板底部
     public static final int POS_TOP    = 2;   // 插在面板顶部
 
-    /** 画质档位，与 Dyyds/Dyoo 的 downloadQuality 语义一致。 */
+    /** 画质档位，与 参考实现/Dyoo 的 downloadQuality 语义一致。 */
     public static final int QUALITY_HIGH = 0;
     public static final int QUALITY_SMALL = 1;
 

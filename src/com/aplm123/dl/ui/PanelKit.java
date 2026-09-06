@@ -130,7 +130,7 @@ public final class PanelKit {
     /**
      * 原生同款：圆形底 + emoji 图标 + 下方小字。
      * 用 emoji 而不是矢量图标 —— 模块的 R 资源在宿主进程里取不到，
-     * 而 emoji 是字体字符，任何进程都能画。Dyyds 也是这么做的（见截图）。
+     * 而 emoji 是字体字符，任何进程都能画。参考实现 也是这么做的（见截图）。
      */
     public static View circleItem(Context ctx, String emoji, String label,
                                   boolean dark, final Runnable action) {

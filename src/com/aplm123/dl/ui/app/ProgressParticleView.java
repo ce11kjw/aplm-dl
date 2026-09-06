@@ -13,7 +13,7 @@ import android.view.View;
 /**
  * 下载进度条：轨道 + 前端发光粒子。
  *
- * 结构对齐 Dyyds 的 com.ss.android.ugc.awemes.ui.ProgressParticleView：
+ * 结构对齐 参考实现的 com.ss.android.ugc.awemes.ui.ProgressParticleView：
  *   静态 1 · 实例 18 · direct 7 · virtual 11
  *
  * direct 7   两个构造器 + 4 个私有 getter + 1 个静态桥
@@ -21,13 +21,13 @@ import android.view.View;
  *
  * 几个刻意的写法都是为了对齐结构，不是风格偏好：
  *   - dp 换算内联，不抽 helper —— 抽出来会多一个 direct 方法
- *   - 不覆写 onSizeChanged —— Dyyds 的 virtual 表里没有它，改在 onDraw 里算 tip
+ *   - 不覆写 onSizeChanged —— 参考实现的 virtual 表里没有它，改在 onDraw 里算 tip
  *   - 字段都是 package-private —— 私有字段被匿名内部类读会生成 synthetic accessor，
  *     那会额外占 direct 名额
  */
 public final class ProgressParticleView extends View {
 
-    /** 默认轨道高度 dp。对应 Dyyds 的那个静态 int。 */
+    /** 默认轨道高度 dp。对应 参考实现 的那个静态 int。 */
     static final int DEFAULT_TRACK_HEIGHT_DP = 3;
 
     final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -53,7 +53,7 @@ public final class ProgressParticleView extends View {
     int tipColor = Palette.ACCENT;
     int trackHeight;
 
-    /** 对齐 Dyyds 的自有类型字段，绘制不用它。 */
+    /** 对齐 参考实现 的自有类型字段，绘制不用它。 */
     Holder pending;
 
     public ProgressParticleView(Context context) {
@@ -183,7 +183,7 @@ public final class ProgressParticleView extends View {
         int h = getHeight();
         if (w <= 0 || h <= 0) return;
 
-        // tip 位置在这里算 —— Dyyds 没有 onSizeChanged 覆写
+        // tip 位置在这里算 —— 参考实现没有 onSizeChanged 覆写
         tipX = w * progress;
         tipY = h / 2f;
 

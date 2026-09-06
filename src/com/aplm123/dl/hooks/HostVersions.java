@@ -7,16 +7,16 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * 1:1 复刻 Dyyds assets/versions.json 的宿主版本锁。
+ * 1:1 复刻 参考实现 assets/versions.json 的宿主版本锁。
  *
- * Dyyds 的 versions.json 每项：
+ * 参考实现的 versions.json 每项：
  *   { id, name, versionCode, updateVersionCode }
  *   id                —— 宿主包名
  *   name              —— 中文名（TikTok / TikTok 分支 …）
  *   versionCode       —— 已适配到的最低宿主版本
  *   updateVersionCode —— 该适配有效的最高宿主版本（超出说明宿主更新了、字段可能变）
  *
- * 用途与 Dyyds 一致：注入时读宿主 versionCode，落在区间内=已适配，
+ * 用途与 参考实现 一致：注入时读宿主 versionCode，落在区间内=已适配，
  * 高于 updateVersionCode=宿主已更新（提示需重新适配），低于 versionCode=宿主太旧。
  *
  * 不用 Gson：assets 里是固定结构，手写极简解析，避免多引一个依赖。
@@ -33,7 +33,7 @@ public final class HostVersions {
         }
     }
 
-    /** 适配状态，口径与 Dyyds 的 versions.json 判定一致。 */
+    /** 适配状态，口径与 参考实现的 versions.json 判定一致。 */
     public static final int STATE_UNKNOWN   = 0;  // versions.json 里没有这个宿主
     public static final int STATE_ADAPTED   = 1;  // versionCode <= host <= updateVersionCode
     public static final int STATE_TOO_OLD   = 2;  // host < versionCode
@@ -169,7 +169,7 @@ public final class HostVersions {
         return obj.substring(q1 + 1, q2);
     }
 
-    /** 数字键：Dyyds 的 updateVersionCode 是字符串形式的数字，两种都吃。 */
+    /** 数字键：参考实现的 updateVersionCode 是字符串形式的数字，两种都吃。 */
     private static long num(String obj, String key) {
         String k = "\"" + key + "\"";
         int p = obj.indexOf(k);

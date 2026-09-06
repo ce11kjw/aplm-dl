@@ -3,7 +3,7 @@ package com.aplm123.dl.ui.app;
 /**
  * 配色常量。
  *
- * 单独成类的原因：Dyyds 的 MainActivity 只有 1 个静态字段（一个 List），
+ * 单独成类的原因：参考实现的 MainActivity 只有 1 个静态字段（一个 List），
  * 配色不在那里。若把这些 int 写进 MainActivity 就多出 6 个静态字段，
  * 结构对不上；写成字面量散在各处又难维护，所以集中到这里。
  */

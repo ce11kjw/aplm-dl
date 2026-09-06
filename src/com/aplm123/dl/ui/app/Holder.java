@@ -3,7 +3,7 @@ package com.aplm123.dl.ui.app;
 /**
  * 轻量只读快照。
  *
- * 结构对齐 Dyyds 的内部类 MainActivity$ᲇᛵᛲᛸ：
+ * 结构对齐 参考实现 的内部类 MainActivity$ᲇᛵᛲᛸ：
  *   超类 Object，实例字段 2，direct 1，virtual 5
  * 它被 MainActivity 的 Lyyds/ᲈᛸᛲᲇ; 字段持有，从签名看是「名称 + 计数」这类快照。
  */

@@ -5,8 +5,8 @@ import android.util.AttributeSet;
 import androidx.cardview.widget.CardView;
 
 /**
- * 1:1 对应 Dyyds 的 com.android.app.CustomCardView。
- * Dyyds 侧：超类 androidx/cardview/widget/CardView，仅两个构造器，无字段无方法。
+ * 1:1 对应 参考实现的 com.android.app.CustomCardView。
+ * 参考实现 侧：超类 androidx/cardview/widget/CardView，仅两个构造器，无字段无方法。
  * 存在意义是给 XML 一个自有类名，行为完全继承。
  */
 public class CustomCardView extends CardView {

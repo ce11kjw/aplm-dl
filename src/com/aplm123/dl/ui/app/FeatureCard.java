@@ -1,7 +1,7 @@
 package com.aplm123.dl.ui.app;
 
 /**
- * 功能条目。对应 Dyyds MainActivity 里被 Lyyds/ᲀᛶᲇᛸ; 字段持有的类型，
+ * 功能条目。对应 参考实现 MainActivity 里被 Lyyds/ᲀᛶᲇᛸ; 字段持有的类型，
  * 也是 ᲀᛶᛶᛲ(LinearLayout,String,String,I) 的返回类型（塞一行后返回句柄）。
  */
 public final class FeatureCard {

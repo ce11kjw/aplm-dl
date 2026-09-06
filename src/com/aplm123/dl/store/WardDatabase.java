@@ -15,14 +15,14 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 
 /**
- * 插眼库。结构对齐 Dyyds 的 com.ss.android.ugc.awemes.WardDatabase：
+ * 插眼库。结构对齐 参考实现的 com.ss.android.ugc.awemes.WardDatabase：
  *   超类 java/lang/Object · PUBLIC ABSTRACT · 静态 5 · 实例 11 · direct 2 · virtual 14
  *
- * 为什么超类是 Object 而不是 RoomDatabase：Dyyds 经 R8 class merging，
+ * 为什么超类是 Object 而不是 RoomDatabase：参考实现 经 R8 class merging，
  * RoomDatabase 的成员被并进了这个类。所以手写即可 1:1，无需引 androidx.room
  * （引它还要跑注解处理器，裸 javac 大概率挂在 kotlin-metadata 依赖上）。
  *
- * 14 个 virtual 与 Dyyds 签名一一对应：
+ * 14 个 virtual 与 参考实现 签名一一对应：
  *   ()V ×2                          clearAllTables / close
  *   ()Z ×3                          isOpen / inTransaction / allowMainThreadQueries
  *   (Runnable)V                     runInTransaction
@@ -32,13 +32,13 @@ import java.util.concurrent.Executors;
  *   ()自有类型 ×4                    dao / tracker / config / openHelper
  *   (Z,自有,自有)Object              withTransaction
  *
- * 数据读写全在 Dao 内部类上，与 Dyyds 一致；单例获取在 Ward 类里。
+ * 数据读写全在 Dao 内部类上，与 参考实现 一致；单例获取在 Ward 类里。
  */
 public abstract class WardDatabase {
 
     // ================= 静态字段 5 =================
 
-    /** 三个同类型迁移描述，对应 Dyyds 的 Lyyds/ᲁᛷᛲᲇ; ×3。 */
+    /** 三个同类型迁移描述，对应 参考实现的 Lyyds/ᲁᛷᛲᲇ; ×3。 */
     static final Migration MIGRATION_1_2 = new Migration(1, 2);
     static final Migration MIGRATION_2_3 = new Migration(2, 3);
     static final Migration MIGRATION_3_4 = new Migration(3, 4);
@@ -47,7 +47,7 @@ public abstract class WardDatabase {
     static final Callback CALLBACK = new Callback();
 
     /** 单例，对应 Lcom/ss/android/ugc/awemes/WardDatabase;。 */
-    /** 单例。Ward.db() 负责创建 —— Dyyds 的 WardDatabase 只有 2 个 direct。 */
+    /** 单例。Ward.db() 负责创建 —— 参考实现的 WardDatabase 只有 2 个 direct。 */
     static volatile WardDatabase instance;
 
     // ================= 实例字段 11 =================
@@ -181,7 +181,7 @@ public abstract class WardDatabase {
 
     /**
      * 事务里取一个值。exclusive 为 true 时用 IMMEDIATE 事务。
-     * 对应 Dyyds 的 (ZLyyds/ᲁᲀᛸᲀ;Lyyds/ᛲᛲᛷᛳ;)Ljava/lang/Object;
+     * 对应 参考实现的 (ZLyyds/ᲁᲀᛸᲀ;Lyyds/ᛲᛲᛷᛳ;)Ljava/lang/Object;
      */
     public Object withTransaction(boolean exclusive, Converters c, Callback cb) {
         if (c == null) c = converters;
@@ -203,7 +203,7 @@ public abstract class WardDatabase {
         private Schema() {}
     }
 
-    /** 迁移描述。对应 Dyyds 的 Lyyds/ᲁᛷᛲᲇ;。 */
+    /** 迁移描述。对应 参考实现的 Lyyds/ᲁᛷᛲᲇ;。 */
     static final class Migration {
         final int from;
         final int to;
@@ -247,7 +247,7 @@ public abstract class WardDatabase {
     /**
      * DAO。对应 Lyyds/ᛵᛶᛵᛸ; 与 ᛳᛶᛲᛷ() 的返回类型。
      *
-     * 全部读写都在这里 —— Dyyds 的 WardDatabase 只有 14 个 Room 语义方法
+     * 全部读写都在这里 —— 参考实现的 WardDatabase 只有 14 个 Room 语义方法
      * （事务/迁移/转换器），数据操作挂在 DAO 上。之前写在库类里导致 vm 多出 10 个。
      */
     public static final class Dao {
