@@ -37,7 +37,7 @@ public final class Diag {
      * PackageInfo（Android 11+ 包可见性限制），只能编译期写死。
      * build.sh 会核对这里与 Manifest 是否一致，不一致直接拒绝出包。
      */
-    public static final String MODULE_VERSION = "1.33";
+    public static final String MODULE_VERSION = "1.34";
     public static final String MODULE_PACKAGE = "com.aplm123.dl";
 
     /** 模块被加载进宿主的时刻，用来判断"这份诊断是本次启动的吗"。 */
@@ -76,6 +76,11 @@ public final class Diag {
      * 从外部看和"功能坏了"一模一样，必须有个数字能对。
      */
     public static volatile int panelItems;
+
+    /** v1.34：原生图标捕获结果 —— 质感不对时先看这里判断抓没抓到。 */
+    public static volatile int nativeIconCount;
+    public static volatile String nativeIconKeys = "-";
+    public static volatile String nativeStyle = "-";
 
     /**
      * 候选类里带 String 参的方法清单。
@@ -190,6 +195,11 @@ public final class Diag {
         section(b, "已解析类名", classRows());
         section(b, "当前作品", awemeRows(ctx));
         section(b, "分享面板注入", panelRows());
+        Map<String, String> ni = new LinkedHashMap<>();
+        ni.put("捕获图标数", nativeIconCount + " 个");
+        ni.put("原生行文案", nativeIconKeys);
+        ni.put("量到的样式", nativeStyle);
+        section(b, "原生图标捕获（v1.34 质感复刻）", ni);
         section(b, "配置", configRows(ctx));
         section(b, "存储", storageRows(ctx));
         section(b, "结果统计", resultRows(ctx));

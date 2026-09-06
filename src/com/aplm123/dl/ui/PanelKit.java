@@ -1,7 +1,10 @@
 package com.aplm123.dl.ui;
 
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
@@ -9,6 +12,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -156,6 +160,153 @@ public final class PanelKit {
 
         col.setOnClickListener(guard(action));
         return col;
+    }
+
+    /**
+     * v1.34：质感复刻版圆格。
+     *
+     * icon 非空 → ImageView 显示**从原生 View 抓下来的位图**（像素一致）；
+     * icon 为空 → 手绘线条图标（vectorIcon）；再不行 → emoji 兜底。
+     * 尺寸/字号/字色优先用 NativeCapture.sample 量到的原生值。
+     */
+    public static View circleItemNative(Context ctx, Bitmap icon, String emoji, String label,
+                                        boolean dark, NativeCapture.Style st,
+                                        final Runnable action) {
+        float d = ctx.getResources().getDisplayMetrics().density;
+
+        int circleSize = (int) (48 * d);
+        if (st != null && st.ok && st.iconSizePx > 0) {
+            circleSize = (int) Math.max(40 * d, Math.min(64 * d, st.iconSizePx * 1.7f));
+        }
+        int labelPx = (int) (11 * d);
+        int labelCol = dark ? DARK_SECOND : LIGHT_SECOND;
+        if (st != null && st.ok) {
+            if (st.labelPx > 0) labelPx = st.labelPx;
+            if (st.labelColor != 0) labelCol = st.labelColor;
+        }
+
+        LinearLayout col = new LinearLayout(ctx);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
+        int side = (int) (8 * d);
+        col.setPadding(side, (int) (4 * d), side, (int) (4 * d));
+        col.setClickable(true);
+
+        GradientDrawable cbg = new GradientDrawable();
+        cbg.setShape(GradientDrawable.OVAL);
+        cbg.setColor(dark ? DARK_CIRCLE : LIGHT_CIRCLE);
+
+        View glyph;
+        if (icon != null && !icon.isRecycled()) {
+            ImageView iv = new ImageView(ctx);
+            iv.setImageBitmap(icon);
+            iv.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+            glyph = iv;
+        } else {
+            Bitmap v = vectorIcon(emojiKeyOf(label),
+                    st != null && st.ok && st.labelColor != 0
+                            ? st.labelColor : (dark ? DARK_PRIMARY : LIGHT_PRIMARY),
+                    (int) (24 * d));
+            if (v != null) {
+                ImageView iv = new ImageView(ctx);
+                iv.setImageBitmap(v);
+                iv.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+                glyph = iv;
+            } else {
+                TextView tv = new TextView(ctx);
+                tv.setText(emoji);
+                tv.setTextSize(22);
+                tv.setGravity(Gravity.CENTER);
+                glyph = tv;
+            }
+        }
+        glyph.setBackground(cbg);
+        col.addView(glyph, new LinearLayout.LayoutParams(circleSize, circleSize));
+
+        TextView text = new TextView(ctx);
+        text.setText(label);
+        text.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, labelPx);
+        text.setTextColor(labelCol);
+        text.setGravity(Gravity.CENTER);
+        text.setMaxLines(1);
+        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tLp.topMargin = (int) (6 * d);
+        col.addView(text, tLp);
+
+        col.setOnClickListener(guard(action));
+        return col;
+    }
+
+    /** 标签 → 手绘图标种类。 */
+    private static String emojiKeyOf(String label) {
+        if (label == null) return "info";
+        if (label.contains("音乐")) return "music";
+        if (label.contains("视频") && label.contains("下载")) return "video";
+        if (label.contains("信息")) return "info";
+        if (label.contains("设置")) return "settings";
+        if (label.contains("插眼列表")) return "list";
+        if (label.contains("插眼")) return "pick";
+        if (label.contains("诊断") || label.contains("画质")) return "search";
+        return "info";
+    }
+
+    /**
+     * 手绘线条图标（原生抓不到时的兜底）：2dp 描边、圆头、单色 ——
+     * 与 TikTok 原生图标的线条语言一致。种类见 emojiKeyOf。
+     */
+    public static Bitmap vectorIcon(String kind, int color, int sizePx) {
+        try {
+            Bitmap b = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(b);
+            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            p.setColor(color);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(Math.max(2f, sizePx / 12f));
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeJoin(Paint.Join.ROUND);
+            float s = sizePx, c0 = s / 2f, r = s * 0.32f;
+            Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+            fill.setColor(color);
+            fill.setStyle(Paint.Style.FILL);
+            if ("music".equals(kind)) {
+                c.drawCircle(s * 0.38f, s * 0.68f, s * 0.11f, fill);
+                c.drawLine(s * 0.49f, s * 0.68f, s * 0.49f, s * 0.28f, p);
+                c.drawLine(s * 0.49f, s * 0.28f, s * 0.72f, s * 0.34f, p);
+            } else if ("video".equals(kind)) {
+                c.drawCircle(c0, c0, r, p);
+                c.drawLine(c0, c0 - r * 0.45f, c0, c0 + r * 0.45f, p);
+                c.drawLine(c0 - r * 0.4f, c0, c0 + r * 0.4f, c0, p);
+            } else if ("info".equals(kind)) {
+                c.drawCircle(c0, c0, r, p);
+                c.drawCircle(c0, s * 0.34f, s * 0.035f, fill);
+                c.drawLine(c0, s * 0.44f, c0, s * 0.66f, p);
+            } else if ("settings".equals(kind)) {
+                c.drawCircle(c0, c0, r * 0.55f, p);
+                for (int i = 0; i < 6; i++) {
+                    double a = Math.PI / 3 * i;
+                    c.drawLine(c0 + (float) Math.cos(a) * r * 0.8f, c0 + (float) Math.sin(a) * r * 0.8f,
+                            c0 + (float) Math.cos(a) * r * 1.15f, c0 + (float) Math.sin(a) * r * 1.15f, p);
+                }
+            } else if ("pick".equals(kind)) {
+                c.drawLine(s * 0.35f, s * 0.25f, s * 0.35f, s * 0.75f, p);
+                c.drawLine(s * 0.35f, s * 0.25f, s * 0.72f, s * 0.36f, p);
+                c.drawLine(s * 0.72f, s * 0.36f, s * 0.35f, s * 0.47f, p);
+            } else if ("list".equals(kind)) {
+                for (int i = 0; i < 3; i++) {
+                    float y = s * (0.34f + 0.16f * i);
+                    c.drawLine(s * 0.3f, y, s * 0.7f, y, p);
+                }
+            } else if ("search".equals(kind)) {
+                c.drawCircle(s * 0.43f, s * 0.43f, r * 0.62f, p);
+                c.drawLine(s * 0.55f, s * 0.55f, s * 0.7f, s * 0.7f, p);
+            } else {
+                c.drawCircle(c0, c0, r, p);
+            }
+            return b;
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     /**

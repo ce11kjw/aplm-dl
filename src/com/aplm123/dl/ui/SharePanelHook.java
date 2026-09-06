@@ -29,8 +29,10 @@ import com.aplm123.dl.hooks.Settings;
 import com.aplm123.dl.store.Config;
 import com.aplm123.dl.util.FloatBall;
 
+import android.graphics.Bitmap;
 import java.util.HashSet;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
 
@@ -382,6 +384,49 @@ public final class SharePanelHook {
         }
     }
 
+    /**
+     * 我们功能名 → 原生行文案的语义映射。抓不到返回 null（调用方手绘兜底）。
+     * 键是原生 TextView 的文本，故用 contains 匹配（繁简/英文都可能）。
+     */
+    private static Bitmap pickIcon(Map<String, Bitmap> icons, String ourLabel) {
+        if (ourLabel == null) return null;
+        String[] want;
+        if (ourLabel.contains("下载视频")) {
+            want = new String[]{"下载", "保存至相册", "保存本地", "Save video", "Save"};
+        } else if (ourLabel.contains("下载音乐")) {
+            want = new String[]{"音乐", "声音", "Sound", "Audio", "Music"};
+        } else if (ourLabel.contains("视频信息")) {
+            want = new String[]{"详情", "信息", "Details", "Info"};
+        } else if (ourLabel.contains("模块设置")) {
+            want = new String[]{"设置", "Settings"};
+        } else if (ourLabel.contains("插眼列表")) {
+            want = new String[]{"收藏列表", "列表"};
+        } else if (ourLabel.contains("插眼")) {
+            want = new String[]{"收藏", "Favorite"};
+        } else if (ourLabel.contains("画质")) {
+            want = new String[]{"清晰度", "画质", "Quality"};
+        } else {
+            return null;
+        }
+        for (String w : want) {
+            for (Map.Entry<String, Bitmap> e : icons.entrySet()) {
+                if (e.getKey().contains(w)) return e.getValue();
+            }
+        }
+        return null;
+    }
+
+    private static String keysOf(Map<String, Bitmap> icons) {
+        if (icons.isEmpty()) return "（无）";
+        StringBuilder b = new StringBuilder();
+        for (String k : icons.keySet()) {
+            if (b.length() > 0) b.append("、");
+            b.append(k);
+            if (b.length() > 120) { b.append(" …"); break; }
+        }
+        return b.toString();
+    }
+
     private static View createSaveRow(final ViewGroup panel) {
         final Context context = panel.getContext();
         final Activity activity = findActivity(panel);
@@ -443,8 +488,20 @@ public final class SharePanelHook {
         };
 
         int added = 0;
+        // v1.34：质感复刻 —— 注入前先把原生图标 View 渲染成 Bitmap、
+        // 量下原生行的尺寸/字号/字色。抓不到的（我们独有的功能）用手绘线条图标。
+        final Map<String, Bitmap> icons = NativeCapture.grabIcons(panel);
+        final NativeCapture.Style st = NativeCapture.sample(panel);
+        Diag.nativeIconCount = icons.size();
+        Diag.nativeIconKeys = keysOf(icons);
+        Diag.nativeStyle = st.ok
+                ? ("图标" + st.iconSizePx + "px 字" + (st.labelPx / Math.max(1f, context.getResources().getDisplayMetrics().scaledDensity)) + "sp 色#"
+                   + Integer.toHexString(st.labelColor))
+                : "未量到（用默认值）";
+
         for (Actions.Item item : Actions.aweme(target)) {
-            View cell = PanelKit.circleItem(context, item.emoji, item.label, dark, item.action);
+            View cell = PanelKit.circleItemNative(context, pickIcon(icons, item.label),
+                    item.emoji, item.label, dark, st, item.action);
             // 长按每个格子都出诊断菜单。挂在格子上而非只挂容器：
             // 格子自身 clickable，触摸被它消费，长按不会冒泡到父容器 ——
             // 只挂容器的话得正好戳到格子之间的缝隙才触发。
