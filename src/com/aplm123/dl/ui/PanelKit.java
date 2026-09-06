@@ -30,20 +30,20 @@ public final class PanelKit {
     private PanelKit() {}
 
     /**
-     * 窗口认领表（v1.23）。SharePanelHook 与 LongPressMenu 的词表有交集
-     * （"举报"/"保存本地"两边都有），TikTok 长按菜单里两个 hook 会同时命中、
-     * 各插一套 —— 用户看到两层按钮。双方各自的 DONE 去重表互相不可见，
-     * 必须有共用的登记：谁先注入谁认领 root，后到的让位。
-     * 不同弹窗（分享面板 vs 长按表）是不同 window/root，互不干扰。
+     * v1.24 跨 hook 去重。v1.23 的 claimWindow 永久认领是**错误设计**：
+     * 认领发生在面板判定之前，主窗口 DecorView 被认领后，同窗口内
+     * 后续面板（TikTok 的弹窗并非都是独立 window）全部让位 ——
+     * 真机日志：分享面板检测 0 次、长按命中 0 次、让位 1848 次，按钮全没了。
+     *
+     * 改为查标记视图：同一 root 下已有注入内容（任意 hook 的）就不再插。
+     * 面板关闭视图销毁，findViewWithTag 自然失效，下次打开能重新注入 ——
+     * 没有永久占坑的问题。两个 hook 共用同一个 TAG。
      */
-    private static final java.util.WeakHashMap<View, String> CLAIMED =
-            new java.util.WeakHashMap<>();
+    public static final String INJECTED_TAG = "aplm-dl-injected";
 
-    /** 认领窗口；已被认领（无论被谁）返回 false。 */
-    public static synchronized boolean claimWindow(View root, String owner) {
-        if (root == null) return false;
-        String prev = CLAIMED.put(root, owner);
-        return prev == null;
+    /** 该窗口是否已被任一 hook 注入过（视图还在才有效）。 */
+    public static boolean alreadyInjected(View root) {
+        return root != null && root.findViewWithTag(INJECTED_TAG) != null;
     }
 
     // ---------- 容器识别 ----------

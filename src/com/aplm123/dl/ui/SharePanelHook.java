@@ -51,7 +51,7 @@ import de.robv.android.xposed.XposedBridge;
  */
 public final class SharePanelHook {
     private static final String TAG = "aplm-dl/share";
-    private static final String MARK = "aplm-dl-share-save";
+    private static final String MARK = PanelKit.INJECTED_TAG;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static boolean installed;
 
@@ -113,12 +113,9 @@ public final class SharePanelHook {
         synchronized (DONE) {
             if (root != null && DONE.containsKey(root)) return;
         }
-        // v1.23 跨 hook 认领：长按菜单 hook 的词表与本类有交集，
-        // 同一窗口双方都会命中 —— 谁先到谁插，后到的让位（两层按钮的修复）。
-        if (!PanelKit.claimWindow(root, "share")) {
-            Diag.shareYield++;
-            return;
-        }
+        // v1.24：跨 hook 去重改查标记视图（v1.23 的 claimWindow 永久认领
+        // 把主窗口全占了，按钮全没了 —— 见 PanelKit 注释）。
+        if (PanelKit.alreadyInjected(root)) return;
 
         Diag.panelInspected();
         if (!isSharePanel(group)) return;

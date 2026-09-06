@@ -36,7 +36,7 @@ import de.robv.android.xposed.XposedBridge;
  */
 public final class LongPressMenu {
     private static final String TAG = "aplm-dl/longpress";
-    private static final String MARK = "aplm-dl-longpress-grid";
+    private static final String MARK = PanelKit.INJECTED_TAG;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static boolean installed;
 
@@ -76,11 +76,8 @@ public final class LongPressMenu {
         synchronized (DONE) {
             if (root != null && DONE.containsKey(root)) return;
         }
-        // v1.23 跨 hook 认领（两层按钮的修复），见 PanelKit.claimWindow
-        if (!PanelKit.claimWindow(root, "longpress")) {
-            Diag.lpYield++;
-            return;
-        }
+        // v1.24：跨 hook 去重改查标记视图（claimWindow 永久认领已撤销）
+        if (PanelKit.alreadyInjected(root)) return;
 
         Diag.lpInspected();
 
@@ -91,9 +88,9 @@ public final class LongPressMenu {
         Diag.lpMatched(group.getClass().getName());
 
         try {
-            View grid = buildStrip(group);
-            if (grid == null) return;
-            if (!addRow(group, grid)) return;
+            View rows = buildRows(group);
+            if (rows == null) return;
+            if (!addRow(group, rows)) return;
             synchronized (DONE) {
                 if (root != null) DONE.put(root, Boolean.TRUE);
             }
@@ -122,11 +119,12 @@ public final class LongPressMenu {
 
     /** Dyyds 图4：圆角卡片，内放两行功能格（4+3）。 */
     /**
-     * v1.22：卡片网格作废 —— 用户看到截图后明确不要这种形状。
-     * 改为与分享面板完全同款的圆形按钮横排（PanelKit.circleItem）。
-     * 不再有卡片底、描边、分行 —— 就是七个圆格排一行，放不下横向滚。
+     * v1.24：用户定稿 —— **和 TikTok 原生长按表同款**：列表行（图标+文字、
+     * 整行宽度），不用圆形按钮也不用卡片。PanelKit.listItem 的行样式
+     * 就是照原生动作表做的。圆形横排（v1.22）只适合分享面板，
+     * 长按表里形状不合群。
      */
-    private static View buildStrip(ViewGroup panel) {
+    private static View buildRows(ViewGroup panel) {
         final Context context = panel.getContext();
         final Activity activity = findActivity(panel);
         final Context target = activity != null ? activity : context;
@@ -134,37 +132,16 @@ public final class LongPressMenu {
 
         boolean dark = PanelKit.isDark(panel);
 
-        LinearLayout wrap = new LinearLayout(context);
-        wrap.setTag(MARK);
-        wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setPadding(0, (int) (4 * d), 0, (int) (4 * d));
-
-        HorizontalScrollView scroller = new HorizontalScrollView(context);
-        scroller.setHorizontalScrollBarEnabled(false);
-        scroller.setOverScrollMode(View.OVER_SCROLL_NEVER);
-
-        LinearLayout strip = new LinearLayout(context);
-        strip.setOrientation(LinearLayout.HORIZONTAL);
-        strip.setGravity(Gravity.CENTER_VERTICAL);
-        strip.setPadding((int) (8 * d), 0, (int) (8 * d), 0);
-
-        View.OnLongClickListener longMenu = new View.OnLongClickListener() {
-            @Override public boolean onLongClick(View v) {
-                // 长按菜单里长按没有诊断菜单意义 —— 忽略。
-                return false;
-            }
-        };
+        LinearLayout box = new LinearLayout(context);
+        box.setTag(MARK);
+        box.setOrientation(LinearLayout.VERTICAL);
 
         for (Actions.Item item : Actions.aweme(target)) {
-            View cell = PanelKit.circleItem(context, item.emoji, item.label, dark, 0, item.action);
-            strip.addView(cell);
+            View row = PanelKit.listItem(context, item.emoji, item.label, dark, item.action);
+            box.addView(row, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
-
-        scroller.addView(strip, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        wrap.addView(scroller, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        return wrap;
+        return box;
     }
 
     /** 与 SharePanelHook.addRow 同一套落点判断，但不碰 ConstraintLayout ——
@@ -177,7 +154,8 @@ public final class LongPressMenu {
         }
         if (group instanceof LinearLayout
                 && ((LinearLayout) group).getOrientation() == LinearLayout.VERTICAL) {
-            group.addView(row, new LinearLayout.LayoutParams(
+            // v1.24：插在最前面 —— 用户要求我们的行排在原生按钮之前
+            group.addView(row, 0, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             return true;
         }
