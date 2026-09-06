@@ -48,6 +48,16 @@ final class PlayerTracker {
     };
 
     private static volatile String playingId;
+    /**
+     * playingId 的写入时刻。
+     *
+     * 为什么需要：照片帖子（photo mode）**不经过播放器**，
+     * 于是 playingId 会一直停在上一条视频上。pickCurrent 无条件优先
+     * playingId 的话，看照片时会稳定返回那条陈旧的视频 ——
+     * v1.11 修好播放器 hook 后这个回归立刻暴露了。
+     * 有了时刻就能与"aweme 最后被 getter 触碰的时刻"比较，谁新用谁。
+     */
+    private static volatile long playingAt;
     /** 播放器收到的完整地址。setDirectURL 的入参本身就是真实可用的播放地址，
      *  旧版只从里面抠 video_id 就把它丢了 —— 字段被混淆时这是现成的取址通路。 */
     private static volatile String playingUrl;
@@ -318,6 +328,7 @@ final class PlayerTracker {
             String id = UrlUtil.mdlVideoId(arg);
             if (id != null) {
                 playingId = id;
+                playingAt = System.currentTimeMillis();
                 Diag.playingId = id;
             }
             return;
@@ -327,6 +338,7 @@ final class PlayerTracker {
         if (arg.startsWith("http")) playingUrl = arg;
         if (id != null && !id.isEmpty()) {
             playingId = id;
+            playingAt = System.currentTimeMillis();
             Diag.playingId = id;
         }
     }
@@ -334,6 +346,11 @@ final class PlayerTracker {
     /** 正在播放的 videoId；拿不到返回 null。 */
     static String playingId() {
         return playingId;
+    }
+
+    /** playingId 的写入时刻（epoch ms）；从未写过返回 0。 */
+    static long playingAt() {
+        return playingAt;
     }
 
     /** 播放器拿到的完整播放地址；反射取址全部落空时用它兜底。 */

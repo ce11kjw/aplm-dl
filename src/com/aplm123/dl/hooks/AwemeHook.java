@@ -75,6 +75,20 @@ public class AwemeHook {
         });
     /** 播放器 hook 失败时的退路：最后见到的那条 */
     private static volatile Object lastSeen;
+    /**
+     * lastSeen 的写入时刻，与 PlayerTracker.playingAt() 比较用。
+     *
+     * 照片帖子（photo mode）不经过播放器，只有 getter 活动 ——
+     * 所以"谁的时刻新用谁"能把照片选出来，而无条件优先 playingId 不能。
+     */
+    private static volatile long lastSeenAt;
+    /** 每条 aweme 最后被 getter 触碰的时刻，key 与 CACHE 一致。诊断要按此排序。 */
+    private static final Map<String, Long> TOUCH =
+        Collections.synchronizedMap(new LinkedHashMap<String, Long>(24, 0.75f, true) {
+            @Override protected boolean removeEldestEntry(Map.Entry<String, Long> e) {
+                return size() > 16;
+            }
+        });
     /** dump 只做一次，否则反复点悬浮球会把日志刷爆 */
     private static volatile boolean dumped;
 
@@ -177,10 +191,12 @@ public class AwemeHook {
     private static void remember(Object aweme) {
         if (aweme == null) return;
         lastSeen = aweme;
+        lastSeenAt = System.currentTimeMillis();
         try {
             String vid = AwemeModel.videoId(aweme);
             if (vid != null) {
                 CACHE.put(vid, aweme);
+                TOUCH.put(vid, lastSeenAt);
                 Diag.cacheSize = CACHE.size();
             }
         } catch (Throwable ignored) {
@@ -189,17 +205,91 @@ public class AwemeHook {
     }
 
     /**
-     * 挑出屏幕上那条：优先按播放器正在播的 videoId 取，
-     * 拿不到（播放器 hook 失败 / 图集没有播放器参与）才退回最后见到的。
+     * 挑出屏幕上那条。
+     *
+     * ❌ 旧版无条件优先 playingId。TikTok 真机日志（v1.11）暴露了回归：
+     * 用户停在**照片帖子**上，报告却给出一条视频（awemeType 0、imageInfos 空）。
+     * 原因是照片帖子不经过播放器，playingId 一直停在上一条视频上 ——
+     * v1.11 修好播放器 hook 之前 playingId 是空的、走 lastSeen 兜底，
+     * 修好之后反而稳定返回陈旧的视频。修一个 bug 引入的回归。
+     *
+     * 改为按**时刻新旧**决定：
+     *   - 播放器时刻更新  → 视频在播，用 playingId 命中的那条
+     *   - getter 时刻更新 → 照片/图集（无播放器活动），用 lastSeen
+     * 容差 GRACE_MS：视频场景下 getter 与播放器几乎同时活动，
+     * 若不给容差会因毫秒级抖动误判成照片。取播放器优先。
      */
+    private static final long GRACE_MS = 1500L;
+
     private static Object pickCurrent() {
         String playing = PlayerTracker.playingId();
+        Object hit = (playing == null) ? null : CACHE.get(playing);
+        long pAt = PlayerTracker.playingAt();
+        long sAt = lastSeenAt;
+
+        // getter 明显比播放器更新 → 当前不是在播视频（照片/图集）
+        if (lastSeen != null && sAt > pAt + GRACE_MS) {
+            Diag.pickReason = "getter 更新(" + (sAt - pAt) + "ms) → lastSeen";
+            return lastSeen;
+        }
+        if (hit != null) {
+            Diag.pickReason = "playingId 命中 CACHE";
+            return hit;
+        }
         if (playing != null) {
-            Object hit = CACHE.get(playing);
-            if (hit != null) return hit;
+            Diag.pickReason = "playingId 未命中 CACHE → lastSeen";
             XposedBridge.log(TAG + ": 播放中 " + playing + " 不在缓存，退回最后见到的");
+        } else {
+            Diag.pickReason = "播放器无值 → lastSeen";
         }
         return lastSeen;
+    }
+
+    /**
+     * CACHE 全量清单，给诊断用。
+     *
+     * 为什么必须有：现在无法确认**照片对象到底进过 CACHE 没有**。
+     * 若进了，是优先级问题（本版已改）；若没进，说明照片帖子走的是另一套
+     * getter，那要换思路 —— 光改优先级没用。这一节能一次分辨两者。
+     */
+    public static java.util.Map<String, String> cacheDump() {
+        java.util.Map<String, String> out = new java.util.LinkedHashMap<>();
+        long now = System.currentTimeMillis();
+        try {
+            java.util.List<String> keys;
+            synchronized (CACHE) {
+                keys = new java.util.ArrayList<>(CACHE.keySet());
+            }
+            if (keys.isEmpty()) {
+                out.put("(空)", "CACHE 无条目");
+                return out;
+            }
+            for (String k : keys) {
+                Object a = CACHE.get(k);
+                if (a == null) continue;
+                StringBuilder b = new StringBuilder();
+                try {
+                    Object t = com.aplm123.dl.util.Refl.field(a, "awemeType");
+                    b.append("type=").append(t == null ? "?" : t);
+                } catch (Throwable ig) { b.append("type=?"); }
+                try {
+                    java.util.List<AwemeModel.Item> items = AwemeModel.images(a);
+                    b.append("  images=").append(items.size());
+                    int live = 0;
+                    for (AwemeModel.Item it : items) if (it.isLive()) live++;
+                    if (live > 0) b.append("(live ").append(live).append(')');
+                } catch (Throwable ig) { b.append("  images=err"); }
+                try {
+                    b.append("  aid=").append(AwemeModel.awemeId(a));
+                } catch (Throwable ig) { }
+                Long at = TOUCH.get(k);
+                b.append("  触碰前 ").append(at == null ? "?" : ((now - at) / 1000) + "s");
+                out.put(k, b.toString());
+            }
+        } catch (Throwable t) {
+            out.put("(读取失败)", String.valueOf(t));
+        }
+        return out;
     }
 
     /**
