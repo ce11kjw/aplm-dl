@@ -1,6 +1,7 @@
 package com.aplm123.dl.util;
 
 import android.app.Activity;
+import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -68,6 +69,57 @@ public final class FloatBall {
         ball.setOnTouchListener(new Drag(onClick, onLongClick, dp(act, 8), margin));
         root.addView(ball);
         ball.bringToFront();
+    }
+
+    private static final String PROGRESS_TAG = "aplm-dl-progress-ball";
+    /** 进度球所在覆盖层，下载结束时按它摘除。 */
+    private static java.lang.ref.WeakReference<View> overlayRef;
+
+    /**
+     * v1.41：把进度球挂到**点击发生的那个窗口根**。
+     *
+     * ❌ v1.36~1.40 挂在 Activity 的 DecorView 上，而分享面板是独立 Dialog 窗口，
+     * 面板开着时球被压在窗口下面 —— 用户反馈"下载悬浮球呢"就是这个。
+     * 覆盖层自身不可点击，触摸会穿过去，面板照常能用。
+     */
+    public static boolean attachProgress(View anchor) {
+        try {
+            View rootV = anchor == null ? null : anchor.getRootView();
+            if (!(rootV instanceof ViewGroup)) return false;
+            ViewGroup root = (ViewGroup) rootV;
+            if (root.findViewWithTag(PROGRESS_TAG) != null) return false;
+            Context ctx = anchor.getContext();
+            int size = dp(ctx, 38), margin = dp(ctx, 6);
+
+            FrameLayout ov = new FrameLayout(ctx);
+            ov.setTag(PROGRESS_TAG);
+
+            ProgressRing ball = new ProgressRing(ctx);
+            ball.setElevation(dp(ctx, 8));
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                    size, size, Gravity.END | Gravity.CENTER_VERTICAL);
+            lp.rightMargin = margin;
+            ov.addView(ball, lp);
+
+            root.addView(ov, new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            ov.bringToFront();
+            overlayRef = new java.lang.ref.WeakReference<View>(ov);
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** 摘掉进度球。找不到就什么都不做。 */
+    public static void detachProgress() {
+        try {
+            View ov = overlayRef == null ? null : overlayRef.get();
+            overlayRef = null;
+            if (ov != null && ov.getParent() instanceof ViewGroup) {
+                ((ViewGroup) ov.getParent()).removeView(ov);
+            }
+        } catch (Throwable ignored) { }
     }
 
     /**
@@ -210,5 +262,9 @@ public final class FloatBall {
 
     private static int dp(Activity act, float value) {
         return (int) (value * act.getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private static int dp(Context c, float value) {
+        return (int) (value * c.getResources().getDisplayMetrics().density + 0.5f);
     }
 }

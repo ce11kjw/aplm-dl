@@ -2,6 +2,7 @@ package com.aplm123.dl.hooks;
 
 import android.app.Activity;
 import android.content.Context;
+import android.view.View;
 import android.os.Handler;
 import android.os.Looper;
 import android.widget.Toast;
@@ -187,16 +188,38 @@ public class AwemeHook {
             || r == String.class;
     }
 
-    /** 把见到的作品按 videoId 记下。 */
+    /** 实例 → videoId。同一对象只反射一次。 */
+    private static final java.util.WeakHashMap<Object, String> ID_CACHE =
+            new java.util.WeakHashMap<>();
+
+    /**
+     * 把见到的作品按 videoId 记下。
+     *
+     * v1.41 性能修：原来**每次 getter 都反射读一次 videoId**。刷视频时宿主对
+     * 大量 Aweme 高频调 getter（预加载、绑定视图），每秒成百上千次 → 反射累积
+     * 成掉帧。现在：同一个对象重复进来只更新时间戳（零反射）；换了对象才查
+     * ID_CACHE，查不到才反射一次并缓存。
+     */
     private static void remember(Object aweme) {
         if (aweme == null) return;
+        long now = System.currentTimeMillis();
+        Diag.getterCalls++;
+        if (aweme == lastSeen) {
+            lastSeenAt = now;
+            return;
+        }
         lastSeen = aweme;
-        lastSeenAt = System.currentTimeMillis();
+        lastSeenAt = now;
         try {
-            String vid = AwemeModel.videoId(aweme);
+            String vid = ID_CACHE.get(aweme);
+            if (vid == null) {
+                Diag.idReflects++;
+                vid = AwemeModel.videoId(aweme);
+                if (vid != null) ID_CACHE.put(aweme, vid);
+            }
             if (vid != null) {
                 CACHE.put(vid, aweme);
-                TOUCH.put(vid, lastSeenAt);
+                TOUCH.put(vid, now);
                 Diag.cacheSize = CACHE.size();
             }
         } catch (Throwable ignored) {
@@ -712,6 +735,9 @@ public class AwemeHook {
     }
 
     /** 保存当前作品。下载在后台线程做。 */
+    /** 点击发生在哪个 View 上 —— 进度球就挂进那个窗口。 */
+    public static volatile View ballAnchor;
+
     /**
      * v1.36 统一下载入口（我们加的按钮 + 接管的原生按钮都走这里）。
      *
@@ -783,6 +809,7 @@ public class AwemeHook {
         new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
             @Override public void run() {
                 try {
+                    FloatBall.detachProgress();
                     if (!Settings.diagBall(a)) FloatBall.detach(a);
                 } catch (Throwable ignored) { }
             }
@@ -823,7 +850,10 @@ public class AwemeHook {
             //（用户参照图：球上红弧 + 百分比）。
             String name = Hosts.current().filePrefix + id + ".mp4";
             Progress.begin(name, "Movies/aplm-dl/" + name);
-            ballMine = FloatBall.attachForProgress(activityOf(ctx));
+            View anchor = ballAnchor;
+            ballAnchor = null;
+            ballMine = anchor != null ? FloatBall.attachProgress(anchor)
+                                      : FloatBall.attachForProgress(activityOf(ctx));
             byte[] data = Media.fetch(url, Hosts.current().referer, true);
             Media.saveVideo(ctx, name, data);
             Progress.finish("Movies/aplm-dl/" + name);

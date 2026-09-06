@@ -146,6 +146,7 @@ final class PlayerTracker {
                 try {
                     XposedBridge.hookMethod(m, new XC_MethodHook() {
                         @Override protected void beforeHookedMethod(MethodHookParam p) {
+                            Diag.playerCalls++;
                             if (p.args == null || idx >= p.args.length) return;
                             Object v = p.args[idx];
                             if (v instanceof String && looksLikeSource((String) v)) {

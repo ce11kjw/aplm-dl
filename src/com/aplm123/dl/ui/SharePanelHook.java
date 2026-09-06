@@ -390,52 +390,8 @@ public final class SharePanelHook {
     }
 
     /**
-     * 我们功能名 → 原生行文案的语义映射。抓不到返回 null（调用方手绘兜底）。
-     * 键是原生 TextView 的文本，故用 contains 匹配（繁简/英文都可能）。
-     */
-    private static Bitmap pickIcon(Map<String, Bitmap> icons, String ourLabel) {
-        if (ourLabel == null) return null;
-        String[] want;
-        if (ourLabel.contains("下载视频")) {
-            want = new String[]{"下载", "保存至相册", "保存本地", "Save video", "Save"};
-        } else if (ourLabel.contains("下载音乐")) {
-            want = new String[]{"音乐", "声音", "Sound", "Audio", "Music"};
-        } else if (ourLabel.contains("视频信息")) {
-            want = new String[]{"详情", "信息", "Details", "Info"};
-        } else if (ourLabel.contains("模块设置")) {
-            want = new String[]{"设置", "Settings"};
-        } else if (ourLabel.contains("插眼列表")) {
-            want = new String[]{"收藏列表", "列表"};
-        } else if (ourLabel.contains("插眼")) {
-            want = new String[]{"收藏", "Favorite"};
-        } else if (ourLabel.contains("画质")) {
-            want = new String[]{"清晰度", "画质", "Quality"};
-        } else {
-            return null;
-        }
-        for (String w : want) {
-            for (Map.Entry<String, Bitmap> e : icons.entrySet()) {
-                if (e.getKey().contains(w)) return e.getValue();
-            }
-        }
-        return null;
-    }
-
-    private static String keysOf(Map<String, Bitmap> icons) {
-        if (icons.isEmpty()) return "（无）";
-        StringBuilder b = new StringBuilder();
-        for (String k : icons.keySet()) {
-            if (b.length() > 0) b.append("、");
-            b.append(k);
-            if (b.length() > 120) { b.append(" …"); break; }
-        }
-        return b.toString();
-    }
-
-    /**
-     * 接管原生下载按钮：找文本命中的 TextView → 沿 parent 链向上找最近
-     * 可点击容器 → 换 onClick。真机日志证实 TikTok 长按面板下载项叫
-     * 「保存至相册」、文字在 TuxTextView 里而可点击在外层容器 ——
+     * 接管原生下载按钮：文本命中的 TextView → 沿 parent 链找最近可点击容器
+     * → 换 onClick。真机日志证实下载项文字在 TuxTextView 里、可点击在外层容器，
      * 所以必须向上找，不能只判 TextView 自身 clickable。
      */
     private static int hijackNativeDownload(ViewGroup root) {
@@ -460,10 +416,10 @@ public final class SharePanelHook {
                 for (String w : DL_WORDS) if (t.equals(w) || t.contains(w)) { hit = true; break; }
                 if (hit) {
                     View target = clickableUp(c);
-                    if (target != null && target.findViewWithTag(MARK) == null
-                            && !MARK.equals(target.getTag())) {
+                    if (target != null && !MARK.equals(target.getTag())) {
                         target.setOnClickListener(new View.OnClickListener() {
                             @Override public void onClick(View v) {
+                                AwemeHook.ballAnchor = v;
                                 AwemeHook.saveCurrentUnified(v.getContext());
                             }
                         });
@@ -549,20 +505,28 @@ public final class SharePanelHook {
         int added = 0;
         // v1.34：质感复刻 —— 注入前先把原生图标 View 渲染成 Bitmap、
         // 量下原生行的尺寸/字号/字色。抓不到的（我们独有的功能）用手绘线条图标。
-        final Map<String, Bitmap> icons = NativeCapture.grabIcons(panel);
+        // v1.41：不再渲染 12 个图标位图（面板打开时在主线程序列化绘制 +
+        // 逐像素采样，是"打开面板掉帧"的来源）。按钮自绘已不依赖原生位图，
+        // 这里只需要：行文案（纯读文本）+ 一个图标测色。
         final NativeCapture.Style st = NativeCapture.sample(panel);
-        final int tint = NativeCapture.tintOf(icons);
-        Diag.nativeIconCount = icons.size();
-        Diag.nativeIconKeys = keysOf(icons);
+        final int tint = NativeCapture.tintFromFirstIcon(panel);
+        Diag.nativeIconCount = st.iconSizePx > 0 ? 1 : 0;
+        Diag.nativeIconKeys = NativeCapture.rowTexts(panel);
         Diag.nativeStyle = st.ok
                 ? ("图标" + st.iconSizePx + "px 字" + (st.labelPx / Math.max(1f, context.getResources().getDisplayMetrics().scaledDensity)) + "sp 色#"
-                   + Integer.toHexString(st.labelColor))
+                   + Integer.toHexString(st.labelColor) + " 描边#" + Integer.toHexString(tint))
                 : "未量到（用默认值）";
-
         for (Actions.Item item : Actions.aweme(target)) {
             // v1.37：icon 传 null —— 七个按钮一律自绘，深浅固定
+            final Runnable act = item.action;
             View cell = PanelKit.circleItemNative(context, null,
-                    item.emoji, item.label, dark, st, tint, item.action);
+                    item.emoji, item.label, dark, st, tint, act);
+            cell.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    AwemeHook.ballAnchor = v;      // 进度球挂进本面板所在窗口
+                    try { act.run(); } catch (Throwable ignored) { }
+                }
+            });
             // 长按每个格子都出诊断菜单。挂在格子上而非只挂容器：
             // 格子自身 clickable，触摸被它消费，长按不会冒泡到父容器 ——
             // 只挂容器的话得正好戳到格子之间的缝隙才触发。
