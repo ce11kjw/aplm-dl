@@ -12,6 +12,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowManager;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -48,6 +49,10 @@ public final class VideoInfoSheet {
     private static final String TAG = "aplm-dl/info";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
+    // 一次 build 的调色板。helpers 是 static 的，传参要一路穿过四层 ——
+    // 收进字段省得签名全改。UI 单线程，这里没有并发问题。
+    private static int sBg, sTitle, sValue, sLabel, sDiv;
+
     private VideoInfoSheet() {}
 
     public static void show(final Context ctx) {
@@ -73,28 +78,26 @@ public final class VideoInfoSheet {
         }
         float d = act.getResources().getDisplayMetrics().density;
 
+        // ❌ 原来是贴底 BottomSheet 样式（白底、只有上两角圆、顶部拖拽条）。
+        // 用户要的是**居中悬浮卡**（参照图：四角圆角 + 周围留空 + 背景压暗），
+        // 贴底样式在深色 TikTok 里还刺眼 —— 白卡是从宿主深色界面上突然弹出的。
+        boolean dark = PanelKit.isDark(act.getWindow().getDecorView());
+        sBg     = dark ? 0xff1f1f24 : 0xffffffff;
+        sTitle  = dark ? 0xffe8e8ec : 0xff161823;
+        sValue  = dark ? 0xffb9bac2 : 0xff53545c;
+        sLabel  = dark ? 0xff9a9aa2 : 0xff8a8b91;
+        sDiv    = dark ? 0x1fffffff : 0x14000000;
+
         LinearLayout root = new LinearLayout(act);
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = (int) (20 * d);
-        root.setPadding(pad, (int) (14 * d), pad, pad);
+        root.setPadding(pad, (int) (18 * d), pad, pad);
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xffffffff);
-        // 只有上方两角圆 —— 底部贴着屏幕边，圆角会露出黑边
-        bg.setCornerRadii(new float[]{20 * d, 20 * d, 20 * d, 20 * d, 0, 0, 0, 0});
+        bg.setColor(sBg);
+        bg.setCornerRadius(20 * d);   // 悬浮卡四角全圆
         root.setBackground(bg);
 
-        // 顶部小横条，跟宿主 BottomSheet 的视觉语言一致
-        View handle = new View(act);
-        GradientDrawable hbg = new GradientDrawable();
-        hbg.setColor(0x22000000);
-        hbg.setCornerRadius(3 * d);
-        handle.setBackground(hbg);
-        LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams((int) (38 * d), (int) (4 * d));
-        hLp.gravity = Gravity.CENTER_HORIZONTAL;
-        hLp.bottomMargin = (int) (14 * d);
-        root.addView(handle, hLp);
-
-        TextView title = text(act, "视频信息", 22, 0xff161823);
+        TextView title = text(act, "视频信息", 22, sTitle);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(title);
 
@@ -134,9 +137,21 @@ public final class VideoInfoSheet {
 
         // ---- 完整文案 ----
         final String desc = nz(AwemeHook.currentDescription());
-        TextView body = text(act, desc, 15, 0xff161823);
+        TextView body = text(act, desc, 15, sValue);
         body.setLineSpacing(0f, 1.25f);
         body.setTextIsSelectable(true);
+        // 悬浮卡高度随内容走（WRAP_CONTENT），不限行的话长文案会把卡撑过整屏。
+        // 折到 8 行，点击展开 —— 比"固定高度、短内容留一片空白"好看。
+        body.setMaxLines(8);
+        body.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        body.setOnClickListener(new View.OnClickListener() {
+            boolean expanded;
+            @Override public void onClick(View v) {
+                expanded = !expanded;
+                body.setMaxLines(expanded ? 1000 : 8);
+                body.setEllipsize(expanded ? null : android.text.TextUtils.TruncateAt.END);
+            }
+        });
         LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         bLp.topMargin = (int) (14 * d);
@@ -175,9 +190,12 @@ public final class VideoInfoSheet {
         Window w = dlg.getWindow();
         if (w != null) {
             w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x00000000));
-            w.setGravity(Gravity.BOTTOM);
-            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
-                    (int) (act.getResources().getDisplayMetrics().heightPixels * 0.78f));
+            // 居中悬浮卡：周围留空 + 背景压暗，与贴底 BottomSheet 区分开
+            w.setGravity(Gravity.CENTER);
+            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            w.setDimAmount(0.45f);
+            w.setLayout((int) (act.getResources().getDisplayMetrics().widthPixels * 0.86f),
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
         }
         dlg.show();
     }
@@ -189,9 +207,9 @@ public final class VideoInfoSheet {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setPadding(0, (int) (14 * d), 0, (int) (14 * d));
-        row.addView(text(ctx, k, 16, 0xff161823),
+        row.addView(text(ctx, k, 16, sTitle),
                 new LinearLayout.LayoutParams((int) (96 * d), ViewGroup.LayoutParams.WRAP_CONTENT));
-        row.addView(text(ctx, v, 16, 0xff53545c),
+        row.addView(text(ctx, v, 16, sValue),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         return row;
     }
@@ -201,11 +219,11 @@ public final class VideoInfoSheet {
         LinearLayout col = new LinearLayout(ctx);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER);
-        TextView num = text(ctx, n, 21, 0xff161823);
+        TextView num = text(ctx, n, 21, sTitle);
         num.setTypeface(Typeface.DEFAULT_BOLD);
         num.setGravity(Gravity.CENTER);
         col.addView(num);
-        TextView lb = text(ctx, name, 12, 0xff8a8b91);
+        TextView lb = text(ctx, name, 12, sLabel);
         lb.setGravity(Gravity.CENTER);
         col.addView(lb);
         col.setLayoutParams(new LinearLayout.LayoutParams(
@@ -223,9 +241,9 @@ public final class VideoInfoSheet {
 
         LinearLayout labels = new LinearLayout(ctx);
         labels.setOrientation(LinearLayout.VERTICAL);
-        labels.addView(text(ctx, label, 16, 0xff161823));
+        labels.addView(text(ctx, label, 16, sTitle));
         if (sub != null && !sub.isEmpty()) {
-            TextView s = text(ctx, sub, 12, 0xff8a8b91);
+            TextView s = text(ctx, sub, 12, sLabel);
             s.setMaxLines(1);
             s.setEllipsize(android.text.TextUtils.TruncateAt.END);
             labels.addView(s);
@@ -259,7 +277,7 @@ public final class VideoInfoSheet {
 
     private static View divider(Context ctx) {
         View v = new View(ctx);
-        v.setBackgroundColor(0x14000000);
+        v.setBackgroundColor(sDiv);
         v.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 1));
         return v;

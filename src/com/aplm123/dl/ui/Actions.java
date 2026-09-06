@@ -61,9 +61,9 @@ public final class Actions {
             @Override public void run() { WardListSheet.show(ctx); }
         }));
         out.add(new Item("diag", "🔍", "画质诊断", new Runnable() {
-            // QualitySheet 未实现，暂指向运行诊断 —— 报告里已含画质档与取到的地址。
-            // TikTok 探测完成后再做专门的画质面板。
-            @Override public void run() { DiagUi.showReport(ctx); }
+            // v1.15 起有专门的画质面板了（此前一直挂账指向运行诊断）。
+            // 长按圆圈仍能进完整运行诊断。
+            @Override public void run() { QualitySheet.show(ctx); }
         }));
         return out;
     }
