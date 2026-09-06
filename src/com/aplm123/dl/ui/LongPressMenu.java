@@ -76,6 +76,11 @@ public final class LongPressMenu {
         synchronized (DONE) {
             if (root != null && DONE.containsKey(root)) return;
         }
+        // v1.23 跨 hook 认领（两层按钮的修复），见 PanelKit.claimWindow
+        if (!PanelKit.claimWindow(root, "longpress")) {
+            Diag.lpYield++;
+            return;
+        }
 
         Diag.lpInspected();
 

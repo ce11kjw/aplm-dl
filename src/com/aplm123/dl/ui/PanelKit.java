@@ -29,6 +29,23 @@ public final class PanelKit {
 
     private PanelKit() {}
 
+    /**
+     * 窗口认领表（v1.23）。SharePanelHook 与 LongPressMenu 的词表有交集
+     * （"举报"/"保存本地"两边都有），TikTok 长按菜单里两个 hook 会同时命中、
+     * 各插一套 —— 用户看到两层按钮。双方各自的 DONE 去重表互相不可见，
+     * 必须有共用的登记：谁先注入谁认领 root，后到的让位。
+     * 不同弹窗（分享面板 vs 长按表）是不同 window/root，互不干扰。
+     */
+    private static final java.util.WeakHashMap<View, String> CLAIMED =
+            new java.util.WeakHashMap<>();
+
+    /** 认领窗口；已被认领（无论被谁）返回 false。 */
+    public static synchronized boolean claimWindow(View root, String owner) {
+        if (root == null) return false;
+        String prev = CLAIMED.put(root, owner);
+        return prev == null;
+    }
+
     // ---------- 容器识别 ----------
 
     /**

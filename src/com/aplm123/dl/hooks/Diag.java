@@ -37,7 +37,7 @@ public final class Diag {
      * PackageInfo（Android 11+ 包可见性限制），只能编译期写死。
      * build.sh 会核对这里与 Manifest 是否一致，不一致直接拒绝出包。
      */
-    public static final String MODULE_VERSION = "1.22";
+    public static final String MODULE_VERSION = "1.23";
     public static final String MODULE_PACKAGE = "com.aplm123.dl";
 
     /** 模块被加载进宿主的时刻，用来判断"这份诊断是本次启动的吗"。 */
@@ -79,6 +79,8 @@ public final class Diag {
 
     /** 长按菜单（v1.16 新增）的注入计数。字段含义与分享面板那组一一对应。 */
     public static volatile int lpInspected, lpMatched, lpInjected;
+    /** v1.23：窗口被对方认领而让位的次数（两层按钮问题的观测点）。 */
+    public static volatile int shareYield, lpYield;
     public static volatile String lpLastClass = "-";
 
     public static void lpInspected() { lpInspected++; }
@@ -203,6 +205,7 @@ public final class Diag {
         lpr.put("判定命中", lpMatched + " 次");
         lpr.put("注入成功", lpInjected + " 次");
         lpr.put("最近命中容器", lpLastClass);
+        lpr.put("让位给分享面板", lpYield + " 次");
         section(b, "长按菜单注入", lpr);
         section(b, "配置", configRows(ctx));
         section(b, "存储", storageRows(ctx));
@@ -423,6 +426,7 @@ section(b, "作品缓存清单（分辨照片是否入缓存）", cacheRows());
         r.put("最近命中容器", lastPanelClass);
         r.put("容器继承链", lastPanelChain);
         r.put("落点策略", lastInjectMode);
+        r.put("让位给长按菜单", shareYield + " 次");
         r.put("功能格数", panelItems + " 个");
         return r;
     }

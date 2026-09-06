@@ -113,6 +113,12 @@ public final class SharePanelHook {
         synchronized (DONE) {
             if (root != null && DONE.containsKey(root)) return;
         }
+        // v1.23 跨 hook 认领：长按菜单 hook 的词表与本类有交集，
+        // 同一窗口双方都会命中 —— 谁先到谁插，后到的让位（两层按钮的修复）。
+        if (!PanelKit.claimWindow(root, "share")) {
+            Diag.shareYield++;
+            return;
+        }
 
         Diag.panelInspected();
         if (!isSharePanel(group)) return;
