@@ -444,7 +444,10 @@ public final class SharePanelHook {
 
         int added = 0;
         for (Actions.Item item : Actions.aweme(target)) {
-            View cell = PanelKit.circleItem(context, item.emoji, item.label, dark, item.tint, item.action);
+            // v1.18：tint 彩底撤销 —— 用户对比后觉得统一灰底好看，
+            // 问题只在 emoji 太小（已在 PanelKit 里加大到 26sp/54dp）。
+            // tint 通路保留在 PanelKit，不再使用。
+            View cell = PanelKit.circleItem(context, item.emoji, item.label, dark, 0, item.action);
             // 长按每个格子都出诊断菜单。挂在格子上而非只挂容器：
             // 格子自身 clickable，触摸被它消费，长按不会冒泡到父容器 ——
             // 只挂容器的话得正好戳到格子之间的缝隙才触发。

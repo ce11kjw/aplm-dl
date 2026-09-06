@@ -143,7 +143,7 @@ public final class LongPressMenu {
             int end = Math.min(start + per, items.size());
             for (int i = start; i < end; i++) {
                 Actions.Item item = items.get(i);
-                View cell = PanelKit.cardItem(context, item.emoji, item.label, dark, true, item.tint, item.action);
+                View cell = PanelKit.cardItem(context, item.emoji, item.label, dark, true, 0, item.action);
                 row.addView(cell);
             }
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
