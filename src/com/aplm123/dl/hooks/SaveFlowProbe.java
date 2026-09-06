@@ -47,6 +47,16 @@ public final class SaveFlowProbe {
         "art.", "libcore.", "dalvik.", "com.android.internal.", "com.google.android.",
         "com.android.okhttp", "okhttp3.", "okio.", "org.json.", "org.apache.",
         "retrofit2.", "com.aplm123.dl",
+        // v1.45：这三类是 Xposed/LSPosed 自己的分发帧。上一版没排它们，
+        // 于是每条记录的前 3 帧都是 XC_MethodHook#callAfterHookedMethod ←
+        // r#intercept ← k#proceed，6 帧预算被机械帧吃掉一半，真正的宿主链被挤掉。
+        "de.robv.", "org.lsposed.", "LSPHooker",
+    };
+
+    /** 钩子分发帧的方法名，按名字再兜一层（LSPosed 生成的类名是单字母，前缀排不住）。 */
+    private static final String[] DISPATCH_METHODS = {
+        "callBeforeHookedMethod", "callAfterHookedMethod", "intercept", "proceed",
+        "getStackTrace", "stack", "beforeHookedMethod", "afterHookedMethod",
     };
 
     /** 与保存有关的提示词，命中才抓栈（Toast 每秒可能很多次）。 */
@@ -60,7 +70,9 @@ public final class SaveFlowProbe {
     private static final Set<String> ACTIVITIES = new LinkedHashSet<>();
     private static final Set<String> TOAST_ALL = new LinkedHashSet<>();
     private static final Set<String> INTENTS = new LinkedHashSet<>();
+    private static final Set<String> SCANS = new LinkedHashSet<>();
     private static volatile boolean busy;
+    private static final long START = System.currentTimeMillis();
 
     private SaveFlowProbe() {}
 
@@ -77,7 +89,7 @@ public final class SaveFlowProbe {
                                 ContentValues v = (ContentValues) p.args[1];
                                 String name = v == null ? "-" : String.valueOf(v.get(MediaStore.MediaColumns.DISPLAY_NAME));
                                 String mime = v == null ? "-" : String.valueOf(v.get(MediaStore.MediaColumns.MIME_TYPE));
-                                add(MEDIA, shortUri(uri) + " · " + name + " · " + mime + "\n      ← " + stack());
+                                add(MEDIA, stamp() + " " + shortUri(uri) + " · " + name + " · " + mime + "\n      ← " + stack());
                             } catch (Throwable ignored) { }
                         }
                     });
@@ -94,8 +106,8 @@ public final class SaveFlowProbe {
                                 String t = cs.toString();
                                 // 全部提示都记（只存文本，便宜）—— 上一版只记命中
                                 // 保存词的，结果"（无）"分不清是没弹还是弹了不含词。
-                                add(TOAST_ALL, t);
-                                if (containsSaveWord(t)) add(TOASTS, t + " ← " + stack());
+                                add(TOAST_ALL, stamp() + " " + t);
+                                if (containsSaveWord(t)) add(TOASTS, stamp() + " " + t + " ← " + stack());
                             } catch (Throwable ignored) { }
                         }
                     });
@@ -106,11 +118,29 @@ public final class SaveFlowProbe {
                 @Override protected void beforeHookedMethod(MethodHookParam p) {
                     try {
                         String cls = p.thisObject.getClass().getName();
-                        add(DIALOGS, cls + " ← " + stack());
+                        add(DIALOGS, stamp() + " " + cls + " ← " + stack());
                     } catch (Throwable ignored) { }
                 }
             });
         } catch (Throwable t) { Diag.error("probe.dialog", t); }
+
+        try {
+            XposedHelpers.findAndHookMethod("android.media.MediaScannerConnection",
+                    lpp.classLoader, "scanFile",
+                    Context.class, String[].class, String[].class,
+                    "android.media.MediaScannerConnection$OnScanCompletedListener",
+                    new XC_MethodHook() {
+                        @Override protected void beforeHookedMethod(MethodHookParam p) {
+                            try {
+                                String[] files = (String[]) p.args[1];
+                                if (files == null || files.length == 0) return;
+                                add(SCANS, stamp() + " " + files[0]
+                                        + (files.length > 1 ? " 等 " + files.length + " 个" : "")
+                                        + " ← " + stack());
+                            } catch (Throwable ignored) { }
+                        }
+                    });
+        } catch (Throwable t) { Diag.error("probe.scan", t); }
 
         try {
             XposedHelpers.findAndHookMethod(Activity.class, "startActivity",
@@ -123,7 +153,7 @@ public final class SaveFlowProbe {
                                         ? it.getComponent().flattenToShortString()
                                         : String.valueOf(it.getData());
                                 if (cls == null || cls.length() == 0 || cls.equals("null")) return;
-                                add(INTENTS, cls + " ← " + stack());
+                                add(INTENTS, stamp() + " " + cls + " ← " + stack());
                             } catch (Throwable ignored) { }
                         }
                     });
@@ -135,7 +165,7 @@ public final class SaveFlowProbe {
                         @Override protected void beforeHookedMethod(MethodHookParam p) {
                             try {
                                 String cls = p.thisObject.getClass().getName();
-                                add(ACTIVITIES, cls + " ← " + stack());
+                                add(ACTIVITIES, stamp() + " " + cls + " ← " + stack());
                             } catch (Throwable ignored) { }
                         }
                     });
@@ -149,12 +179,17 @@ public final class SaveFlowProbe {
         return false;
     }
 
+    private static String stamp() {
+        long t = System.currentTimeMillis() - START;
+        return String.format(java.util.Locale.ROOT, "+%d:%02d", t / 60000, (t / 1000) % 60);
+    }
+
     private static String shortUri(Uri uri) {
         String s = String.valueOf(uri);
         return s.length() > 60 ? s.substring(0, 60) + "…" : s;
     }
 
-    /** 宿主栈帧，最多 6 层；一次只允许一个线程抓，避免递归风暴。 */
+    /** 宿主栈帧，最多 10 层（跳过钩子机械帧后）；一次只允许一个线程抓，避免递归风暴。 */
     private static String stack() {
         if (busy) return "(重入跳过)";
         busy = true;
@@ -165,9 +200,10 @@ public final class SaveFlowProbe {
             for (StackTraceElement e : st) {
                 String c = e.getClassName();
                 if (!hostClass(c)) continue;
+                if (isDispatch(e.getMethodName())) continue;
                 if (b.length() > 0) b.append(" ← ");
                 b.append(simple(c)).append('#').append(e.getMethodName());
-                if (++kept >= 6) break;
+                if (++kept >= 10) break;
             }
             return kept == 0 ? "(无宿主帧)" : b.toString();
         } catch (Throwable t) {
@@ -175,6 +211,11 @@ public final class SaveFlowProbe {
         } finally {
             busy = false;
         }
+    }
+
+    private static boolean isDispatch(String m) {
+        for (String d : DISPATCH_METHODS) if (m.equals(d)) return true;
+        return false;
     }
 
     private static boolean hostClass(String c) {
@@ -200,6 +241,7 @@ public final class SaveFlowProbe {
         r.put("界面 Activity", ACTIVITIES.isEmpty() ? "（无）" : join(ACTIVITIES));
         r.put("启动 Intent", INTENTS.isEmpty() ? "（无）" : join(INTENTS));
         r.put("全部 Toast", TOAST_ALL.isEmpty() ? "（无）" : join(TOAST_ALL));
+        r.put("媒体扫描 scanFile", SCANS.isEmpty() ? "（无）" : join(SCANS));
         return r;
     }
 
