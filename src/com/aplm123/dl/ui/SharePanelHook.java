@@ -25,6 +25,7 @@ import android.widget.TextView;
 
 import com.aplm123.dl.hooks.AwemeHook;
 import com.aplm123.dl.hooks.Diag;
+import com.aplm123.dl.ui.NativePanel;
 import com.aplm123.dl.hooks.Settings;
 import com.aplm123.dl.store.Config;
 import com.aplm123.dl.util.FloatBall;
@@ -134,7 +135,30 @@ public final class SharePanelHook {
         Diag.panelMatched(cls);
 
         try {
-            addRow(group, createSaveRow(group));
+            // v1.27：子树转储 + 接管原生下载 + 克隆行插到"举报/Not interested"之后
+            Diag.panelSubtree = NativePanel.subtreeDump(group);
+            NativePanel.hijackNativeDownload(group);
+
+            View anchor = LongPressMenu.findAnchorPublic(group, 0);
+            boolean placed = false;
+            if (anchor != null) {
+                ViewParent p = anchor.getParent();
+                if (p instanceof ViewGroup && p != group) {
+                    // 锚点在某个内部容器里：在该容器内克隆插到其后
+                    ViewGroup host = (ViewGroup) p;
+                    int at = host.indexOfChild(anchor) + 1;
+                    int n = 0;
+                    for (Actions.Item item : Actions.aweme(findActivity(group) != null
+                            ? findActivity(group) : group.getContext())) {
+                        View row = NativePanel.cloneRow(anchor, item.label, item.action);
+                        if (row == null) break;
+                        host.addView(row, Math.min(at + n, host.getChildCount()));
+                        n++;
+                    }
+                    placed = n > 0;
+                }
+            }
+            if (!placed) addRow(group, createSaveRow(group));   // 回落：原圆形横排
             synchronized (DONE) {
                 if (root != null) DONE.put(root, Boolean.TRUE);
             }

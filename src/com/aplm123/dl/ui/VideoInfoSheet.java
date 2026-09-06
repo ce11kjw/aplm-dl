@@ -191,6 +191,13 @@ public final class VideoInfoSheet {
         // 先建 Dialog 再补关闭钮：关闭要引用 dlg.dismiss()，
         // 而 floatDialog 需要 content 就绪 —— 顺序只能是 content → dialog → close → show
         final Dialog dlg = PanelKit.floatDialog(act, scroll, false);
+        // v1.27：用户要求视频信息卡缩小 —— floatDialog 是共享工厂（86%），
+        // 只在本卡 show 前覆写宽度为 76%
+        Window vw = dlg.getWindow();
+        if (vw != null) {
+            vw.setLayout((int) (act.getResources().getDisplayMetrics().widthPixels * 0.76f),
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
         TextView x = new TextView(act);
         x.setText("✕");
         x.setTextSize(16);

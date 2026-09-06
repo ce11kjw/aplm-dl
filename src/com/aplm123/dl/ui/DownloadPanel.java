@@ -204,6 +204,9 @@ public final class DownloadPanel {
         cLp.topMargin = (int) (18 * d);
         root.addView(cancel, cLp);
 
+        // v1.27 P0：补回 setContentView —— v1.17 改居中时这行丢失，
+        // Dialog 显示空内容 = "点下载没弹窗"的根因。
+        dlg.setContentView(root);
         // v1.17：贴底改居中悬浮卡（用户要求所有卡片统一居中）；
         // 不用 floatDialog：下载卡要长期持有 dlg 引用（hide/dismiss），
         // 而它在内部类里被引用，必须 final —— 就地补配置比绕开 final 简单

@@ -37,7 +37,7 @@ public final class Diag {
      * PackageInfo（Android 11+ 包可见性限制），只能编译期写死。
      * build.sh 会核对这里与 Manifest 是否一致，不一致直接拒绝出包。
      */
-    public static final String MODULE_VERSION = "1.26";
+    public static final String MODULE_VERSION = "1.27";
     public static final String MODULE_PACKAGE = "com.aplm123.dl";
 
     /** 模块被加载进宿主的时刻，用来判断"这份诊断是本次启动的吗"。 */
@@ -81,6 +81,11 @@ public final class Diag {
     public static volatile int lpInspected, lpMatched, lpInjected;
     /** v1.23：窗口被对方认领而让位的次数（两层按钮问题的观测点）。 */
     public static volatile int shareYield, lpYield;
+
+    /** v1.27：已接管的原生"下载/Save video"按钮数。 */
+    public static volatile int nativeHooked;
+    /** v1.27：最近一次命中面板的子树摘要（类名+文本+层级）。 */
+    public static volatile String panelSubtree = "-";
 
     /**
      * 面板观测记录（v1.25）：三个面板 hook 每次评估都记一条 ——
@@ -236,6 +241,9 @@ public final class Diag {
         lpr.put("让位给分享面板", lpYield + " 次");
         section(b, "长按菜单注入", lpr);
         section(b, "面板观测记录（最近12次）", panelObsRows());
+        Map<String, String> st = new LinkedHashMap<>();
+        st.put("子树", panelSubtree);
+        section(b, "命中面板子树（最近一次，定位原生结构）", st);
         section(b, "配置", configRows(ctx));
         section(b, "存储", storageRows(ctx));
         section(b, "结果统计", resultRows(ctx));
@@ -480,6 +488,7 @@ section(b, "作品缓存清单（分辨照片是否入缓存）", cacheRows());
         r.put("落点策略", lastInjectMode);
         r.put("让位给长按菜单", shareYield + " 次");
         r.put("功能格数", panelItems + " 个");
+        r.put("接管原生下载", nativeHooked + " 个");
         return r;
     }
 

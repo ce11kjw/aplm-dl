@@ -15,6 +15,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import com.aplm123.dl.hooks.Diag;
+import com.aplm123.dl.ui.NativePanel;
 
 import java.lang.reflect.Method;
 import java.util.HashSet;
@@ -90,15 +91,34 @@ public final class LongPressMenu {
         Diag.lpMatched(group.getClass().getName());
 
         try {
-            // v1.25：直接注入原始面板 —— 不再有包装容器（旧 box 让用户看到
-            // "贴上去的一块"）。7 行逐个 addView 进原生列表，与原生按钮
-            // 完全同级混排，视觉上就是面板自己的行。
-            int added = injectRows(group, group);
+            // v1.27：1:1 复刻 —— 找原生锚点行（"举报/Not interested"）克隆，
+            // 不再自建行（emoji+自定样式永远是"像但不是"）。
+            // 接管原生"下载/Save video"按钮（文字不变，点击=无水印下载）。
+            // 转储子树进诊断（用户问"能不能看到面板的 UI 代码"——
+            // 闭包无源码，运行时 View 树是等价物）。
+            Diag.panelSubtree = NativePanel.subtreeDump(group);
+            NativePanel.hijackNativeDownload(group);
+
+            java.util.List<Actions.Item> items = Actions.aweme(
+                    findActivity(group) != null ? findActivity(group) : group.getContext());
+            View anchor = findAnchor(group, 0);
+            int added = 0;
+            if (anchor != null && anchor.getParent() instanceof ViewGroup) {
+                ViewGroup host = (ViewGroup) anchor.getParent();
+                int at = host.indexOfChild(anchor) + 1;   // 锚点行下方
+                for (Actions.Item item : items) {
+                    View row = NativePanel.cloneRow(anchor, item.label, item.action);
+                    if (row == null) break;   // 克隆失败整体回落（injectRows）
+                    host.addView(row, at + added);
+                    added++;
+                }
+            }
             if (added == 0) {
-                // 命中的是外层壳：内容通常包在一层里，进壳找竖向列表
-                ViewParent p = group.getParent();
-                if (p instanceof ViewGroup) {
-                    added = injectRows(group, (ViewGroup) p);
+                // 回落：克隆不成 → 自绘列表行（v1.25 行为）
+                added = injectRows(group, group);
+                if (added == 0) {
+                    ViewParent p = group.getParent();
+                    if (p instanceof ViewGroup) added = injectRows(group, (ViewGroup) p);
                 }
             }
             if (added == 0) return;
@@ -137,6 +157,32 @@ public final class LongPressMenu {
             added++;
         }
         return added;
+    }
+
+    /** 分享面板也要找锚点 —— 包一层 public。 */
+    public static View findAnchorPublic(ViewGroup root, int depth) {
+        return findAnchor(root, depth);
+    }
+
+    /** 原生锚点行：克隆外观用的模板。取"举报/Not interested/Report"所在的行容器。 */
+    private static View findAnchor(ViewGroup root, int depth) {
+        if (depth > 6) return null;
+        for (int i = 0; i < root.getChildCount(); i++) {
+            View c = root.getChildAt(i);
+            if (c instanceof TextView) {
+                String t = String.valueOf(((TextView) c).getText());
+                if (t.contains("举报") || t.contains("Not interested") || t.contains("Report")) {
+                    ViewParent p = c.getParent();
+                    return (p instanceof ViewGroup && p != root)
+                            ? (View) p      // 行容器（TextView 外面那层）
+                            : root;
+                }
+            } else if (c instanceof ViewGroup) {
+                View r = findAnchor((ViewGroup) c, depth + 1);
+                if (r != null) return r;
+            }
+        }
+        return null;
     }
 
     private static void collect(View view, Set<String> out, int depth) {
