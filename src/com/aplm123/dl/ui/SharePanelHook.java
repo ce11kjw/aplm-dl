@@ -551,6 +551,7 @@ public final class SharePanelHook {
         // 量下原生行的尺寸/字号/字色。抓不到的（我们独有的功能）用手绘线条图标。
         final Map<String, Bitmap> icons = NativeCapture.grabIcons(panel);
         final NativeCapture.Style st = NativeCapture.sample(panel);
+        final int tint = NativeCapture.tintOf(icons);
         Diag.nativeIconCount = icons.size();
         Diag.nativeIconKeys = keysOf(icons);
         Diag.nativeStyle = st.ok
@@ -559,8 +560,9 @@ public final class SharePanelHook {
                 : "未量到（用默认值）";
 
         for (Actions.Item item : Actions.aweme(target)) {
-            View cell = PanelKit.circleItemNative(context, pickIcon(icons, item.label),
-                    item.emoji, item.label, dark, st, item.action);
+            // v1.37：icon 传 null —— 七个按钮一律自绘，深浅固定
+            View cell = PanelKit.circleItemNative(context, null,
+                    item.emoji, item.label, dark, st, tint, item.action);
             // 长按每个格子都出诊断菜单。挂在格子上而非只挂容器：
             // 格子自身 clickable，触摸被它消费，长按不会冒泡到父容器 ——
             // 只挂容器的话得正好戳到格子之间的缝隙才触发。

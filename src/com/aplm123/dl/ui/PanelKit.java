@@ -177,7 +177,7 @@ public final class PanelKit {
      * 尺寸/字号/字色优先用 NativeCapture.sample 量到的原生值。
      */
     public static View circleItemNative(Context ctx, Bitmap icon, String emoji, String label,
-                                        boolean dark, NativeCapture.Style st,
+                                        boolean dark, NativeCapture.Style st, int tint,
                                         final Runnable action) {
         float d = ctx.getResources().getDisplayMetrics().density;
 
@@ -217,12 +217,12 @@ public final class PanelKit {
             glyph = iv;
             glyphSize = Math.max(icon.getWidth(), icon.getHeight());
         } else {
-            // 抓不到（我们独有的功能）→ 加深圆底 + 手绘线条图标
-            cbg.setColor(dark ? CIRCLE_DARK_STRONG : CIRCLE_LIGHT_STRONG);
-            Bitmap v = vectorIcon(emojiKeyOf(label),
-                    st != null && st.ok && st.labelColor != 0
-                            ? st.labelColor : (dark ? DARK_PRIMARY : LIGHT_PRIMARY),
-                    (int) (circleSize * 0.52f));
+            // v1.37：一律自绘（不再复用抓来的原生图标 —— 那会让"下载视频"
+            // 在有/无原生下载按钮时长成两个样，用户反馈别扭）。
+            // 圆底用原生同款浅灰，描边色用原生图标实测平均色。
+            cbg.setColor(dark ? DARK_CIRCLE : LIGHT_CIRCLE);
+            int stroke = tint != 0 ? tint : (dark ? 0xffd0d0d5 : 0xff67676c);
+            Bitmap v = vectorIcon(emojiKeyOf(label), stroke, (int) (circleSize * 0.5f));
             if (v != null) {
                 ImageView iv = new ImageView(ctx);
                 iv.setImageBitmap(v);
@@ -291,9 +291,14 @@ public final class PanelKit {
                 c.drawLine(s * 0.49f, s * 0.68f, s * 0.49f, s * 0.28f, p);
                 c.drawLine(s * 0.49f, s * 0.28f, s * 0.72f, s * 0.34f, p);
             } else if ("video".equals(kind)) {
-                c.drawCircle(c0, c0, r, p);
-                c.drawLine(c0, c0 - r * 0.45f, c0, c0 + r * 0.45f, p);
-                c.drawLine(c0 - r * 0.4f, c0, c0 + r * 0.4f, c0, p);
+                // v1.37：原画的是"圆里加十字"（⊕），看着像"添加"而非"下载"。
+                // 改成通用下载符号：竖线 + 向下箭头 + 底部托盘。
+                c.drawLine(c0, s * 0.24f, c0, s * 0.56f, p);
+                c.drawLine(c0, s * 0.56f, s * 0.34f, s * 0.42f, p);
+                c.drawLine(c0, s * 0.56f, s * 0.66f, s * 0.42f, p);
+                c.drawLine(s * 0.28f, s * 0.72f, s * 0.28f, s * 0.62f, p);
+                c.drawLine(s * 0.28f, s * 0.72f, s * 0.72f, s * 0.72f, p);
+                c.drawLine(s * 0.72f, s * 0.72f, s * 0.72f, s * 0.62f, p);
             } else if ("info".equals(kind)) {
                 c.drawCircle(c0, c0, r, p);
                 c.drawCircle(c0, s * 0.34f, s * 0.035f, fill);

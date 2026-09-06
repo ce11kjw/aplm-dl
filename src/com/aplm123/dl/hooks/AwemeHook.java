@@ -222,27 +222,22 @@ public class AwemeHook {
     private static final long GRACE_MS = 1500L;
 
     private static Object pickCurrent() {
+        // v1.37：一律优先 lastSeen。
+        // ❌ 原逻辑视频优先 playingId —— 但值形状过滤 hook 了**所有**带 String
+        // 参的方法，预加载下一条时宿主也会调 setVideoID，playingId 因此常指向
+        // "下一条"。真机反馈：图片对（走 lastSeen）、视频错（走 playingId），
+        // 正好印证。lastSeen 是"最后被 getter 触碰的作品"，打开分享面板时
+        // 当前作品的 getter 必然刚跑过（面板要渲染它的数据），它才是屏幕上那条。
+        Object cur = lastSeen;
+        if (cur != null) {
+            Diag.pickReason = "lastSeen（优先）";
+            return cur;
+        }
         String playing = PlayerTracker.playingId();
         Object hit = (playing == null) ? null : CACHE.get(playing);
-        long pAt = PlayerTracker.playingAt();
-        long sAt = lastSeenAt;
-
-        // getter 明显比播放器更新 → 当前不是在播视频（照片/图集）
-        if (lastSeen != null && sAt > pAt + GRACE_MS) {
-            Diag.pickReason = "getter 更新(" + (sAt - pAt) + "ms) → lastSeen";
-            return lastSeen;
-        }
-        if (hit != null) {
-            Diag.pickReason = "playingId 命中 CACHE";
-            return hit;
-        }
-        if (playing != null) {
-            Diag.pickReason = "playingId 未命中 CACHE → lastSeen";
-            XposedBridge.log(TAG + ": 播放中 " + playing + " 不在缓存，退回最后见到的");
-        } else {
-            Diag.pickReason = "播放器无值 → lastSeen";
-        }
-        return lastSeen;
+        Diag.pickReason = hit != null ? "lastSeen 为空 → playingId 兜底命中"
+                                      : "lastSeen 与 playingId 均无";
+        return hit;
     }
 
     /**
@@ -728,11 +723,11 @@ public class AwemeHook {
         if (aweme == null) { toast(ctx, "还没读到作品数据，滑一下再试"); return; }
         java.util.List<AwemeModel.Item> items = null;
         try { items = AwemeModel.images(aweme); } catch (Throwable ignored) { }
-        if (items == null || items.size() <= 1 || !(ctx instanceof android.app.Activity)) {
+        final android.app.Activity act = activityOf(ctx);
+        if (items == null || items.size() <= 1 || act == null) {
             saveCurrent(ctx);
             return;
         }
-        final android.app.Activity act = (android.app.Activity) ctx;
         final java.util.List<AwemeModel.Item> list = items;
         final String id = AwemeModel.awemeId(aweme);
         new android.os.Handler(android.os.Looper.getMainLooper()).post(new Runnable() {
@@ -765,10 +760,26 @@ public class AwemeHook {
         });
     }
 
+    /**
+     * 从任意 Context 解析出 Activity。
+     * v1.37：分享面板是 Dialog，其 View 的 context 是 ContextThemeWrapper，
+     * `ctx instanceof Activity` 为 false → 挂球直接被跳过，用户"没看到悬浮球"。
+     */
+    private static android.app.Activity activityOf(Context c) {
+        while (c instanceof android.content.ContextWrapper) {
+            if (c instanceof android.app.Activity) return (android.app.Activity) c;
+            Context base = ((android.content.ContextWrapper) c).getBaseContext();
+            if (base == c) break;
+            c = base;
+        }
+        return null;
+    }
+
     /** 下载结束后拆临时球。诊断球开着就不拆。 */
     private static void releaseProgressBall(final Context ctx, long delay, final boolean mine) {
-        if (!mine || !(ctx instanceof android.app.Activity)) return;
-        final android.app.Activity a = (android.app.Activity) ctx;
+        if (!mine) return;
+        final android.app.Activity a = activityOf(ctx);
+        if (a == null) return;
         new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
             @Override public void run() {
                 try {
@@ -812,8 +823,7 @@ public class AwemeHook {
             //（用户参照图：球上红弧 + 百分比）。
             String name = Hosts.current().filePrefix + id + ".mp4";
             Progress.begin(name, "Movies/aplm-dl/" + name);
-            ballMine = FloatBall.attachForProgress(
-                    ctx instanceof android.app.Activity ? (android.app.Activity) ctx : null);
+            ballMine = FloatBall.attachForProgress(activityOf(ctx));
             byte[] data = Media.fetch(url, Hosts.current().referer, true);
             Media.saveVideo(ctx, name, data);
             Progress.finish("Movies/aplm-dl/" + name);

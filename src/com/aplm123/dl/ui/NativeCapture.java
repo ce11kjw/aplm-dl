@@ -99,6 +99,31 @@ public final class NativeCapture {
         return true;
     }
 
+    /**
+     * 原生图标的平均不透明色 —— 我们自绘图标的描边色用它，
+     * 保证深浅与原生一致（v1.36 用了纯黑 #ff000000，比原生深，用户反馈"别扭"）。
+     * 抓不到时返回 0，调用方用默认灰。
+     */
+    public static int tintOf(java.util.Map<String, Bitmap> icons) {
+        long sr = 0, sg = 0, sb = 0, cnt = 0;
+        for (Bitmap b : icons.values()) {
+            if (b == null || b.isRecycled()) continue;
+            int w = b.getWidth(), h = b.getHeight();
+            for (int y = 0; y < h; y += 3) {
+                for (int x = 0; x < w; x += 3) {
+                    try {
+                        int c = b.getPixel(x, y);
+                        if (Color.alpha(c) < 200) continue;
+                        sr += Color.red(c); sg += Color.green(c); sb += Color.blue(c); cnt++;
+                    } catch (Throwable ignored) { }
+                }
+            }
+            if (cnt > 4000) break;
+        }
+        if (cnt == 0) return 0;
+        return 0xff000000 | ((int) (sr / cnt) << 16) | ((int) (sg / cnt) << 8) | (int) (sb / cnt);
+    }
+
     /** 量第一个像样的原生行：图标尺寸、标签字号字色、行内边距。 */
     public static Style sample(ViewGroup panel) {
         Style[] hold = new Style[1];
