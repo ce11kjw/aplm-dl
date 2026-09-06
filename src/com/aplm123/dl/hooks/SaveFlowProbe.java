@@ -1,0 +1,183 @@
+package com.aplm123.dl.hooks;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.content.ContentValues;
+import android.content.Context;
+import android.net.Uri;
+import android.os.Bundle;
+import android.provider.MediaStore;
+import android.widget.Toast;
+
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
+
+import de.robv.android.xposed.XC_MethodHook;
+import de.robv.android.xposed.XposedBridge;
+import de.robv.android.xposed.XposedHelpers;
+import de.robv.android.xposed.callbacks.XC_LoadPackage;
+
+/**
+ * v1.42：只观测，不接线。
+ *
+ * 目的：把 TikTok **自己的**保存流程涉及的类与方法记进诊断报告。
+ * 用户要求「选择照片」调用原生那个弹窗，而原生弹窗的入口、以及它
+ * 确认后走的带水印保存路径，类名全部混淆且未实证 —— 按项目规矩
+ * 不猜，先用一次真实操作换一份事实清单。
+ *
+ * 四个钩子都是**稀有事件**（入库、弹 Toast、显示对话框、起 Activity），
+ * 不在热路径上，抓栈的开销可以接受。
+ */
+public final class SaveFlowProbe {
+
+    private static final String TAG = "aplm-dl/saveflow";
+
+    /** 只记宿主自己的栈帧，框架与我们的帧没有信息量。 */
+    private static final String[] HOST_PREFIXES = {
+        "com.zhiliaoapp.musically", "com.ss.android", "com.tiktok",
+        "com.bytedance", "com.byted.kylin", "com.ss.",
+    };
+
+    /** 与保存有关的提示词，命中才抓栈（Toast 每秒可能很多次）。 */
+    private static final String[] SAVE_WORDS = {
+        "保存", "已存", "相册", "Saved", "saved", "Save", "download", "Download", "下载",
+    };
+
+    private static final Set<String> MEDIA = new LinkedHashSet<>();
+    private static final Set<String> TOASTS = new LinkedHashSet<>();
+    private static final Set<String> DIALOGS = new LinkedHashSet<>();
+    private static final Set<String> ACTIVITIES = new LinkedHashSet<>();
+    private static volatile boolean busy;
+
+    private SaveFlowProbe() {}
+
+    public static synchronized void install(XC_LoadPackage.LoadPackageParam lpp) {
+        try {
+            XposedHelpers.findAndHookMethod("android.content.ContentResolver",
+                    lpp.classLoader, "insert", Uri.class, ContentValues.class,
+                    new XC_MethodHook() {
+                        @Override protected void afterHookedMethod(MethodHookParam p) {
+                            try {
+                                Uri uri = (Uri) p.args[0];
+                                if (uri == null || uri.getAuthority() == null) return;
+                                if (!uri.getAuthority().contains("media")) return;
+                                ContentValues v = (ContentValues) p.args[1];
+                                String name = v == null ? "-" : String.valueOf(v.get(MediaStore.MediaColumns.DISPLAY_NAME));
+                                String mime = v == null ? "-" : String.valueOf(v.get(MediaStore.MediaColumns.MIME_TYPE));
+                                add(MEDIA, shortUri(uri) + " · " + name + " · " + mime + "\n      ← " + stack());
+                            } catch (Throwable ignored) { }
+                        }
+                    });
+        } catch (Throwable t) { Diag.error("probe.insert", t); }
+
+        try {
+            XposedHelpers.findAndHookMethod(Toast.class, "makeText",
+                    Context.class, CharSequence.class, int.class,
+                    new XC_MethodHook() {
+                        @Override protected void beforeHookedMethod(MethodHookParam p) {
+                            try {
+                                CharSequence cs = (CharSequence) p.args[1];
+                                if (cs == null) return;
+                                String s = cs.toString();
+                                if (!containsSaveWord(s)) return;
+                                add(TOASTS, s + " ← " + stack());
+                            } catch (Throwable ignored) { }
+                        }
+                    });
+        } catch (Throwable t) { Diag.error("probe.toast", t); }
+
+        try {
+            XposedHelpers.findAndHookMethod(Dialog.class, "show", new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam p) {
+                    try {
+                        String cls = p.thisObject.getClass().getName();
+                        add(DIALOGS, cls + " ← " + stack());
+                    } catch (Throwable ignored) { }
+                }
+            });
+        } catch (Throwable t) { Diag.error("probe.dialog", t); }
+
+        try {
+            XposedHelpers.findAndHookMethod(Activity.class, "onCreate", Bundle.class,
+                    new XC_MethodHook() {
+                        @Override protected void beforeHookedMethod(MethodHookParam p) {
+                            try {
+                                String cls = p.thisObject.getClass().getName();
+                                add(ACTIVITIES, cls + " ← " + stack());
+                            } catch (Throwable ignored) { }
+                        }
+                    });
+        } catch (Throwable t) { Diag.error("probe.activity", t); }
+
+        XposedBridge.log(TAG + ": installed");
+    }
+
+    private static boolean containsSaveWord(String s) {
+        for (String w : SAVE_WORDS) if (s.contains(w)) return true;
+        return false;
+    }
+
+    private static String shortUri(Uri uri) {
+        String s = String.valueOf(uri);
+        return s.length() > 60 ? s.substring(0, 60) + "…" : s;
+    }
+
+    /** 宿主栈帧，最多 6 层；一次只允许一个线程抓，避免递归风暴。 */
+    private static String stack() {
+        if (busy) return "(重入跳过)";
+        busy = true;
+        try {
+            StringBuilder b = new StringBuilder();
+            StackTraceElement[] st = Thread.currentThread().getStackTrace();
+            int kept = 0;
+            for (StackTraceElement e : st) {
+                String c = e.getClassName();
+                if (!hostClass(c)) continue;
+                if (c.startsWith("com.aplm123.dl")) continue;
+                if (b.length() > 0) b.append(" ← ");
+                b.append(simple(c)).append('#').append(e.getMethodName());
+                if (++kept >= 6) break;
+            }
+            return kept == 0 ? "(无宿主帧)" : b.toString();
+        } catch (Throwable t) {
+            return "(抓栈失败)";
+        } finally {
+            busy = false;
+        }
+    }
+
+    private static boolean hostClass(String c) {
+        for (String p : HOST_PREFIXES) if (c.startsWith(p)) return true;
+        return false;
+    }
+
+    private static String simple(String cls) {
+        int i = cls.lastIndexOf('.');
+        return i > 0 ? cls.substring(i + 1) : cls;
+    }
+
+    private static synchronized void add(Set<String> set, String line) {
+        if (set.size() >= 25) return;
+        set.add(line);
+    }
+
+    public static synchronized Map<String, String> rows() {
+        Map<String, String> r = new java.util.LinkedHashMap<>();
+        r.put("入库 insert", MEDIA.isEmpty() ? "（无）" : join(MEDIA));
+        r.put("保存类 Toast", TOASTS.isEmpty() ? "（无）" : join(TOASTS));
+        r.put("对话框 Dialog", DIALOGS.isEmpty() ? "（无）" : join(DIALOGS));
+        r.put("界面 Activity", ACTIVITIES.isEmpty() ? "（无）" : join(ACTIVITIES));
+        return r;
+    }
+
+    private static String join(Set<String> set) {
+        StringBuilder b = new StringBuilder();
+        for (String s : set) {
+            if (b.length() > 0) b.append("\n  ");
+            b.append(s);
+            if (b.length() > 1800) { b.append("\n  …"); break; }
+        }
+        return b.toString();
+    }
+}

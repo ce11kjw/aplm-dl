@@ -1,6 +1,7 @@
 package com.aplm123.dl;
 
 import com.aplm123.dl.hooks.AwemeHook;
+import com.aplm123.dl.hooks.SaveFlowProbe;
 import com.aplm123.dl.hooks.Diag;
 import com.aplm123.dl.hooks.HostVersions;
 import com.aplm123.dl.hooks.Hosts;
@@ -39,6 +40,7 @@ public final class MainHook implements IXposedHookLoadPackage, IXposedHookZygote
         Diag.host = lpp.packageName;
         try {
             AwemeHook.install(lpp);
+            SaveFlowProbe.install(lpp);   // v1.42 只观测
             XposedBridge.log(TAG + ": ready " + lpp.packageName);
         } catch (Throwable t) {
             Diag.error("install", t);
