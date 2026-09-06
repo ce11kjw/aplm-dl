@@ -3,11 +3,15 @@ package com.aplm123.dl.hooks;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.ContentValues;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.MediaStore;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import java.util.LinkedHashSet;
@@ -64,6 +68,12 @@ public final class SaveFlowProbe {
         "保存", "已存", "相册", "Saved", "saved", "Save", "download", "Download", "下载",
     };
 
+    /** 自绘提示里常见的结果词 —— TikTok 的提示不走 Toast.makeText，只 hook 系统 Toast 会全漏。 */
+    private static final String[] NOTICE_WORDS = {
+        "保存", "已存", "相册", "失败", "无法", "不支持", "禁止", "下载",
+        "Saved", "saved", "Save", "Failed", "failed", "Unable", "not allowed", "Download",
+    };
+
     private static final Set<String> MEDIA = new LinkedHashSet<>();
     private static final Set<String> TOASTS = new LinkedHashSet<>();
     private static final Set<String> DIALOGS = new LinkedHashSet<>();
@@ -71,6 +81,8 @@ public final class SaveFlowProbe {
     private static final Set<String> TOAST_ALL = new LinkedHashSet<>();
     private static final Set<String> INTENTS = new LinkedHashSet<>();
     private static final Set<String> SCANS = new LinkedHashSet<>();
+    private static final Set<String> WINDOWS = new LinkedHashSet<>();
+    private static final Set<String> CPC = new LinkedHashSet<>();
     private static volatile boolean busy;
     private static final long START = System.currentTimeMillis();
 
@@ -124,6 +136,42 @@ public final class SaveFlowProbe {
             });
         } catch (Throwable t) { Diag.error("probe.dialog", t); }
 
+        // v1.46 ①：TikTok 的提示是自绘窗口，不走 Toast.makeText —— 只 hook 系统
+        // Toast 会一条都抓不到。改在窗口添加处抓：子树里出现结果词就记文本+栈。
+        try {
+            XposedHelpers.findAndHookMethod("android.view.WindowManagerGlobal",
+                    lpp.classLoader, "addView", View.class,
+                    ViewGroup.LayoutParams.class, android.view.WindowManager.LayoutParams.class,
+                    new XC_MethodHook() {
+                        @Override protected void beforeHookedMethod(MethodHookParam p) {
+                            try {
+                                String t = firstText((View) p.args[0], 0);
+                                if (t == null || !containsNotice(t)) return;
+                                add(WINDOWS, stamp() + " 「" + t + "」 ← " + stack());
+                            } catch (Throwable ignored) { }
+                        }
+                    });
+        } catch (Throwable t) { Diag.error("probe.window", t); }
+
+        // v1.46 ②：走 ContentProviderClient 的入库不经过 ContentResolver.insert，
+        // 上一版那条钩子抓不到。
+        try {
+            XposedHelpers.findAndHookMethod("android.content.ContentProviderClient",
+                    lpp.classLoader, "insert", Uri.class, ContentValues.class,
+                    new XC_MethodHook() {
+                        @Override protected void afterHookedMethod(MethodHookParam p) {
+                            try {
+                                Uri uri = (Uri) p.args[0];
+                                if (uri == null || uri.getAuthority() == null) return;
+                                if (!uri.getAuthority().contains("media")) return;
+                                ContentValues v = (ContentValues) p.args[1];
+                                String name = v == null ? "-" : String.valueOf(v.get(MediaStore.MediaColumns.DISPLAY_NAME));
+                                add(CPC, stamp() + " " + shortUri(uri) + " · " + name + "\n      ← " + stack());
+                            } catch (Throwable ignored) { }
+                        }
+                    });
+        } catch (Throwable t) { Diag.error("probe.cpc", t); }
+
         try {
             XposedHelpers.findAndHookMethod("android.media.MediaScannerConnection",
                     lpp.classLoader, "scanFile",
@@ -141,6 +189,23 @@ public final class SaveFlowProbe {
                         }
                     });
         } catch (Throwable t) { Diag.error("probe.scan", t); }
+
+        // v1.46 ③：scanFile 还有两个重载，只 hook 四参那个会漏
+        try {
+            XposedHelpers.findAndHookMethod("android.media.MediaScannerConnection",
+                    lpp.classLoader, "scanFile",
+                    Context.class, String[].class, String[].class, ContentResolver.class,
+                    "android.media.MediaScannerConnection$OnScanCompletedListener",
+                    new XC_MethodHook() {
+                        @Override protected void beforeHookedMethod(MethodHookParam p) {
+                            try {
+                                String[] f = (String[]) p.args[1];
+                                if (f == null || f.length == 0) return;
+                                add(SCANS, stamp() + " " + f[0] + " ← " + stack());
+                            } catch (Throwable ignored) { }
+                        }
+                    });
+        } catch (Throwable t) { Diag.error("probe.scan2", t); }
 
         try {
             XposedHelpers.findAndHookMethod(Activity.class, "startActivity",
@@ -172,6 +237,29 @@ public final class SaveFlowProbe {
         } catch (Throwable t) { Diag.error("probe.activity", t); }
 
         XposedBridge.log(TAG + ": installed");
+    }
+
+    private static boolean containsNotice(String s) {
+        for (String w : NOTICE_WORDS) if (s.contains(w)) return true;
+        return false;
+    }
+
+    /** 视图子树里第一个非空文本（限深 4，窗口都很浅）。 */
+    private static String firstText(View v, int depth) {
+        if (v == null || depth > 4) return null;
+        if (v instanceof TextView) {
+            CharSequence t = ((TextView) v).getText();
+            if (t != null && t.length() > 0) return t.toString().trim();
+            return null;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                String t = firstText(g.getChildAt(i), depth + 1);
+                if (t != null) return t;
+            }
+        }
+        return null;
     }
 
     private static boolean containsSaveWord(String s) {
@@ -242,6 +330,8 @@ public final class SaveFlowProbe {
         r.put("启动 Intent", INTENTS.isEmpty() ? "（无）" : join(INTENTS));
         r.put("全部 Toast", TOAST_ALL.isEmpty() ? "（无）" : join(TOAST_ALL));
         r.put("媒体扫描 scanFile", SCANS.isEmpty() ? "（无）" : join(SCANS));
+        r.put("自绘提示窗口", WINDOWS.isEmpty() ? "（无）" : join(WINDOWS));
+        r.put("入库 ProviderClient", CPC.isEmpty() ? "（无）" : join(CPC));
         return r;
     }
 
