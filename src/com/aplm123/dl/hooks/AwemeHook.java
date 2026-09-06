@@ -333,8 +333,12 @@ public class AwemeHook {
                             // 这与 v1.4 修掉的死锁同型（入口自身依赖被诊断的对象），
                             // 我在 v1.8 又亲手造了一个。改用 active()：
                             // 只在 CONNECTING/RUNNING 时开卡片。
+                            // v1.36：视频下载只显示球上百分比，点球不再弹卡片
+                            //（用户要求）。下载中点击给一句进度提示即可。
                             if (Progress.active()) {
-                                DownloadPanel.show(a);
+                                DiagUi.toast(a, Progress.stateText() + " " + Progress.percent()
+                                        + "% · " + Progress.humanBytes(Progress.done())
+                                        + " / " + Progress.humanBytes(Progress.total()));
                             } else {
                                 DiagUi.showReport(a);
                             }
@@ -713,6 +717,67 @@ public class AwemeHook {
     }
 
     /** 保存当前作品。下载在后台线程做。 */
+    /**
+     * v1.36 统一下载入口（我们加的按钮 + 接管的原生按钮都走这里）。
+     *
+     * 多图作品先弹「选择照片」——原生下载图片也是先选再存，
+     * 用户明确要求保留这个选择环节；单图/视频直接下。
+     */
+    public static void saveCurrentUnified(final Context ctx) {
+        final Object aweme = pickCurrent();
+        if (aweme == null) { toast(ctx, "还没读到作品数据，滑一下再试"); return; }
+        java.util.List<AwemeModel.Item> items = null;
+        try { items = AwemeModel.images(aweme); } catch (Throwable ignored) { }
+        if (items == null || items.size() <= 1 || !(ctx instanceof android.app.Activity)) {
+            saveCurrent(ctx);
+            return;
+        }
+        final android.app.Activity act = (android.app.Activity) ctx;
+        final java.util.List<AwemeModel.Item> list = items;
+        final String id = AwemeModel.awemeId(aweme);
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(new Runnable() {
+            @Override public void run() {
+                try {
+                    String[] opts = new String[list.size() + 1];
+                    for (int i = 0; i < list.size(); i++) opts[i] = "照片 " + (i + 1);
+                    opts[list.size()] = "全部";
+                    new android.app.AlertDialog.Builder(act)
+                        .setTitle("选择照片")
+                        .setItems(opts, new android.content.DialogInterface.OnClickListener() {
+                            @Override public void onClick(android.content.DialogInterface d, int w) {
+                                final int which = w;
+                                new Thread(new Runnable() {
+                                    @Override public void run() {
+                                        java.util.List<AwemeModel.Item> pick =
+                                                which >= list.size() ? list
+                                                : java.util.Collections.singletonList(list.get(which));
+                                        saveItems(ctx, aweme, id, pick);
+                                    }
+                                }, "aplm-dl-photo").start();
+                            }
+                        })
+                        .show();
+                } catch (Throwable t) {
+                    Diag.error("pickPhoto", t);
+                    saveCurrent(ctx);   // 弹框失败兜底：全下
+                }
+            }
+        });
+    }
+
+    /** 下载结束后拆临时球。诊断球开着就不拆。 */
+    private static void releaseProgressBall(final Context ctx, long delay, final boolean mine) {
+        if (!mine || !(ctx instanceof android.app.Activity)) return;
+        final android.app.Activity a = (android.app.Activity) ctx;
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
+            @Override public void run() {
+                try {
+                    if (!Settings.diagBall(a)) FloatBall.detach(a);
+                } catch (Throwable ignored) { }
+            }
+        }, delay);
+    }
+
     public static void saveCurrent(final Context ctx) {
         final Object aweme = pickCurrent();
         if (aweme == null) {
@@ -726,6 +791,7 @@ public class AwemeHook {
 
     private static void doSave(Context ctx, Object aweme) {
         String id = AwemeModel.awemeId(aweme);
+        boolean ballMine = false;
         try {
             List<AwemeModel.Item> items = AwemeModel.images(aweme);
             if (!items.isEmpty()) {
@@ -742,19 +808,24 @@ public class AwemeHook {
             if (url == null) throw new Exception("没找到视频地址");
             Diag.lastVideoUrl = url;
 
-            // 进度：begin 之后悬浮球的环开始转，卡片显示"连接中"
+            // v1.36：视频下载**不弹卡片**，只挂悬浮球显示百分比
+            //（用户参照图：球上红弧 + 百分比）。
             String name = Hosts.current().filePrefix + id + ".mp4";
             Progress.begin(name, "Movies/aplm-dl/" + name);
-            DownloadPanel.show(ctx);
+            ballMine = FloatBall.attachForProgress(
+                    ctx instanceof android.app.Activity ? (android.app.Activity) ctx : null);
             byte[] data = Media.fetch(url, Hosts.current().referer, true);
             Media.saveVideo(ctx, name, data);
             Progress.finish("Movies/aplm-dl/" + name);
+            releaseProgressBall(ctx, 1500L, ballMine);   // 留 1.5s 让人看到 100%
+            ballMine = false;
 
             Diag.lastSave = "视频 " + id;
             Diag.saved(true);
             toast(ctx, "已保存：" + brief(aweme));
         } catch (Throwable t) {
             Progress.fail(t.getMessage());
+            releaseProgressBall(ctx, 0L, ballMine);
             Diag.error("save", t);
             Diag.saved(false);
             XposedBridge.log(TAG + ": save failed " + t);

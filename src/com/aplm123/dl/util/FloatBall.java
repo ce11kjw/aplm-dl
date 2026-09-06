@@ -70,6 +70,22 @@ public final class FloatBall {
         ball.bringToFront();
     }
 
+    /**
+     * 下载期间临时挂球（v1.36）—— 诊断球设置关着也挂，让视频下载
+     * 只显示球上的百分比而不弹卡片。返回 true 表示本次是新挂的，
+     * 调用方据此决定下载结束后拆不拆（诊断球开着时不能拆）。
+     */
+    public static boolean attachForProgress(Activity act) {
+        ViewGroup root = decor(act);
+        if (root == null) return false;
+        if (root.findViewWithTag(TAG_KEY) != null) return false;   // 球已在
+        final Runnable noop = new Runnable() {
+            @Override public void run() { }
+        };
+        attach(act, noop, noop);
+        return true;
+    }
+
     /** 关掉开关时移除。找不到就什么都不做。 */
     public static void detach(Activity act) {
         ViewGroup root = decor(act);

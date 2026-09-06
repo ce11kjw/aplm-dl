@@ -121,6 +121,11 @@ public final class SharePanelHook {
         Diag.panelMatched(group.getClass().getName());
 
         try {
+            // v1.36：接管原生「下载 / Save video / 保存至相册」按钮 ——
+            // 文字图标位置全不动，只换点击：走统一入口
+            //（视频→球进度；多图→先弹选择照片）。
+            Diag.nativeHooked = hijackNativeDownload(group);
+
             addRow(group, createSaveRow(group));
             synchronized (DONE) {
                 if (root != null) DONE.put(root, Boolean.TRUE);
@@ -425,6 +430,60 @@ public final class SharePanelHook {
             if (b.length() > 120) { b.append(" …"); break; }
         }
         return b.toString();
+    }
+
+    /**
+     * 接管原生下载按钮：找文本命中的 TextView → 沿 parent 链向上找最近
+     * 可点击容器 → 换 onClick。真机日志证实 TikTok 长按面板下载项叫
+     * 「保存至相册」、文字在 TuxTextView 里而可点击在外层容器 ——
+     * 所以必须向上找，不能只判 TextView 自身 clickable。
+     */
+    private static int hijackNativeDownload(ViewGroup root) {
+        java.util.Set<View> seen = new java.util.HashSet<>();
+        int[] n = {0};
+        hijack(root, seen, n, 0);
+        return n[0];
+    }
+
+    private static final String[] DL_WORDS = {
+        "下载", "Save video", "保存至相册", "保存本地",
+    };
+
+    private static void hijack(ViewGroup g, java.util.Set<View> seen, int[] n, int depth) {
+        if (depth > 8) return;
+        for (int i = 0; i < g.getChildCount(); i++) {
+            View c = g.getChildAt(i);
+            if (c == null || !seen.add(c)) continue;
+            if (c instanceof TextView) {
+                String t = String.valueOf(((TextView) c).getText()).trim();
+                boolean hit = false;
+                for (String w : DL_WORDS) if (t.equals(w) || t.contains(w)) { hit = true; break; }
+                if (hit) {
+                    View target = clickableUp(c);
+                    if (target != null && target.findViewWithTag(MARK) == null
+                            && !MARK.equals(target.getTag())) {
+                        target.setOnClickListener(new View.OnClickListener() {
+                            @Override public void onClick(View v) {
+                                AwemeHook.saveCurrentUnified(v.getContext());
+                            }
+                        });
+                        n[0]++;
+                    }
+                    continue;
+                }
+            }
+            if (c instanceof ViewGroup) hijack((ViewGroup) c, seen, n, depth + 1);
+        }
+    }
+
+    private static View clickableUp(View from) {
+        View v = from;
+        for (int i = 0; i < 4 && v != null; i++) {
+            if (v.isClickable()) return v;
+            ViewParent p = v.getParent();
+            v = (p instanceof View) ? (View) p : null;
+        }
+        return from.isClickable() ? from : null;
     }
 
     private static View createSaveRow(final ViewGroup panel) {

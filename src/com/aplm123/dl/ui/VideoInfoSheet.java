@@ -194,7 +194,7 @@ public final class VideoInfoSheet {
             w.setGravity(Gravity.CENTER);
             w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             w.setDimAmount(0.45f);
-            w.setLayout((int) (act.getResources().getDisplayMetrics().widthPixels * 0.86f),
+            w.setLayout((int) (act.getResources().getDisplayMetrics().widthPixels * 0.68f),   // v1.36 用户要求再缩小
                     ViewGroup.LayoutParams.WRAP_CONTENT);
         }
         dlg.show();

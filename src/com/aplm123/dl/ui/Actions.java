@@ -46,7 +46,9 @@ public final class Actions {
             @Override public void run() { AwemeHook.saveMusic(ctx); }
         }));
         out.add(new Item("video", "🪖", "下载视频", new Runnable() {
-            @Override public void run() { AwemeHook.saveCurrent(ctx); }
+            // v1.36：走统一入口 —— 多图作品先弹「选择照片」，
+            // 与原生下载图片的行为一致（用户要求）。
+            @Override public void run() { AwemeHook.saveCurrentUnified(ctx); }
         }));
         out.add(new Item("info", "😍", "视频信息", new Runnable() {
             @Override public void run() { VideoInfoSheet.show(ctx); }
