@@ -37,7 +37,7 @@ public final class Diag {
      * PackageInfo（Android 11+ 包可见性限制），只能编译期写死。
      * build.sh 会核对这里与 Manifest 是否一致，不一致直接拒绝出包。
      */
-    public static final String MODULE_VERSION = "1.42";
+    public static final String MODULE_VERSION = "1.43";
     public static final String MODULE_PACKAGE = "com.aplm123.dl";
 
     /** 模块被加载进宿主的时刻，用来判断"这份诊断是本次启动的吗"。 */
@@ -135,6 +135,9 @@ public final class Diag {
     public static volatile long getterCalls;
     public static volatile long idReflects;
     public static volatile long playerCalls;
+
+    /** v1.43：探测模式状态。 */
+    public static volatile String probeMode = "关";
 
     /**
      * 错误环形缓冲。
@@ -489,6 +492,13 @@ section(b, "作品缓存清单（分辨照片是否入缓存）", cacheRows());
         r.put("保存失败", saveFail + " 次");
         r.put("最近保存", lastSave);
         r.put("图片实际格式", lastFormat);
+        // v1.41 就埋了这三个计数器字段，但报告行一直没加上——
+        // 补丁里的 if 'getter 调用' not in s 被字段注释里的同名词命中，
+        // 直接跳过了插入。计数在跑、日志看不到，等于没测。
+        r.put("getter 调用", getterCalls + " 次");
+        r.put("其中反射读 id", idReflects + " 次（应远小于上一行）");
+        r.put("播放器 setter 调用", playerCalls + " 次");
+        r.put("探测模式", probeMode);
         r.put("最近错误", lastError);
         try {
             r.put("插眼记录", Ward.dao(ctx).count() + " 条");

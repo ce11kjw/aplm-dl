@@ -109,6 +109,14 @@ public final class SharePanelHook {
 
     private static void inspect(ViewGroup group) {
         if (!group.isShown() || group.getWidth() == 0 || group.getHeight() == 0) return;
+        // v1.43 探测模式：完全不碰宿主的面板 —— 不接管原生下载、不注入我们的按钮。
+        // 否则点"原生下载"执行的是我们的代码，SaveFlowProbe 采到的入库全是我们
+        // 自己发起的，原生选择照片弹窗也不会出现，探测等于白做。
+        if (com.aplm123.dl.hooks.Settings.probeMode(group.getContext())) {
+            Diag.probeMode = "开（未注入未接管）";
+            return;
+        }
+        if (!"开（未注入未接管）".equals(Diag.probeMode)) Diag.probeMode = "关";
         if (group.getChildCount() < 2 || group.findViewWithTag(MARK) != null) return;
 
         View root = group.getRootView();
