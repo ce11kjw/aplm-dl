@@ -203,15 +203,15 @@ public final class DownloadPanel {
         cLp.topMargin = (int) (18 * d);
         root.addView(cancel, cLp);
 
-        // 贴底（Dyyds 图2 样式），补上此前缺的背景压暗；
+        // v1.17：贴底改居中悬浮卡（用户要求所有卡片统一居中）；
         // 不用 floatDialog：下载卡要长期持有 dlg 引用（hide/dismiss），
         // 而它在内部类里被引用，必须 final —— 就地补配置比绕开 final 简单
         Window w = dlg.getWindow();
         if (w != null) {
             w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x00000000));
-            w.setGravity(Gravity.BOTTOM);
+            w.setGravity(Gravity.CENTER);
             w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            w.setDimAmount(0.35f);
+            w.setDimAmount(0.45f);
             w.setLayout((int) (act.getResources().getDisplayMetrics().widthPixels * 0.86f),
                     ViewGroup.LayoutParams.WRAP_CONTENT);
         }

@@ -159,6 +159,12 @@ public final class PanelKit {
      */
     public static View circleItem(Context ctx, String emoji, String label,
                                   boolean dark, final Runnable action) {
+        return circleItem(ctx, emoji, label, dark, 0, action);
+    }
+
+    /** tint ≠ 0 时圆格底色用半透明同色相 —— 每个功能一个色相，一眼区分。 */
+    public static View circleItem(Context ctx, String emoji, String label,
+                                  boolean dark, int tint, final Runnable action) {
         float d = ctx.getResources().getDisplayMetrics().density;
 
         LinearLayout col = new LinearLayout(ctx);
@@ -170,12 +176,16 @@ public final class PanelKit {
 
         TextView circle = new TextView(ctx);
         circle.setText(emoji);
-        circle.setTextSize(22);
+        // v1.17：26sp / 54dp —— 用户要"饱满一点"，旧 22/48 偏小气
+        circle.setTextSize(26);
         circle.setGravity(Gravity.CENTER);
-        int size = (int) (48 * d);
+        int size = (int) (54 * d);
         GradientDrawable cbg = new GradientDrawable();
         cbg.setShape(GradientDrawable.OVAL);
-        cbg.setColor(dark ? DARK_CIRCLE : LIGHT_CIRCLE);
+        // v1.17：专属色相的半透明底，替换统一灰格 —— 与 Dyyds 区分
+        cbg.setColor(tint != 0
+                ? ((dark ? 0x3D000000 : 0x26000000) | (tint & 0xFFFFFF))
+                : (dark ? DARK_CIRCLE : LIGHT_CIRCLE));
         circle.setBackground(cbg);
         col.addView(circle, new LinearLayout.LayoutParams(size, size));
 
@@ -200,6 +210,11 @@ public final class PanelKit {
      */
     public static View cardItem(Context ctx, String emoji, String label,
                                 boolean dark, boolean weighted, final Runnable action) {
+        return cardItem(ctx, emoji, label, dark, weighted, 0, action);
+    }
+
+    public static View cardItem(Context ctx, String emoji, String label,
+                                boolean dark, boolean weighted, int tint, final Runnable action) {
         float d = ctx.getResources().getDisplayMetrics().density;
 
         LinearLayout row = new LinearLayout(ctx);
@@ -208,11 +223,23 @@ public final class PanelKit {
         int pad = (int) (12 * d);
         row.setPadding(pad, pad, pad, pad);
         row.setClickable(true);
-        row.setBackground(pressable(dark, 12 * d));
+        // tint 半透明底，与圆格同一套色相语言
+        GradientDrawable cbg = new GradientDrawable();
+        cbg.setCornerRadius(12 * d);
+        cbg.setColor(tint != 0
+                ? ((dark ? 0x3D000000 : 0x26000000) | (tint & 0xFFFFFF))
+                : 0x00000000);
+        android.graphics.drawable.StateListDrawable sld = new android.graphics.drawable.StateListDrawable();
+        GradientDrawable pressed = new GradientDrawable();
+        pressed.setColor(dark ? 0x22ffffff : 0x14000000);
+        pressed.setCornerRadius(12 * d);
+        sld.addState(new int[]{android.R.attr.state_pressed}, pressed);
+        sld.addState(new int[]{}, cbg);
+        row.setBackground(sld);
 
         TextView icon = new TextView(ctx);
         icon.setText(emoji);
-        icon.setTextSize(18);
+        icon.setTextSize(21);
         row.addView(icon);
 
         TextView text = new TextView(ctx);

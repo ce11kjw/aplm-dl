@@ -444,7 +444,7 @@ public final class SharePanelHook {
 
         int added = 0;
         for (Actions.Item item : Actions.aweme(target)) {
-            View cell = PanelKit.circleItem(context, item.emoji, item.label, dark, item.action);
+            View cell = PanelKit.circleItem(context, item.emoji, item.label, dark, item.tint, item.action);
             // 长按每个格子都出诊断菜单。挂在格子上而非只挂容器：
             // 格子自身 clickable，触摸被它消费，长按不会冒泡到父容器 ——
             // 只挂容器的话得正好戳到格子之间的缝隙才触发。

@@ -131,7 +131,8 @@ public final class LongPressMenu {
         box.setPadding(pad, pad, pad, pad);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(pl[0]);
-        bg.setCornerRadius(18 * d);
+        bg.setCornerRadius(20 * d);
+        bg.setStroke((int) Math.max(1, d), pl[4]);
         box.setBackground(bg);
 
         java.util.List<Actions.Item> items = Actions.aweme(target);
@@ -142,7 +143,7 @@ public final class LongPressMenu {
             int end = Math.min(start + per, items.size());
             for (int i = start; i < end; i++) {
                 Actions.Item item = items.get(i);
-                View cell = PanelKit.cardItem(context, item.emoji, item.label, dark, true, item.action);
+                View cell = PanelKit.cardItem(context, item.emoji, item.label, dark, true, item.tint, item.action);
                 row.addView(cell);
             }
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
