@@ -56,7 +56,9 @@ public final class WatermarkSwap {
     private static volatile android.content.Context appCtx;
     private static volatile long lastInsertAt;
     private static volatile int putIndex;
-    public static volatile int targets, swapped, skipped;
+    public static volatile int targets, swapped, skipped, retries;
+    /** 地址表来源摘要（v1.58）。 */
+    public static volatile String candSrc = "-";
     /** 累计登记过多少行（一次性摘除后 targets 会回落，光看它会误判没抓到）。 */
     public static volatile int registered;
     /** v1.50：真的覆写要第三个标记文件。默认只观测 —— 防写坏 TikTok 的缓存行。 */
@@ -242,25 +244,41 @@ public final class WatermarkSwap {
                 || s.contains("/play?") || s.contains("video/tos") || s.contains(".mov");
     }
 
-    /** 挑一条与宿主那份大小不同的候选；全相同就说明这些字段都是同一条流。 */
+    /**
+     * 挑视频候选。v1.58 修三处（真机日志：宿主 0B → 选 #0（282B））：
+     * ① 小于 20KB 的"长度"是 403/错误页，不是视频
+     * ② 宿主行还是 IS_PENDING 时查不到大小（hostSize=0），旧逻辑把
+     *    "大小不同"直接判成立 → 选中第一条垃圾；现在改成取最大的一条
+     * ③ 每条都量完再决定，日志能看到全部候选
+     */
+    private static final long MIN_VIDEO_BYTES = 20 * 1024;
+
     private static String pickVideo(long hostSize) {
         StringBuilder b = new StringBuilder();
-        String first = null;
+        String best = null;
+        long bestLen = -1;
         for (int i = 0; i < VIDEO_CANDS.size(); i++) {
             String u = VIDEO_CANDS.get(i);
             long len = com.aplm123.dl.util.Media.length(u, Hosts.current().referer);
             if (b.length() > 0) b.append("; ");
             b.append('#').append(i).append('=').append(len).append("B");
-            if (first == null) first = u;
-            if (len > 0 && (hostSize <= 0 || len != hostSize)) {
-                videoCandLog = "宿主 " + hostSize + "B → 选 #" + i + "（" + len + "B）｜全部：" + b;
-                lastMatch = "视频候选 #" + i;
-                return u;
-            }
+            if (len < MIN_VIDEO_BYTES) continue;                 // 垃圾/错误页
+            if (hostSize > 0 && len == hostSize) continue;       // 与宿主同一条流
+            if (len > bestLen) { bestLen = len; best = u; }
         }
-        videoCandLog = "宿主 " + hostSize + "B → 没有大小不同的候选｜全部：" + b;
-        lastMatch = "视频候选全部同大小（这些字段是同一条流）";
-        return first;
+        videoCandLog = "宿主 " + hostSize + "B（0=行未发布完）→ 选 "
+                + (best == null ? "无可用候选" : bestLen + "B") + "｜全部：" + b;
+        lastMatch = best == null ? "视频候选都不可用" : "视频候选 最大 " + bestLen + "B";
+        return best;
+    }
+
+    /** 设置面板开关 + 标记文件双保险，实时读，拨完立即生效。 */
+    private static boolean swOn() {
+        try {
+            return enabled && appCtx != null && Settings.overwrite(appCtx);
+        } catch (Throwable t) {
+            return enabled;
+        }
     }
 
     /** 查某一行的当前大小；查不到返回 -1。 */
@@ -394,15 +412,24 @@ public final class WatermarkSwap {
             addSkip("取干净字节失败 " + cut(url));
             return;
         }
-        if (clean == null || clean.length < 1024) {
-            addSkip("干净字节过小 " + cut(url));
+        if (clean.length < 1024) {
+            addSkip("干净字节过小 " + clean.length + "B " + cut(url));
+            return;
+        }
+        // 只认已知图片/视频魔数。282B 那种 403 错误页、JSON、HTML 一律不写进相册。
+        if (!looksLikeMedia(clean)) {
+            addSkip("字节不是已知媒体格式，拒写 " + clean.length + "B " + cut(url));
             return;
         }
         insideOverwrite = true;
         try {
-            java.io.OutputStream o = appCtx.getContentResolver().openOutputStream(uri, "w");
-            if (o == null) { addSkip("打不开覆写流"); return; }
-            try { o.write(clean); o.flush(); } finally { o.close(); }
+            if (!writeRow(uri, clean)) {
+                // 宿主那一行可能还没从 IS_PENDING 发布完（真机 FileNotFoundException），
+                // 隔 600ms 再试一次；仍失败就放弃，保留原生那份。
+                try { Thread.sleep(600); } catch (Throwable ignored) { }
+                retries++;
+                if (!writeRow(uri, clean)) { addSkip("打不开覆写流（重试 1 次仍失败）"); return; }
+            }
             // 覆写后 _size 还是它插入时写的那个数，相册/编辑器会按错值读，顺手修正。
             ContentValues u = new ContentValues();
             u.put(android.provider.MediaStore.MediaColumns.SIZE, (long) clean.length);
@@ -429,6 +456,34 @@ public final class WatermarkSwap {
         }
     }
 
+    /** 往那一行写干净字节。行还没发布完时会抛异常，返回 false 交给上层重试。 */
+    private static boolean writeRow(android.net.Uri uri, byte[] clean) {
+        java.io.OutputStream o = null;
+        try {
+            o = appCtx.getContentResolver().openOutputStream(uri, "w");
+            if (o == null) return false;
+            o.write(clean);
+            o.flush();
+            return true;
+        } catch (Throwable t) {
+            return false;
+        } finally {
+            if (o != null) { try { o.close(); } catch (Throwable ignored) { } }
+        }
+    }
+
+    /** 魔数判别：JPEG / PNG / GIF / WebP / MP4·HEIC·AVIF(ftyp)。 */
+    private static boolean looksLikeMedia(byte[] b) {
+        if (b == null || b.length < 16) return false;
+        int p0 = b[0] & 0xff, p1 = b[1] & 0xff, p2 = b[2] & 0xff, p3 = b[3] & 0xff;
+        if (p0 == 0xFF && p1 == 0xD8) return true;
+        if (p0 == 0x89 && p1 == 'P' && p2 == 'N' && p3 == 'G') return true;
+        if (p0 == 'G' && p1 == 'I' && p2 == 'F') return true;
+        if (p0 == 'R' && p1 == 'I' && p2 == 'F' && p3 == 'F'
+                && b[8] == 'W' && b[9] == 'E' && b[10] == 'B' && b[11] == 'P') return true;
+        return b[4] == 'f' && b[5] == 't' && b[6] == 'y' && b[7] == 'p';
+    }
+
     /**
      * 挑这张保存图对应的干净地址。
      *
@@ -438,8 +493,8 @@ public final class WatermarkSwap {
      */
     private static String matchImage(byte[] written, int idx) {
         long wh = ahash(written);
+        int best = -1, bestD = 65;
         if (wh != 0) {
-            int best = -1, bestD = 65;
             for (int i = 0; i < ORDERED.size(); i++) {
                 if (USED.contains(i)) continue;
                 long ch = hashOf(ORDERED.get(i));
@@ -452,36 +507,13 @@ public final class WatermarkSwap {
                 lastMatch = "感知哈希 距离" + bestD + " → #" + best;
                 return ORDERED.get(best);
             }
-            if (best >= 0) {
-                USED.add(best);
-                lastMatch = "哈希最近但偏大 距离" + bestD + " → #" + best;
-                return ORDERED.get(best);
-            }
         }
-        int[] wb = bounds(written);
-        if (wb != null) {
-            for (int i = 0; i < ORDERED.size(); i++) {
-                if (USED.contains(i)) continue;
-                byte[] b = fetchClean(ORDERED.get(i));
-                int[] cb = bounds(b);
-                if (cb != null && cb[0] == wb[0] && cb[1] == wb[1]) {
-                    USED.add(i);
-                    lastMatch = "尺寸 " + wb[0] + "x" + wb[1] + " → #" + i;
-                    return ORDERED.get(i);
-                }
-            }
-        }
-        if (idx < ORDERED.size() && !USED.contains(idx)) {
-            USED.add(idx);
-            lastMatch = "序号（哈希与尺寸都没用） → #" + idx;
-            return ORDERED.get(idx);
-        }
-        for (int i = 0; i < ORDERED.size(); i++) {
-            if (USED.contains(i)) continue;
-            USED.add(i);
-            lastMatch = "顺延空位 → #" + i;
-            return ORDERED.get(i);
-        }
+        // v1.58：删掉"尺寸 → 序号 → 顺延"三级兜底。
+        // 评论区也有原生「保存照片」，走同一条 insert；评论图不在任何作品图集里，
+        // 一旦按序号兜底就会把评论图覆写成作品图 —— 那是损坏用户数据，
+        // 比留着水印严重得多。现在只认哈希，匹配不上就跳过。
+        lastMatch = wh == 0 ? "解不出哈希，跳过"
+                : "哈希最近距离 " + (best < 0 ? "-" : String.valueOf(bestD)) + "，超阈值跳过";
         return null;
     }
 
@@ -650,44 +682,61 @@ public final class WatermarkSwap {
      * —— 你存的那 5 张照片因此全部没被覆写，水印又回来了。
      * 现在：图集为空就保留上一批的地址表，只刷新视频地址。
      */
+    /** 地址表上限：一批图集几十张，60 条够用又不会让哈希匹配跑飞。 */
+    private static final int MAX_ORDERED = 60;
+
+    /**
+     * v1.58：候选来源改成**缓存里所有作品**，不再依赖"当前作品"。
+     *
+     * ❌ 真机 v1.57：一批 8 张图保存里，pickCurrent() 一秒换了 4 个 vid、
+     * 全是视频作品（图集 0 张）—— 因为滑动时预加载下一条会对别的 aweme 调
+     * getter，lastSeen 被刷走。地址表因此是空的，8 张全部跳过，水印回来。
+     */
     private static synchronized void rebuild(boolean force) {
-        Object cur = AwemeHook.currentForSwap();
-        if (cur == null) return;
-        if (!force && cleanOwner != null && cleanOwner.get() == cur) return;
-        cleanOwner = new WeakReference<>(cur);
-        try {
-            List<AwemeModel.Item> items = AwemeModel.images(cur);
-            curImages = items.size();
-            try { curVid = String.valueOf(AwemeModel.videoId(cur)); } catch (Throwable ignored) { }
-            if (curImages > 0) {
-                CLEAN.clear();
-                ORDERED.clear();
-                for (AwemeModel.Item it : items) {
-                    String k = objKey(it.image);
-                    if (k != null) CLEAN.put(k, it.image);
-                    if (it.image != null) ORDERED.add(it.image);
-                }
-            }
-            VIDEO_CANDS.clear();
+        java.util.List<Object> pool = AwemeHook.cachedAwemes();
+        if (pool.isEmpty()) return;
+        Object head = pool.get(0);
+        if (!force && cleanOwner != null && cleanOwner.get() == head) return;
+        cleanOwner = new WeakReference<>(head);
+        int imgs = 0;
+        ORDERED.clear();
+        CLEAN.clear();
+        VIDEO_CANDS.clear();
+        for (Object a : pool) {
             try {
-                for (String u : AwemeModel.videoCandidates(cur)) {
-                    if (looksLikeVideoUrl(u) && !VIDEO_CANDS.contains(u)) VIDEO_CANDS.add(u);
+                List<AwemeModel.Item> items = AwemeModel.images(a);
+                if (items != null) {
+                    for (AwemeModel.Item it : items) {
+                        if (it.image == null || ORDERED.contains(it.image)) continue;
+                        ORDERED.add(it.image);
+                        String k = objKey(it.image);
+                        if (k != null) CLEAN.put(k, it.image);
+                        imgs++;
+                    }
+                }
+                // 视频候选：取第一个能给出合格视频地址的作品（图集作品给的是音频，会被拒）
+                if (VIDEO_CANDS.isEmpty()) {
+                    for (String u : AwemeModel.videoCandidates(a)) {
+                        if (looksLikeVideoUrl(u) && !VIDEO_CANDS.contains(u)) VIDEO_CANDS.add(u);
+                        if (VIDEO_CANDS.size() >= 8) break;
+                    }
                 }
             } catch (Throwable ignored) { }
-            String v = AwemeModel.videoUrl(cur, false);
-            if (looksLikeVideoUrl(v)) {
-                VIDEO_CLEAN = v;
-                videoNote = "合格";
-            } else {
-                VIDEO_CLEAN = null;
-                videoNote = "不合格，跳过视频覆写：" + cut(v);
-            }
-            String vk = objKey(v);
-            if (v != null && vk != null) CLEAN.put(vk, v);
-        } catch (Throwable t) {
-            XposedBridge.log(TAG + ": rebuild failed " + t);
+            if (ORDERED.size() >= MAX_ORDERED) break;
         }
+        curImages = imgs;
+        curVid = "缓存 " + pool.size() + " 个作品";
+        candSrc = pool.size() + " 作品 / 图集 " + imgs + " 张 / 视频候选 " + VIDEO_CANDS.size() + " 条";
+        VIDEO_CLEAN = VIDEO_CANDS.isEmpty() ? null : VIDEO_CANDS.get(0);
+        videoNote = VIDEO_CANDS.isEmpty() ? "无合格视频地址，跳过视频覆写" : "合格";
     }
+
+    // ---- 设置面板读数口（v1.58）----
+
+    public static String swOnText() { return swOn() ? "开" : "关"; }
+    public static String candSrcText() { return candSrc; }
+    public static String lastOkText() { return lastOk; }
+    public static String lastSkipText() { return skipped + " 次 · " + lastFail; }
 
     public static Map<String, String> rows() {
         Map<String, String> r = new java.util.LinkedHashMap<>();
@@ -709,7 +758,9 @@ public final class WatermarkSwap {
         r.put("视频干净地址", VIDEO_CLEAN == null ? "（无）" : cut(VIDEO_CLEAN));
         r.put("视频地址校验", videoNote);
         r.put("视频候选", VIDEO_CANDS.size() + " 条 · " + videoCandLog);
-        r.put("覆写开关", enabled ? "开（默认）" : "关（存在 aplm_off）");
+        r.put("覆写开关", swOn() ? "开" : "关（面板开关或 aplm_off）");
+        r.put("候选来源", candSrc);
+        r.put("重试", retries + " 次");
         r.put("openOutputStream", streamCalls + " 次 · " + lastStream);
         r.put("openFileDescriptor", fdCalls + " 次 · " + lastFd);
         synchronized (INSERT_LOG) {

@@ -560,6 +560,35 @@ public class AwemeHook {
     /** 供 UI 层取当前作品；没有就是 null。 */
     public static Object current() { return pickCurrent(); }
 
+    /**
+     * v1.58：覆写候选的来源改成**缓存里所有作品**（最近触碰在前）。
+     *
+     * ❌ 原来只取 pickCurrent() 这一个"当前作品"。真机 v1.57 日志证明它不可靠：
+     * 滑动时 TikTok 预加载下一条会对别的 aweme 调 getter，lastSeen 被刷走，
+     * 于是一批 8 张图保存里"当前作品"一秒换了 4 个 vid、全是视频作品
+     * （图集 0 张）→ 地址表空 → 全部跳过 → 水印回来。
+     */
+    static java.util.List<Object> cachedAwemes() {
+        java.util.List<Object> out = new java.util.ArrayList<>();
+        try {
+            java.util.List<java.util.Map.Entry<String, Long>> es =
+                    new java.util.ArrayList<>(TOUCH.entrySet());
+            java.util.Collections.sort(es, new java.util.Comparator<java.util.Map.Entry<String, Long>>() {
+                @Override public int compare(java.util.Map.Entry<String, Long> a,
+                                             java.util.Map.Entry<String, Long> b) {
+                    return Long.compare(b.getValue(), a.getValue());
+                }
+            });
+            for (java.util.Map.Entry<String, Long> e : es) {
+                Object a = CACHE.get(e.getKey());
+                if (a != null) out.add(a);
+                if (out.size() >= 12) break;
+            }
+        } catch (Throwable ignored) { }
+        if (out.isEmpty()) { Object c = pickCurrent(); if (c != null) out.add(c); }
+        return out;
+    }
+
     public static String currentAwemeId() {
         Object a = pickCurrent();
         return a == null ? null : AwemeModel.awemeId(a);

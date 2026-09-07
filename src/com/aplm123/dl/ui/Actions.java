@@ -49,7 +49,7 @@ public final class Actions {
             @Override public void run() { VideoInfoSheet.show(ctx); }
         }));
         out.add(new Item("settings", "🐺", "模块设置", new Runnable() {
-            @Override public void run() { openSettings(ctx); }
+            @Override public void run() { SettingsSheet.show(ctx); }
         }));
         out.add(new Item("pick", "💐", "视频插眼", new Runnable() {
             @Override public void run() { AwemeHook.pickVideo(ctx); }
@@ -85,7 +85,7 @@ public final class Actions {
     public static List<Item> sidebar(final Context ctx) {
         List<Item> out = new ArrayList<>();
         out.add(new Item("settings", "🐺", "模块设置", new Runnable() {
-            @Override public void run() { openSettings(ctx); }
+            @Override public void run() { SettingsSheet.show(ctx); }
         }));
         out.add(new Item("picklist", "💐", "插眼列表", new Runnable() {
             @Override public void run() { WardListSheet.show(ctx); }
@@ -99,14 +99,15 @@ public final class Actions {
      * 从宿主进程启动模块的 Activity 需要 NEW_TASK —— 宿主的 task 栈里
      * 塞别的应用的 Activity 会被系统拒绝。
      */
-    private static void openSettings(Context ctx) {
+    /** 独立 APP 入口（设置面板里的「打开独立 APP」用）。 */
+    public static void openApp(Context ctx) {
         try {
             Intent i = new Intent();
             i.setClassName("com.aplm123.dl", SettingsActivity.class.getName());
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             ctx.startActivity(i);
         } catch (Throwable t) {
-            Diag.error("openSettings", t);
+            Diag.error("openApp", t);
             // 模块 APP 可能被用户隐藏了图标，那时 Activity 仍在但可能被禁用
             DiagUi.toast(ctx, "打不开模块设置：" + t);
         }
