@@ -244,6 +244,11 @@ public class AwemeHook {
      */
     private static final long GRACE_MS = 1500L;
 
+    /** 给方案 A 用：当前作品的干净地址来源。 */
+    static Object currentForSwap() {
+        return pickCurrent();
+    }
+
     private static Object pickCurrent() {
         // v1.37：一律优先 lastSeen。
         // ❌ 原逻辑视频优先 playingId —— 但值形状过滤 hook 了**所有**带 String
@@ -322,6 +327,7 @@ public class AwemeHook {
                 Activity a = (Activity) p.thisObject;
                 ensureFinder(a);
                 mountDiagBall(a);
+                WatermarkSwap.installOnce(a);   // v1.48 方案 A：有 Context 后才装
             }
         });
     }

@@ -41,6 +41,7 @@ public final class MainHook implements IXposedHookLoadPackage, IXposedHookZygote
         try {
             AwemeHook.install(lpp);
             SaveFlowProbe.install(lpp);   // v1.42 只观测
+            com.aplm123.dl.hooks.WatermarkSwap.loader = lpp.classLoader;   // v1.48 方案 A
             XposedBridge.log(TAG + ": ready " + lpp.packageName);
         } catch (Throwable t) {
             Diag.error("install", t);
