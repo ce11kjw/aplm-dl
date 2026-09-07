@@ -47,7 +47,11 @@ public final class WatermarkSwap {
      * 我们把同一行覆写成我们的无水印图。不依赖它的网络栈。
      */
     private static final java.util.List<String> ORDERED = new java.util.ArrayList<>();
-    private static final java.util.LinkedHashMap<android.net.Uri, Integer> PENDING =
+    // v1.52：键必须是**行 Uri 的字符串**。insert 的入参是集合 Uri
+    // （content://media/external_primary/images/media），四次保存完全相同 ——
+    // 拿它当键只会登记到 1 条，而 openOutputStream 收到的是行 Uri
+    // （…/images/media/26993），永远查不到，包装从未生效（已覆写 0）。
+    private static final java.util.LinkedHashMap<String, Integer> PENDING =
             new java.util.LinkedHashMap<>();
     private static volatile android.content.Context appCtx;
     private static volatile long lastInsertAt;
@@ -60,15 +64,20 @@ public final class WatermarkSwap {
     private static final StringBuilder INSERT_LOG = new StringBuilder();
 
     /** v1.51：行类型（图片 / 视频）—— 覆写来源与匹配方式都按它分流。 */
-    private static final java.util.HashMap<android.net.Uri, String> KIND =
+    private static final java.util.HashMap<String, String> KIND =
             new java.util.HashMap<>();
     /** 一批里已用掉的干净地址下标，防两张映射到同一张。 */
     private static final java.util.HashSet<Integer> USED = new java.util.HashSet<>();
     /** 干净字节缓存：同一批多次匹配不重复下载。 */
     private static final java.util.HashMap<String, byte[]> FETCHED =
             new java.util.HashMap<>();
+    /** 地址 → 感知哈希。同一批内复用。 */
+    private static final java.util.HashMap<String, Long> HASHES =
+            new java.util.HashMap<>();
     /** 当前作品的干净视频地址（一条作品只有一个视频，直接对）。 */
     private static volatile String VIDEO_CLEAN;
+    /** 视频地址不合格时的说明（真机出现过 playAddr 取到 .mp3 音频的情况）。 */
+    public static volatile String videoNote = "-";
     public static volatile String lastMatch = "-";
     /** 缓存它写入的字节上限，超了就不做尺寸匹配（退回序号）。 */
     private static final int MAX_BUFFER = 24 * 1024 * 1024;
@@ -194,14 +203,32 @@ public final class WatermarkSwap {
             putIndex = 0;
             USED.clear();
             FETCHED.clear();
+            HASHES.clear();
             rebuildIfNeeded();
         }
         lastInsertAt = now;
         if (!apply) return;          // 只观测，不登记，绝不乱覆写
-        if (PENDING.containsKey(uri)) return;
-        PENDING.put(uri, putIndex++);
-        KIND.put(uri, isVideo ? "video" : "image");
+        Object res = p.getResult();
+        if (!(res instanceof android.net.Uri)) return;   // 插入失败没有行 Uri
+        String rowKey = res.toString();
+        if (PENDING.containsKey(rowKey)) return;
+        PENDING.put(rowKey, putIndex++);
+        KIND.put(rowKey, isVideo ? "video" : "image");
         targets = PENDING.size();
+    }
+
+    /**
+     * 视频地址校验。真机出现过 videoUrl() 返回
+     * `…/obj/tiktok-obj/7680144672870255380.mp3` 的情况 —— 那是音频，
+     * 写进 mp4 行会把用户文件弄坏，所以宁可不覆写。
+     */
+    private static boolean looksLikeVideoUrl(String u) {
+        if (u == null) return false;
+        String s = u.toLowerCase(java.util.Locale.ROOT);
+        if (s.contains(".mp3") || s.contains(".m4a") || s.contains(".aac")
+                || s.contains(".opus") || s.contains(".weba")) return false;
+        return s.contains(".mp4") || s.contains("aweme/v1/play")
+                || s.contains("/play?") || s.contains("video/tos") || s.contains(".mov");
     }
 
     /** 相册目录判定：DCIM/ 或 Pictures/ 或 Movies/ 开头（含子目录）。 */
@@ -220,11 +247,12 @@ public final class WatermarkSwap {
         android.net.Uri uri = (android.net.Uri) arg;
         streamCalls++;
         lastStream = uri.toString() + (p.args.length > 1 ? " mode=" + p.args[1] : " mode=默认");
-        Integer idx = PENDING.get(uri);
+        String rowKey = uri.toString();
+        Integer idx = PENDING.get(rowKey);
         if (idx == null) return;
         Object res = p.getResult();
         if (!(res instanceof java.io.OutputStream)) return;
-        String kind = KIND.get(uri);
+        String kind = KIND.get(rowKey);
         p.setResult(new SwapStream((java.io.OutputStream) res, uri, idx,
                 kind == null ? "image" : kind));
     }
@@ -303,16 +331,11 @@ public final class WatermarkSwap {
             lastFail = "没找到对应干净地址（表 " + ORDERED.size() + " 项，序号 " + idx + "）";
             return;
         }
-        byte[] clean = FETCHED.get(url);
+        byte[] clean = fetchClean(url);
         if (clean == null) {
-            try {
-                clean = com.aplm123.dl.util.Media.fetch(url, Hosts.current().referer);
-            } catch (Throwable t) {
-                skipped++;
-                lastFail = "取干净字节失败 " + t;
-                return;
-            }
-            if (clean != null) FETCHED.put(url, clean);
+            skipped++;
+            lastFail = "取干净字节失败（" + cut(url) + "）";
+            return;
         }
         if (clean == null || clean.length < 1024) {
             skipped++;
@@ -337,31 +360,51 @@ public final class WatermarkSwap {
         }
     }
 
-    /** 按像素尺寸挑干净图；挑不出退回序号；序号被占就用第一个没占的。 */
+    /**
+     * 挑这张保存图对应的干净地址。
+     *
+     * 顺序：感知哈希 → 像素尺寸 → 序号 → 顺延空位。
+     * 哈希排第一是因为**同一图集的照片尺寸全都一样**（真机 4 张同批保存），
+     * 光靠尺寸根本分不开；水印只是叠在画面上，缩略灰度图的均值哈希几乎不变。
+     */
     private static String matchImage(byte[] written, int idx) {
+        long wh = ahash(written);
+        if (wh != 0) {
+            int best = -1, bestD = 65;
+            for (int i = 0; i < ORDERED.size(); i++) {
+                if (USED.contains(i)) continue;
+                long ch = hashOf(ORDERED.get(i));
+                if (ch == 0) continue;
+                int dd = Long.bitCount(wh ^ ch);
+                if (dd < bestD) { bestD = dd; best = i; }
+            }
+            if (best >= 0 && bestD <= 10) {
+                USED.add(best);
+                lastMatch = "感知哈希 距离" + bestD + " → #" + best;
+                return ORDERED.get(best);
+            }
+            if (best >= 0) {
+                USED.add(best);
+                lastMatch = "哈希最近但偏大 距离" + bestD + " → #" + best;
+                return ORDERED.get(best);
+            }
+        }
         int[] wb = bounds(written);
         if (wb != null) {
             for (int i = 0; i < ORDERED.size(); i++) {
                 if (USED.contains(i)) continue;
-                String u = ORDERED.get(i);
-                byte[] b = FETCHED.get(u);
-                if (b == null) {
-                    try {
-                        b = com.aplm123.dl.util.Media.fetch(u, Hosts.current().referer);
-                        if (b != null) FETCHED.put(u, b);
-                    } catch (Throwable t) { continue; }
-                }
+                byte[] b = fetchClean(ORDERED.get(i));
                 int[] cb = bounds(b);
                 if (cb != null && cb[0] == wb[0] && cb[1] == wb[1]) {
                     USED.add(i);
                     lastMatch = "尺寸 " + wb[0] + "x" + wb[1] + " → #" + i;
-                    return u;
+                    return ORDERED.get(i);
                 }
             }
         }
         if (idx < ORDERED.size() && !USED.contains(idx)) {
             USED.add(idx);
-            lastMatch = (wb == null ? "序号（解不出尺寸）" : "序号（尺寸没匹配上）") + " → #" + idx;
+            lastMatch = "序号（哈希与尺寸都没用） → #" + idx;
             return ORDERED.get(idx);
         }
         for (int i = 0; i < ORDERED.size(); i++) {
@@ -371,6 +414,61 @@ public final class WatermarkSwap {
             return ORDERED.get(i);
         }
         return null;
+    }
+
+    private static byte[] fetchClean(String url) {
+        byte[] b = FETCHED.get(url);
+        if (b != null) return b;
+        try {
+            b = com.aplm123.dl.util.Media.fetch(url, Hosts.current().referer);
+            if (b != null) FETCHED.put(url, b);
+        } catch (Throwable t) { return null; }
+        return b;
+    }
+
+    private static long hashOf(String url) {
+        Long c = HASHES.get(url);
+        if (c != null) return c;
+        long h = ahash(fetchClean(url));
+        HASHES.put(url, h);
+        return h;
+    }
+
+    /**
+     * 64 位均值哈希：缩到 8x8 灰度，逐格与均值比较。
+     * 只解 32px 小图，不解全尺寸 —— 一批四张的开销可以忽略。
+     */
+    private static long ahash(byte[] data) {
+        if (data == null || data.length < 64) return 0;
+        android.graphics.Bitmap b = null, small = null;
+        try {
+            android.graphics.BitmapFactory.Options bo = new android.graphics.BitmapFactory.Options();
+            bo.inJustDecodeBounds = true;
+            android.graphics.BitmapFactory.decodeByteArray(data, 0, data.length, bo);
+            if (bo.outWidth <= 0 || bo.outHeight <= 0) return 0;
+            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+            o.inSampleSize = Math.max(1, Math.max(bo.outWidth, bo.outHeight) / 32);
+            b = android.graphics.BitmapFactory.decodeByteArray(data, 0, data.length, o);
+            if (b == null) return 0;
+            small = android.graphics.Bitmap.createScaledBitmap(b, 8, 8, true);
+            int[] px = new int[64];
+            small.getPixels(px, 0, 8, 0, 0, 8, 8);
+            int[] g = new int[64];
+            long sum = 0;
+            for (int i = 0; i < 64; i++) {
+                int c = px[i];
+                g[i] = (((c >> 16) & 0xff) * 30 + ((c >> 8) & 0xff) * 59 + (c & 0xff) * 11) / 100;
+                sum += g[i];
+            }
+            long avg = sum / 64, h = 0;
+            for (int i = 0; i < 64; i++) if (g[i] > avg) h |= (1L << i);
+            return h;
+        } catch (Throwable t) {
+            return 0;
+        } finally {
+            try { if (small != null && small != b) small.recycle(); } catch (Throwable ignored) { }
+            try { if (b != null) b.recycle(); } catch (Throwable ignored) { }
+        }
     }
 
     /** 只解边界不解像素，代价极低。返回 {w,h}，解不出返回 null。 */
@@ -482,7 +580,13 @@ public final class WatermarkSwap {
                 if (it.image != null) ORDERED.add(it.image);
             }
             String v = AwemeModel.videoUrl(cur, false);
-            VIDEO_CLEAN = v;
+            if (looksLikeVideoUrl(v)) {
+                VIDEO_CLEAN = v;
+                videoNote = "合格";
+            } else {
+                VIDEO_CLEAN = null;
+                videoNote = "不合格，跳过视频覆写：" + cut(v);
+            }
             String vk = objKey(v);
             if (v != null && vk != null) CLEAN.put(vk, v);
         } catch (Throwable t) {
@@ -504,7 +608,8 @@ public final class WatermarkSwap {
         r.put("最近成功", lastOk);
         r.put("有序干净表", ORDERED.size() + " 项");
         r.put("匹配方式", lastMatch);
-        r.put("视频干净地址", VIDEO_CLEAN == null ? "-" : cut(VIDEO_CLEAN));
+        r.put("视频干净地址", VIDEO_CLEAN == null ? "（无）" : cut(VIDEO_CLEAN));
+        r.put("视频地址校验", videoNote);
         r.put("覆写开关", apply ? "开" : "关（只观测）");
         r.put("openOutputStream", streamCalls + " 次 · " + lastStream);
         r.put("openFileDescriptor", fdCalls + " 次 · " + lastFd);
