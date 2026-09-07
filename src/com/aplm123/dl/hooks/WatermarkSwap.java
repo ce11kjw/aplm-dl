@@ -57,6 +57,8 @@ public final class WatermarkSwap {
     private static volatile long lastInsertAt;
     private static volatile int putIndex;
     public static volatile int targets, swapped, skipped;
+    /** 累计登记过多少行（一次性摘除后 targets 会回落，光看它会误判没抓到）。 */
+    public static volatile int registered;
     /** v1.50：真的覆写要第三个标记文件。默认只观测 —— 防写坏 TikTok 的缓存行。 */
     public static volatile boolean apply;
     public static volatile int streamCalls, fdCalls;
@@ -221,6 +223,7 @@ public final class WatermarkSwap {
         if (PENDING.containsKey(rowKey)) return;
         PENDING.put(rowKey, putIndex++);
         KIND.put(rowKey, isVideo ? "video" : "image");
+        registered++;
         targets = PENDING.size();
     }
 
@@ -628,7 +631,8 @@ public final class WatermarkSwap {
         r.put("干净表", CLEAN.size() + " 项");
         r.put("最近替换", lastSwap);
         r.put("最近未命中", lastMiss);
-        r.put("待覆写目标", targets + " 个");
+        r.put("待覆写目标", targets + " 个（累计登记 " + registered + "）");
+        r.put("视频地址来源", com.aplm123.dl.hooks.AwemeModel.videoFrom);
         r.put("已覆写", swapped + " 次");
         r.put("跳过", skipped + " 次 · " + lastFail);
         r.put("最近成功", lastOk);

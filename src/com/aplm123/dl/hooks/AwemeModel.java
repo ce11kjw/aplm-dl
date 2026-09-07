@@ -74,17 +74,35 @@ public final class AwemeModel {
      * 视频播放地址。三路编码按偏好挑，逐个回落。
      * bytevc1 是 h265，同画质体积更小；h264 兼容性最好。
      */
+    /** 视频地址实际取自哪个字段，写进诊断。 */
+    public static volatile String videoFrom = "-";
+
     public static String videoUrl(Object aweme, boolean preferSmall) {
         Object video = Refl.field(aweme, "video");
         if (video == null) return null;
+
+        // v1.54：真机字段转储（diag-…095846）显示 Video 上有一个专门字段
+        //   ★video.downloadNoWatermarkAddr   UrlModel   ← 字面意思"无水印下载地址"
+        // 而我们一直用的 playAddr 系**其实带水印** —— 覆写成功后用户仍看到水印，
+        // 把"playAddr 无水印"这条从参考实现继承来的假设证伪了。
+        // 先取这个字段；取不到再退回原来的全字段打分路径。
+        Object nw = Refl.field(video, "downloadNoWatermarkAddr", "download_no_watermark_addr");
+        if (nw != null) {
+            String u = UrlFinder.video(nw, preferSmall);
+            if (u != null) {
+                videoFrom = "downloadNoWatermarkAddr";
+                return u;
+            }
+        }
 
         String url = UrlFinder.video(video, preferSmall);
         if (url == null) {
             // Video 上找不到时整个 Aweme 扫一遍：部分分支把地址挂在别处
             url = UrlFinder.video(aweme, preferSmall);
         }
-        if (url == null) return null;
-        return url;   // TikTok 的 playAddr 本身无水印
+        if (url == null) { videoFrom = "-"; return null; }
+        videoFrom = nw == null ? "打分路径（无该字段）" : "打分路径（该字段解不出地址）";
+        return url;
     }
 
     /** images() 实际取自哪条路径，写进诊断。空串表示还没调用过。 */
