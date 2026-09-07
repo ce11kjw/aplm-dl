@@ -3,7 +3,7 @@ package com.aplm123.dl.ui;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
-import android.graphics.Color;
+import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
@@ -15,6 +15,7 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Switch;
 import android.widget.TextView;
 
 import com.aplm123.dl.hooks.Diag;
@@ -22,16 +23,18 @@ import com.aplm123.dl.hooks.Settings;
 import com.aplm123.dl.hooks.WatermarkSwap;
 
 /**
- * 模块设置 —— 画在 TikTok 进程里的居中卡片。
+ * 模块设置 —— 画在 TikTok 进程里的**底部弹层**。
  *
- * 为什么不跳独立 APP：用户要求设置就在宿主里改，切出去再切回来很割裂；
- * 而且宿主侧的开关只有跑在宿主进程里才即时生效。
- * 样式沿用画质诊断那张卡（深浅自适应、原生字号、圆角 20dp），
- * 窗口是独立 Dialog，天然盖在分享面板之上（v1.41 的窗口层级教训）。
+ * 形态对齐宿主自己的面板：从底部滑入、顶部圆角、拖拽把手、右上 ✕、
+ * 分组标题 + 左标题右真开关的行、动作是整行文字带箭头。
+ * 上一版是居中卡片 + 文字胶囊，用户反馈"太抽象"，这版按原生弹层重做。
+ *
+ * 不跳独立 APP：宿主侧开关只有跑在宿主进程里才即时生效。
  */
 public final class SettingsSheet {
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static Dialog CURRENT;
 
     private SettingsSheet() {}
 
@@ -50,118 +53,129 @@ public final class SettingsSheet {
     }
 
     private static void build(final Activity act) {
-        float d = act.getResources().getDisplayMetrics().density;
+        final float d = act.getResources().getDisplayMetrics().density;
         boolean dark = PanelKit.isDark(act.getWindow().getDecorView());
-        int cBg    = dark ? 0xff1f1f24 : 0xffffffff;
-        int cTitle = dark ? 0xffe8e8ec : 0xff161823;
-        int cValue = dark ? 0xffb9bac2 : 0xff53545c;
-        int cLabel = dark ? 0xff9a9aa2 : 0xff8a8b91;
-        int cDiv   = dark ? 0x1fffffff : 0x14000000;
-        int cOn    = 0xfffe2c55;      // TikTok 红
-        int cOff   = dark ? 0xff4a4a52 : 0xffc9cad1;
+        final int cBg     = dark ? 0xff1c1c21 : 0xffffffff;
+        final int cTitle  = dark ? 0xfff4f4f6 : 0xff12121a;
+        final int cSub    = dark ? 0xff9a9aa2 : 0xff8a8b91;
+        final int cDiv    = dark ? 0x1affffff : 0x11000000;
+        final int cGroup  = dark ? 0xff7f7f88 : 0xff9b9ba3;
+        final int cRed    = 0xfffe2c55;
+        final int cTrackOff = dark ? 0xff3a3a42 : 0xffdcdde2;
 
-        LinearLayout root = new LinearLayout(act);
-        root.setOrientation(LinearLayout.VERTICAL);
-        int pad = (int) (20 * d);
-        root.setPadding(pad, (int) (18 * d), pad, pad);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(cBg);
-        bg.setCornerRadius(20 * d);
-        root.setBackground(bg);
+        LinearLayout body = new LinearLayout(act);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(0, (int) (6 * d), 0, (int) (10 * d));
 
+        // ---- 把手 ----
+        View handle = new View(act);
+        handle.setBackground(round(cDiv, 2 * d));
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(
+                (int) (36 * d), (int) (4 * d));
+        hp.gravity = Gravity.CENTER_HORIZONTAL;
+        hp.topMargin = (int) (8 * d);
+        hp.bottomMargin = (int) (8 * d);
+        body.addView(handle, hp);
+
+        // ---- 标题行 ----
         LinearLayout head = new LinearLayout(act);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = text(act, "模块设置", 22, cTitle);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        head.addView(title, tp);
-        head.addView(pill(act, "关闭", cLabel, cDiv, new Runnable() {
-            @Override public void run() { close(); }
-        }));
-        root.addView(head);
+        head.setPadding((int) (20 * d), (int) (4 * d), (int) (14 * d), (int) (10 * d));
+        TextView title = text(act, "模块设置", 20, cTitle, true);
+        head.addView(title, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView close = text(act, "✕", 19, cSub, false);
+        close.setPadding((int) (10 * d), (int) (4 * d), (int) (10 * d), (int) (4 * d));
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { close(); }
+        });
+        head.addView(close);
+        body.addView(head);
 
-        // ---- 开关区 ----
-        root.addView(switchRow(act, "无水印覆写",
-                Settings.overwrite(act), dark, cTitle, cValue, cOn, cOff, new Runnable() {
+        body.addView(divider(act, cDiv));
+
+        // ---- 下载 ----
+        body.addView(group(act, "下载", cGroup, d));
+        body.addView(switchRow(act, "无水印覆写",
+                "存到相册时把内容换成无水印那份", Settings.overwrite(act),
+                cTitle, cSub, cRed, cTrackOff, dark, d, new Runnable() {
                     @Override public void run() {
                         boolean on = Settings.toggleOverwrite(act);
-                        DiagUi.toast(act, on ? "无水印覆写已开启" : "已关闭，存下来的就是原生带水印那份");
+                        DiagUi.toast(act, on ? "无水印覆写已开启" : "已关闭，存下来的就是原生那份");
                     }
                 }));
-
-        root.addView(switchRow(act, "省流画质", Settings.preferSmall(act),
-                dark, cTitle, cValue, cOn, cOff, new Runnable() {
+        body.addView(switchRow(act, "省流画质",
+                "开=低码率地址，关=高清地址", Settings.preferSmall(act),
+                cTitle, cSub, cRed, cTrackOff, dark, d, new Runnable() {
                     @Override public void run() { Settings.togglePreferSmall(act); }
                 }));
 
-        root.addView(switchRow(act, "诊断悬浮球", Settings.diagBall(act),
-                dark, cTitle, cValue, cOn, cOff, new Runnable() {
+        body.addView(divider(act, cDiv));
+
+        // ---- 界面 ----
+        body.addView(group(act, "界面", cGroup, d));
+        body.addView(switchRow(act, "诊断悬浮球",
+                "切换界面后自动挂上", Settings.diagBall(act),
+                cTitle, cSub, cRed, cTrackOff, dark, d, new Runnable() {
                     @Override public void run() {
                         boolean on = Settings.toggleDiagBall(act);
-                        // 挂/摘由 Activity.onResume 里的 mountDiagBall 按开关处理，
-                        // 这里只改状态并提示，避免自己拼 attach 的参数签名。
                         DiagUi.toast(act, on ? "悬浮球已开（下次回到界面生效）" : "悬浮球已关");
                     }
                 }));
 
-        root.addView(switchRow(act, "覆写调试明细", Settings.swapDebug(act),
-                dark, cTitle, cValue, cOn, cOff, new Runnable() {
+        body.addView(divider(act, cDiv));
+
+        // ---- 调试 ----
+        body.addView(group(act, "调试", cGroup, d));
+        body.addView(switchRow(act, "覆写调试明细",
+                "记录候选大小与哈希距离，默认关", Settings.swapDebug(act),
+                cTitle, cSub, cRed, cTrackOff, dark, d, new Runnable() {
                     @Override public void run() { Settings.toggleSwapDebug(act); }
                 }));
+        body.addView(statusRow(act, "覆写状态", WatermarkSwap.swOnText(), cTitle, cSub, d));
+        body.addView(statusRow(act, "原生下载按钮", Diag.nativeDownload, cTitle, cSub, d));
+        body.addView(statusRow(act, "地址表来源", WatermarkSwap.candSrcText(), cTitle, cSub, d));
+        body.addView(statusRow(act, "最近覆写", WatermarkSwap.lastOkText(), cTitle, cSub, d));
+        body.addView(statusRow(act, "最近跳过", WatermarkSwap.lastSkipText(), cTitle, cSub, d));
 
-        root.addView(divider(act, cDiv));
-
-        // ---- 只读状态：出问题时先看这里 ----
-        root.addView(text(act, "当前状态", 15, cLabel));
-        root.addView(info(act, "覆写", WatermarkSwap.swOnText(), cTitle, cValue));
-        root.addView(info(act, "原生下载按钮", Diag.nativeDownload, cTitle, cValue));
-        root.addView(info(act, "地址表来源", WatermarkSwap.candSrcText(), cTitle, cValue));
-        root.addView(info(act, "最近覆写", WatermarkSwap.lastOkText(), cTitle, cValue));
-        root.addView(info(act, "最近跳过", WatermarkSwap.lastSkipText(), cTitle, cValue));
-
-        root.addView(divider(act, cDiv));
+        body.addView(divider(act, cDiv));
 
         // ---- 动作 ----
-        LinearLayout pills = new LinearLayout(act);
-        pills.setOrientation(LinearLayout.HORIZONTAL);
-        pills.addView(pill(act, "完整诊断报告", cOn, dark ? 0x22fe2c55 : 0x11fe2c55,
-                new Runnable() {
-                    @Override public void run() { close(); DiagUi.showReport(act); }
-                }));
-        pills.addView(pill(act, "复制报告", cLabel, cDiv, new Runnable() {
+        body.addView(group(act, "操作", cGroup, d));
+        body.addView(actionRow(act, "完整诊断报告", cTitle, d, new Runnable() {
+            @Override public void run() { close(); DiagUi.showReport(act); }
+        }));
+        body.addView(actionRow(act, "复制诊断报告", cTitle, d, new Runnable() {
             @Override public void run() { DiagUi.copyReport(act); }
         }));
-        pills.addView(pill(act, "打开独立 APP", cLabel, cDiv, new Runnable() {
+        body.addView(actionRow(act, "打开独立 APP", cSub, d, new Runnable() {
             @Override public void run() { Actions.openApp(act); }
         }));
-        root.addView(pills);
-
-        root.addView(text(act, "开关即时生效，不用重启 TikTok。"
-                + "「独立 APP」只用来看功能状态与更新，下载操作都在宿主里。",
-                12, cLabel));
 
         ScrollView scroll = new ScrollView(act);
-        scroll.addView(root);
+        scroll.setBackgroundColor(cBg);
+        scroll.addView(body);
 
-        final Dialog dlg = new Dialog(act);
+        Dialog dlg = new Dialog(act);
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dlg.setContentView(scroll);
         Window w = dlg.getWindow();
         if (w != null) {
             w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x00000000));
-            w.setGravity(Gravity.CENTER);
+            w.setGravity(Gravity.BOTTOM);
             w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            w.setDimAmount(0.45f);
-            w.setLayout((int) (act.getResources().getDisplayMetrics().widthPixels * 0.86f),
+            w.setDimAmount(0.42f);
+            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT);
+            android.view.animation.Animation a =
+                    android.view.animation.AnimationUtils.loadAnimation(act,
+                            android.R.anim.slide_in_left);
+            scroll.startAnimation(a);
         }
         CURRENT = dlg;
         dlg.show();
     }
-
-    private static Dialog CURRENT;
 
     private static void close() {
         try { if (CURRENT != null && CURRENT.isShowing()) CURRENT.dismiss(); }
@@ -169,89 +183,92 @@ public final class SettingsSheet {
         CURRENT = null;
     }
 
-    /** 一行开关：标题 + 右侧圆角胶囊，点击整行切换。 */
-    private static View switchRow(final Activity act, final String label, boolean on,
-                                  boolean dark, int cTitle, int cValue, int cOn, int cOff,
+    /** 分组小标题。 */
+    private static View group(Context ctx, String s, int color, float d) {
+        TextView t = text(ctx, s, 13, color, true);
+        t.setPadding((int) (20 * d), (int) (14 * d), (int) (20 * d), (int) (4 * d));
+        return t;
+    }
+
+    /** 一行开关：左标题+说明，右真开关；整行可点。 */
+    private static View switchRow(final Activity act, String label, String sub, boolean on,
+                                  final int cTitle, final int cSub, final int cRed,
+                                  final int cTrackOff, final boolean dark, final float d,
                                   final Runnable toggle) {
         LinearLayout row = new LinearLayout(act);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, (int) (11 * act.getResources().getDisplayMetrics().density),
-                0, (int) (11 * act.getResources().getDisplayMetrics().density));
-        TextView t = text(act, label, 16, cTitle);
-        row.addView(t, new LinearLayout.LayoutParams(
+        row.setPadding((int) (20 * d), (int) (13 * d), (int) (20 * d), (int) (13 * d));
+
+        LinearLayout col = new LinearLayout(act);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.addView(text(act, label, 16, cTitle, false));
+        if (sub != null && sub.length() > 0) col.addView(text(act, sub, 12, cSub, false));
+        row.addView(col, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        final TextView state = text(act, on ? "开" : "关", 15, on ? cOn : cValue);
-        state.setGravity(Gravity.CENTER);
-        paint(state, on ? cOn : cOff, dark);
-        row.addView(state);
+
+        final Switch sw = new Switch(act);
+        sw.setChecked(on);
+        sw.setClickable(false);
+        sw.setFocusable(false);
+        tint(sw, on, cRed, cTrackOff, dark);
+        row.addView(sw);
+
         row.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 toggle.run();
-                boolean now = !("开".equals(state.getText().toString()));
-                state.setText(now ? "开" : "关");
-                state.setTextColor(now ? cOn : cValue);
-                paint(state, now ? cOn : cOff, dark);
+                boolean now = !sw.isChecked();
+                sw.setChecked(now);
+                tint(sw, now, cRed, cTrackOff, dark);
             }
         });
         return row;
     }
 
-    private static void paint(TextView chip, int ring, boolean dark) {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(dark ? 0x14ffffff : 0x0a000000);
-        g.setCornerRadius(999);
-        g.setStroke(2, ring);
-        chip.setBackground(g);
-        int pad = (int) (10 * chip.getResources().getDisplayMetrics().density);
-        chip.setPadding(pad * 2, pad / 2, pad * 2, pad / 2);
+    private static void tint(Switch sw, boolean on, int cRed, int cTrackOff, boolean dark) {
+        int thumb = on ? 0xffffffff : (dark ? 0xffb9bac2 : 0xffffffff);
+        int track = on ? cRed : cTrackOff;
+        sw.setThumbTintList(ColorStateList.valueOf(thumb));
+        sw.setTrackTintList(ColorStateList.valueOf(track));
     }
 
-    private static View info(Context ctx, String k, String v, int cTitle, int cValue) {
+    /** 只读状态行。 */
+    private static View statusRow(Context ctx, String k, String v, int cTitle, int cSub, float d) {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        TextView a = text(ctx, k, 14, cTitle);
-        a.setTypeface(Typeface.DEFAULT_BOLD);
-        row.addView(a, new LinearLayout.LayoutParams((int) (88 * ctx.getResources()
-                .getDisplayMetrics().density), ViewGroup.LayoutParams.WRAP_CONTENT));
-        TextView b = text(ctx, v == null || v.length() == 0 ? "-" : v, 13, cValue);
-        row.addView(b, new LinearLayout.LayoutParams(
+        row.setPadding((int) (20 * d), (int) (9 * d), (int) (20 * d), (int) (9 * d));
+        row.addView(text(ctx, k, 14, cTitle, false), new LinearLayout.LayoutParams(
+                (int) (104 * d), ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView val = text(ctx, v == null || v.length() == 0 ? "-" : v, 13, cSub, false);
+        row.addView(val, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        row.setPadding(0, (int) (5 * ctx.getResources().getDisplayMetrics().density),
-                0, (int) (5 * ctx.getResources().getDisplayMetrics().density));
         return row;
     }
 
-    private static TextView pill(Context ctx, String label, final int color,
-                                 int bg, final Runnable action) {
-        TextView btn = new TextView(ctx);
-        btn.setText(label);
-        btn.setTextSize(14);
-        btn.setTextColor(color);
-        btn.setGravity(Gravity.CENTER);
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(bg);
-        g.setCornerRadius(999);
-        btn.setBackground(g);
-        int p = (int) (12 * ctx.getResources().getDisplayMetrics().density);
-        btn.setPadding(p * 2, p, p * 2, p);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.leftMargin = p;
-        btn.setLayoutParams(lp);
-        btn.setOnClickListener(new View.OnClickListener() {
+    /** 动作行：整行文字 + 右箭头。 */
+    private static View actionRow(Context ctx, String label, final int color, float d,
+                                  final Runnable action) {
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding((int) (20 * d), (int) (15 * d), (int) (20 * d), (int) (15 * d));
+        row.addView(text(ctx, label, 16, color, false), new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(text(ctx, "›", 20, color, false));
+        row.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 try { action.run(); } catch (Throwable ignored) { }
             }
         });
-        return btn;
+        return row;
     }
 
-    private static TextView text(Context ctx, String s, int sp, int color) {
+    private static TextView text(Context ctx, String s, int sp, int color, boolean bold) {
         TextView t = new TextView(ctx);
         t.setText(s);
         t.setTextSize(sp);
         t.setTextColor(color);
+        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
         return t;
     }
 
@@ -261,9 +278,16 @@ public final class SettingsSheet {
         float d = ctx.getResources().getDisplayMetrics().density;
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, (int) (1 * d));
-        lp.topMargin = (int) (10 * d);
-        lp.bottomMargin = (int) (10 * d);
+        lp.leftMargin = (int) (20 * d);
+        lp.rightMargin = (int) (20 * d);
         v.setLayoutParams(lp);
         return v;
+    }
+
+    private static GradientDrawable round(int color, float r) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(r);
+        return g;
     }
 }

@@ -70,6 +70,13 @@ public final class WatermarkSwap {
     /** v1.51：行类型（图片 / 视频）—— 覆写来源与匹配方式都按它分流。 */
     private static final java.util.HashMap<String, String> KIND =
             new java.util.HashMap<>();
+    /**
+     * v1.59：行的 DISPLAY_NAME。TikTok 存视频是"插 pending 行→写→删掉重建发布"，
+     * URI 会变（真机 close() 时原 URI 已 No item at …/video/media/28204），
+     * 只有文件名能追上它 —— 覆写前按名字重新解析当前真实行。
+     */
+    private static final java.util.HashMap<String, String> NAMES =
+            new java.util.HashMap<>();
     /** 一批里已用掉的干净地址下标，防两张映射到同一张。 */
     private static final java.util.HashSet<Integer> USED = new java.util.HashSet<>();
     /** 干净字节缓存：同一批多次匹配不重复下载。 */
@@ -226,6 +233,7 @@ public final class WatermarkSwap {
         if (PENDING.containsKey(rowKey)) return;
         PENDING.put(rowKey, putIndex++);
         KIND.put(rowKey, isVideo ? "video" : "image");
+        if (dn != null && dn.length() > 0 && !"null".equals(dn)) NAMES.put(rowKey, dn);
         registered++;
         targets = PENDING.size();
     }
@@ -326,10 +334,11 @@ public final class WatermarkSwap {
         String kind = KIND.get(rowKey);
         // 一次性：包装即摘除登记，防它重复开流导致重复覆写，
         // 也防我们覆写时那次 openOutputStream 再命中这张表。
+        String name = NAMES.remove(rowKey);
         PENDING.remove(rowKey);
         KIND.remove(rowKey);
         p.setResult(new SwapStream((java.io.OutputStream) res, uri, idx,
-                kind == null ? "image" : kind));
+                kind == null ? "image" : kind, name));
     }
 
     /** v1.50：它可能根本不用 openOutputStream，而是拿 fd 自己写。这条用来证实。 */
@@ -344,16 +353,19 @@ public final class WatermarkSwap {
         private final android.net.Uri uri;
         private final int idx;
         private final String kind;
+        private final String name;
         private boolean done;
         /** 它写进来的字节（带水印那份）—— 解尺寸用来挑对应的干净图。 */
         private final java.io.ByteArrayOutputStream cap = new java.io.ByteArrayOutputStream();
         private boolean capped = true;
 
-        SwapStream(java.io.OutputStream out, android.net.Uri uri, int idx, String kind) {
+        SwapStream(java.io.OutputStream out, android.net.Uri uri, int idx,
+                   String kind, String name) {
             super(out);
             this.uri = uri;
             this.idx = idx;
             this.kind = kind;
+            this.name = name;
             // 视频不做尺寸匹配（一条作品只有一个视频），没必要在内存里留几十 MB
             if ("video".equals(kind)) capped = false;
         }
@@ -374,7 +386,7 @@ public final class WatermarkSwap {
             if (done) return;
             done = true;
             try {
-                overwrite(uri, idx, kind, capped ? cap.toByteArray() : null);
+                overwrite(uri, idx, kind, capped ? cap.toByteArray() : null, name);
             } catch (Throwable t) { lastFail = t.toString(); }
         }
     }
@@ -388,7 +400,7 @@ public final class WatermarkSwap {
      *       挑不出再退回序号（同一批的先后顺序）。
      */
     private static synchronized void overwrite(android.net.Uri uri, int idx,
-                                               String kind, byte[] written) {
+                                               String kind, byte[] written, String name) {
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
             addSkip("close 在主线程，跳过（避免卡界面）");
             return;
@@ -422,24 +434,30 @@ public final class WatermarkSwap {
             return;
         }
         insideOverwrite = true;
+        android.net.Uri live = uri;
         try {
-            if (!writeRow(uri, clean)) {
-                // 宿主那一行可能还没从 IS_PENDING 发布完（真机 FileNotFoundException），
-                // 隔 600ms 再试一次；仍失败就放弃，保留原生那份。
-                try { Thread.sleep(600); } catch (Throwable ignored) { }
-                retries++;
-                if (!writeRow(uri, clean)) { addSkip("打不开覆写流（重试 1 次仍失败）"); return; }
+            // 每次写入前按 DISPLAY_NAME 找回当前真实行（pending 行会被 TikTok 重建），
+            // 打不开就隔 400ms 再试，最多 3 次；仍失败就放弃，保留原生那份。
+            boolean done = false;
+            for (int t = 0; t < 3 && !done; t++) {
+                if (t > 0) {
+                    retries++;
+                    try { Thread.sleep(400); } catch (Throwable ignored) { }
+                }
+                live = resolveRow(uri, name, kind);
+                done = writeRow(live, clean);
             }
+            if (!done) { addSkip("打不开覆写流（按名解析后仍失败）名=" + name); return; }
             // 覆写后 _size 还是它插入时写的那个数，相册/编辑器会按错值读，顺手修正。
             ContentValues u = new ContentValues();
             u.put(android.provider.MediaStore.MediaColumns.SIZE, (long) clean.length);
             u.put(android.provider.MediaStore.MediaColumns.DATE_MODIFIED,
                     System.currentTimeMillis() / 1000L);
-            try { appCtx.getContentResolver().update(uri, u, null, null); } catch (Throwable ignored) { }
+            try { appCtx.getContentResolver().update(live, u, null, null); } catch (Throwable ignored) { }
             // 回读确认：大小真变了才算覆写成功，别只报"我写了"
             long back = -1;
             try {
-                android.database.Cursor cu = appCtx.getContentResolver().query(uri,
+                android.database.Cursor cu = appCtx.getContentResolver().query(live,
                         new String[]{android.provider.MediaStore.MediaColumns.SIZE},
                         null, null, null);
                 if (cu != null) {
@@ -447,13 +465,40 @@ public final class WatermarkSwap {
                 }
             } catch (Throwable ignored) { }
             swapped++;
-            lastOk = kind + " #" + idx + " · 写 " + clean.length + "B 回读 " + back
+            lastOk = kind + " #" + idx + "「" + name + "」· 写 " + clean.length + "B 回读 " + back
                     + (back == clean.length ? " ✅" : " ⚠️不一致") + " · " + cut(url);
         } catch (Throwable t) {
             addSkip("覆写失败 " + t);
         } finally {
             insideOverwrite = false;
         }
+    }
+
+    /** 按 DISPLAY_NAME 找回这一行的当前 URI（集合 URI 由原 URI 去掉末段 id 得到）。 */
+    private static android.net.Uri resolveRow(android.net.Uri stored, String name, String kind) {
+        if (name == null || name.length() == 0 || stored == null) return stored;
+        try {
+            String path = stored.getPath();                 // /external_primary/images/media/28216
+            int cut = path.lastIndexOf('/');
+            if (cut <= 0) return stored;
+            String base = path.substring(0, cut);
+            android.net.Uri coll = new android.net.Uri.Builder()
+                    .scheme(stored.getScheme()).authority(stored.getAuthority())
+                    .path(base).build();
+            android.database.Cursor cu = appCtx.getContentResolver().query(coll,
+                    new String[]{android.provider.MediaStore.MediaColumns._ID},
+                    android.provider.MediaStore.MediaColumns.DISPLAY_NAME + "=?",
+                    new String[]{name}, "_id DESC LIMIT 1");
+            if (cu == null) return stored;
+            try {
+                if (cu.moveToFirst()) {
+                    return new android.net.Uri.Builder()
+                            .scheme(stored.getScheme()).authority(stored.getAuthority())
+                            .path(base + "/" + cu.getLong(0)).build();
+                }
+            } finally { cu.close(); }
+        } catch (Throwable ignored) { }
+        return stored;
     }
 
     /** 往那一行写干净字节。行还没发布完时会抛异常，返回 false 交给上层重试。 */

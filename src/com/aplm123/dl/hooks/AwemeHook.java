@@ -211,17 +211,22 @@ public class AwemeHook {
         lastSeen = aweme;
         lastSeenAt = now;
         try {
+            // v1.59：图集作品**没有 videoId**（那是视频对象的 id），旧代码
+            // `if (vid != null)` 直接把图集作品全丢了 —— 真机 v1.58 日志
+            // 「候选来源 12 作品 / 图集 0 张」就是这件事：缓存池里全是视频，
+            // 图集地址一条都收集不到，图片覆写整批跳过，水印回来。
+            // 键的退路：videoId → awemeId（图集作品有）→ identityHashCode。
             String vid = ID_CACHE.get(aweme);
             if (vid == null) {
                 Diag.idReflects++;
                 vid = AwemeModel.videoId(aweme);
-                if (vid != null) ID_CACHE.put(aweme, vid);
+                if (vid == null) vid = AwemeModel.awemeId(aweme);
+                if (vid == null) vid = "obj:" + System.identityHashCode(aweme);
+                ID_CACHE.put(aweme, vid);
             }
-            if (vid != null) {
-                CACHE.put(vid, aweme);
-                TOUCH.put(vid, now);
-                Diag.cacheSize = CACHE.size();
-            }
+            CACHE.put(vid, aweme);
+            TOUCH.put(vid, now);
+            Diag.cacheSize = CACHE.size();
         } catch (Throwable ignored) {
             // 读不出 videoId 不影响 lastSeen 退路
         }
