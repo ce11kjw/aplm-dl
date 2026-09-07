@@ -241,6 +241,16 @@ public final class WatermarkSwap {
                 || s.contains("/play?") || s.contains("video/tos") || s.contains(".mov");
     }
 
+    /** 跳过既计数又留明细 —— 只记最后一条会看不出整批为什么全跳过。 */
+    private static synchronized void addSkip(String reason) {
+        skipped++;
+        lastFail = reason;
+        synchronized (SKIP_LOG) {
+            if (SKIP_LOG.length() < 1200) SKIP_LOG.append(stamp()).append(' ')
+                    .append(reason).append('\n');
+        }
+    }
+
     /** 相册目录判定：DCIM/ 或 Pictures/ 或 Movies/ 开头（含子目录）。 */
     private static boolean inGallery(String rel) {
         if (rel == null) return false;
@@ -330,37 +340,35 @@ public final class WatermarkSwap {
     private static synchronized void overwrite(android.net.Uri uri, int idx,
                                                String kind, byte[] written) {
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
-            skipped++;
-            lastFail = "close 在主线程，跳过（避免卡界面）";
+            addSkip("close 在主线程，跳过（避免卡界面）");
             return;
         }
         String url;
         if ("video".equals(kind)) {
             url = VIDEO_CLEAN;
-            lastMatch = "视频→playAddr";
+            lastMatch = "视频→" + com.aplm123.dl.hooks.AwemeModel.videoFrom;
         } else {
+            if (ORDERED.isEmpty()) rebuild(true);   // 可能被上一批视频作品清空过
             url = matchImage(written, idx);
         }
         if (url == null) {
-            skipped++;
-            lastFail = "没找到对应干净地址（表 " + ORDERED.size() + " 项，序号 " + idx + "）";
+            addSkip(kind + " #" + idx + " 没找到干净地址（表 " + ORDERED.size()
+                    + " 项，当前作品 " + curVid + " 图集 " + curImages + " 张）");
             return;
         }
         byte[] clean = fetchClean(url);
         if (clean == null) {
-            skipped++;
-            lastFail = "取干净字节失败（" + cut(url) + "）";
+            addSkip("取干净字节失败 " + cut(url));
             return;
         }
         if (clean == null || clean.length < 1024) {
-            skipped++;
-            lastFail = "干净字节过小";
+            addSkip("干净字节过小 " + cut(url));
             return;
         }
         insideOverwrite = true;
         try {
             java.io.OutputStream o = appCtx.getContentResolver().openOutputStream(uri, "w");
-            if (o == null) { skipped++; lastFail = "打不开覆写流"; return; }
+            if (o == null) { addSkip("打不开覆写流"); return; }
             try { o.write(clean); o.flush(); } finally { o.close(); }
             // 覆写后 _size 还是它插入时写的那个数，相册/编辑器会按错值读，顺手修正。
             ContentValues u = new ContentValues();
@@ -382,8 +390,7 @@ public final class WatermarkSwap {
             lastOk = kind + " #" + idx + " · 写 " + clean.length + "B 回读 " + back
                     + (back == clean.length ? " ✅" : " ⚠️不一致") + " · " + cut(url);
         } catch (Throwable t) {
-            skipped++;
-            lastFail = "覆写失败 " + t;
+            addSkip("覆写失败 " + t);
         } finally {
             insideOverwrite = false;
         }
@@ -594,19 +601,39 @@ public final class WatermarkSwap {
     }
 
     /** 当前作品变了才重建干净地址表。 */
-    private static synchronized void rebuildIfNeeded() {
+    /** 当前作品是谁、图集几张 —— 表空了要能看出原因。 */
+    private static volatile String curVid = "-";
+    private static volatile int curImages;
+    private static final StringBuilder SKIP_LOG = new StringBuilder();
+
+    private static synchronized void rebuildIfNeeded() { rebuild(false); }
+
+    /**
+     * force=true：覆写前发现地址表是空的，强制按当前作品再取一次。
+     *
+     * v1.55 修回归：原来一进来就 CLEAN.clear()/ORDERED.clear()，
+     * 而当前作品是**视频**时 images() 为空 → 表被清空却什么都没填回去。
+     * 真机 v1.54 日志：有序干净表 0 项、跳过 6 次「没找到对应干净地址（表 0 项…）」
+     * —— 你存的那 5 张照片因此全部没被覆写，水印又回来了。
+     * 现在：图集为空就保留上一批的地址表，只刷新视频地址。
+     */
+    private static synchronized void rebuild(boolean force) {
         Object cur = AwemeHook.currentForSwap();
         if (cur == null) return;
-        if (cleanOwner != null && cleanOwner.get() == cur) return;
+        if (!force && cleanOwner != null && cleanOwner.get() == cur) return;
         cleanOwner = new WeakReference<>(cur);
-        CLEAN.clear();
-        ORDERED.clear();
         try {
             List<AwemeModel.Item> items = AwemeModel.images(cur);
-            for (AwemeModel.Item it : items) {
-                String k = objKey(it.image);
-                if (k != null) CLEAN.put(k, it.image);
-                if (it.image != null) ORDERED.add(it.image);
+            curImages = items.size();
+            try { curVid = String.valueOf(AwemeModel.videoId(cur)); } catch (Throwable ignored) { }
+            if (curImages > 0) {
+                CLEAN.clear();
+                ORDERED.clear();
+                for (AwemeModel.Item it : items) {
+                    String k = objKey(it.image);
+                    if (k != null) CLEAN.put(k, it.image);
+                    if (it.image != null) ORDERED.add(it.image);
+                }
             }
             String v = AwemeModel.videoUrl(cur, false);
             if (looksLikeVideoUrl(v)) {
@@ -635,6 +662,8 @@ public final class WatermarkSwap {
         r.put("视频地址来源", com.aplm123.dl.hooks.AwemeModel.videoFrom);
         r.put("已覆写", swapped + " 次");
         r.put("跳过", skipped + " 次 · " + lastFail);
+        r.put("跳过明细", SKIP_LOG.length() == 0 ? "（无）" : SKIP_LOG.toString());
+        r.put("当前作品", curVid + " 图集 " + curImages + " 张");
         r.put("最近成功", lastOk);
         r.put("有序干净表", ORDERED.size() + " 项");
         r.put("匹配方式", lastMatch);
