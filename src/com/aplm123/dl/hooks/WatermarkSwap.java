@@ -58,6 +58,20 @@ public final class WatermarkSwap {
     public static volatile int streamCalls, fdCalls;
     public static volatile String lastStream = "-", lastFd = "-";
     private static final StringBuilder INSERT_LOG = new StringBuilder();
+
+    /** v1.51：行类型（图片 / 视频）—— 覆写来源与匹配方式都按它分流。 */
+    private static final java.util.HashMap<android.net.Uri, String> KIND =
+            new java.util.HashMap<>();
+    /** 一批里已用掉的干净地址下标，防两张映射到同一张。 */
+    private static final java.util.HashSet<Integer> USED = new java.util.HashSet<>();
+    /** 干净字节缓存：同一批多次匹配不重复下载。 */
+    private static final java.util.HashMap<String, byte[]> FETCHED =
+            new java.util.HashMap<>();
+    /** 当前作品的干净视频地址（一条作品只有一个视频，直接对）。 */
+    private static volatile String VIDEO_CLEAN;
+    public static volatile String lastMatch = "-";
+    /** 缓存它写入的字节上限，超了就不做尺寸匹配（退回序号）。 */
+    private static final int MAX_BUFFER = 24 * 1024 * 1024;
     public static volatile String lastFail = "-";
     public static volatile String lastOk = "-";
 
@@ -139,19 +153,13 @@ public final class WatermarkSwap {
         android.net.Uri uri = (android.net.Uri) arg;
         String auth = uri.getAuthority();
         if (auth == null || !auth.contains("media")) return;
-        if (uri.getPath() == null || !uri.getPath().contains("/images/")) return;
-        // 我们自己保存时也走同一条 insert —— 不排掉就会把刚存好的干净图
-        // 再按序号覆写一遍，白跑一次网络还可能错位。
-        try {
-            ContentValues v = (p.args != null && p.args.length > 1)
-                    ? (ContentValues) p.args[1] : null;
-            Object dn = v == null ? null : v.get(android.provider.MediaStore.MediaColumns.DISPLAY_NAME);
-            String name = dn == null ? "" : String.valueOf(dn);
-            String pre = Hosts.current().filePrefix;
-            if (name.startsWith(pre)) return;
-        } catch (Throwable ignored) { }
-        // v1.50：先把明细记全 —— 保存行与缓存行怎么区分，只有真机能告诉我们。
         String path = uri.getPath();
+        if (path == null) return;
+        // v1.51：图片与视频都要覆盖（用户："所有能下载的东西都换成无水印"）
+        final boolean isImage = path.contains("/images/");
+        final boolean isVideo = path.contains("/video/");
+        if (!isImage && !isVideo) return;
+
         String rel = "-", mime = "-", dn = "-";
         try {
             ContentValues v = (p.args != null && p.args.length > 1)
@@ -165,6 +173,7 @@ public final class WatermarkSwap {
                 if (m2 != null) mime = String.valueOf(m2);
             }
         } catch (Throwable ignored) { }
+
         synchronized (INSERT_LOG) {
             if (INSERT_LOG.length() < 2600) {
                 INSERT_LOG.append(stamp()).append(" 名=").append(dn)
@@ -172,14 +181,35 @@ public final class WatermarkSwap {
                         .append("\n      ").append(path).append('\n');
             }
         }
+
+        // 我们自己保存时也走同一条 insert —— 不排掉会把刚存好的干净图再覆写一遍。
+        String pre = Hosts.current().filePrefix;
+        if (dn.startsWith(pre)) return;
+        // v1.50 真机定案：保存行的 RELATIVE_PATH 是 DCIM/Camera/，
+        // 那批 <hash>.webp 缓存行不在相册目录下 —— 只认相册目录，缓存一律不碰。
+        if (!inGallery(rel)) return;
+
         long now = System.currentTimeMillis();
-        if (now - lastInsertAt > 4000) { putIndex = 0; rebuildIfNeeded(); }
+        if (now - lastInsertAt > 4000) {
+            putIndex = 0;
+            USED.clear();
+            FETCHED.clear();
+            rebuildIfNeeded();
+        }
         lastInsertAt = now;
         if (!apply) return;          // 只观测，不登记，绝不乱覆写
-        if (!PENDING.containsKey(uri)) {
-            PENDING.put(uri, putIndex++);
-            targets = PENDING.size();
-        }
+        if (PENDING.containsKey(uri)) return;
+        PENDING.put(uri, putIndex++);
+        KIND.put(uri, isVideo ? "video" : "image");
+        targets = PENDING.size();
+    }
+
+    /** 相册目录判定：DCIM/ 或 Pictures/ 或 Movies/ 开头（含子目录）。 */
+    private static boolean inGallery(String rel) {
+        if (rel == null) return false;
+        String r = rel.replace('\\', '/');
+        while (r.startsWith("/")) r = r.substring(1);
+        return r.startsWith("DCIM") || r.startsWith("Pictures") || r.startsWith("Movies");
     }
 
     /** 它打开该行的输出流写带水印内容 → 包一层，close 后覆写成干净图。 */
@@ -194,7 +224,9 @@ public final class WatermarkSwap {
         if (idx == null) return;
         Object res = p.getResult();
         if (!(res instanceof java.io.OutputStream)) return;
-        p.setResult(new SwapStream((java.io.OutputStream) res, uri, idx));
+        String kind = KIND.get(uri);
+        p.setResult(new SwapStream((java.io.OutputStream) res, uri, idx,
+                kind == null ? "image" : kind));
     }
 
     /** v1.50：它可能根本不用 openOutputStream，而是拿 fd 自己写。这条用来证实。 */
@@ -208,46 +240,79 @@ public final class WatermarkSwap {
     private static final class SwapStream extends java.io.FilterOutputStream {
         private final android.net.Uri uri;
         private final int idx;
+        private final String kind;
         private boolean done;
+        /** 它写进来的字节（带水印那份）—— 解尺寸用来挑对应的干净图。 */
+        private final java.io.ByteArrayOutputStream cap = new java.io.ByteArrayOutputStream();
+        private boolean capped = true;
 
-        SwapStream(java.io.OutputStream out, android.net.Uri uri, int idx) {
+        SwapStream(java.io.OutputStream out, android.net.Uri uri, int idx, String kind) {
             super(out);
             this.uri = uri;
             this.idx = idx;
+            this.kind = kind;
+            // 视频不做尺寸匹配（一条作品只有一个视频），没必要在内存里留几十 MB
+            if ("video".equals(kind)) capped = false;
+        }
+
+        @Override public void write(int oneByte) throws java.io.IOException {
+            out.write(oneByte);
+            if (capped && cap.size() < MAX_BUFFER) cap.write(oneByte);
         }
 
         @Override public void write(byte[] b, int off, int len) throws java.io.IOException {
             out.write(b, off, len);
+            if (capped && cap.size() + len <= MAX_BUFFER) cap.write(b, off, len);
+            else capped = false;      // 太大就不缓存，匹配退回序号
         }
 
         @Override public void close() throws java.io.IOException {
             out.close();
             if (done) return;
             done = true;
-            try { overwrite(uri, idx); } catch (Throwable t) { lastFail = t.toString(); }
+            try {
+                overwrite(uri, idx, kind, capped ? cap.toByteArray() : null);
+            } catch (Throwable t) { lastFail = t.toString(); }
         }
     }
 
-    /** 用我们的干净地址覆写同一行。取不到就原样留着，绝不弄坏用户文件。 */
-    private static synchronized void overwrite(android.net.Uri uri, int idx) {
+    /**
+     * 用我们的干净地址覆写同一行。任何一步取不到都原样留着 —— 绝不弄坏用户文件。
+     *
+     * 视频：一条作品只有一个视频，直接取 playAddr。
+     * 图片：带水印与干净版是同一对象的两个 rendition，**像素尺寸相同**，
+     *       所以解它写进来的那份的尺寸，去干净表里挑同尺寸且未用过的那张；
+     *       挑不出再退回序号（同一批的先后顺序）。
+     */
+    private static synchronized void overwrite(android.net.Uri uri, int idx,
+                                               String kind, byte[] written) {
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
             skipped++;
             lastFail = "close 在主线程，跳过（避免卡界面）";
             return;
         }
-        if (idx >= ORDERED.size()) {
+        String url;
+        if ("video".equals(kind)) {
+            url = VIDEO_CLEAN;
+            lastMatch = "视频→playAddr";
+        } else {
+            url = matchImage(written, idx);
+        }
+        if (url == null) {
             skipped++;
-            lastFail = "序号 " + idx + " 超出干净表 " + ORDERED.size() + " 项";
+            lastFail = "没找到对应干净地址（表 " + ORDERED.size() + " 项，序号 " + idx + "）";
             return;
         }
-        String url = ORDERED.get(idx);
-        byte[] clean;
-        try {
-            clean = com.aplm123.dl.util.Media.fetch(url, Hosts.current().referer);
-        } catch (Throwable t) {
-            skipped++;
-            lastFail = "取干净字节失败 " + t;
-            return;
+        byte[] clean = FETCHED.get(url);
+        if (clean == null) {
+            try {
+                clean = com.aplm123.dl.util.Media.fetch(url, Hosts.current().referer);
+            } catch (Throwable t) {
+                skipped++;
+                lastFail = "取干净字节失败 " + t;
+                return;
+            }
+            if (clean != null) FETCHED.put(url, clean);
         }
         if (clean == null || clean.length < 1024) {
             skipped++;
@@ -258,11 +323,67 @@ public final class WatermarkSwap {
             java.io.OutputStream o = appCtx.getContentResolver().openOutputStream(uri, "w");
             if (o == null) { skipped++; lastFail = "打不开覆写流"; return; }
             try { o.write(clean); o.flush(); } finally { o.close(); }
+            // 覆写后 _size 还是它插入时写的那个数，相册/编辑器会按错值读，顺手修正。
+            ContentValues u = new ContentValues();
+            u.put(android.provider.MediaStore.MediaColumns.SIZE, (long) clean.length);
+            u.put(android.provider.MediaStore.MediaColumns.DATE_MODIFIED,
+                    System.currentTimeMillis() / 1000L);
+            try { appCtx.getContentResolver().update(uri, u, null, null); } catch (Throwable ignored) { }
             swapped++;
-            lastOk = "#" + idx + " · " + clean.length + "B · " + cut(url);
+            lastOk = kind + " #" + idx + " · " + clean.length + "B · " + cut(url);
         } catch (Throwable t) {
             skipped++;
             lastFail = "覆写失败 " + t;
+        }
+    }
+
+    /** 按像素尺寸挑干净图；挑不出退回序号；序号被占就用第一个没占的。 */
+    private static String matchImage(byte[] written, int idx) {
+        int[] wb = bounds(written);
+        if (wb != null) {
+            for (int i = 0; i < ORDERED.size(); i++) {
+                if (USED.contains(i)) continue;
+                String u = ORDERED.get(i);
+                byte[] b = FETCHED.get(u);
+                if (b == null) {
+                    try {
+                        b = com.aplm123.dl.util.Media.fetch(u, Hosts.current().referer);
+                        if (b != null) FETCHED.put(u, b);
+                    } catch (Throwable t) { continue; }
+                }
+                int[] cb = bounds(b);
+                if (cb != null && cb[0] == wb[0] && cb[1] == wb[1]) {
+                    USED.add(i);
+                    lastMatch = "尺寸 " + wb[0] + "x" + wb[1] + " → #" + i;
+                    return u;
+                }
+            }
+        }
+        if (idx < ORDERED.size() && !USED.contains(idx)) {
+            USED.add(idx);
+            lastMatch = (wb == null ? "序号（解不出尺寸）" : "序号（尺寸没匹配上）") + " → #" + idx;
+            return ORDERED.get(idx);
+        }
+        for (int i = 0; i < ORDERED.size(); i++) {
+            if (USED.contains(i)) continue;
+            USED.add(i);
+            lastMatch = "顺延空位 → #" + i;
+            return ORDERED.get(i);
+        }
+        return null;
+    }
+
+    /** 只解边界不解像素，代价极低。返回 {w,h}，解不出返回 null。 */
+    private static int[] bounds(byte[] data) {
+        if (data == null || data.length < 64) return null;
+        try {
+            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            android.graphics.BitmapFactory.decodeByteArray(data, 0, data.length, o);
+            if (o.outWidth <= 0 || o.outHeight <= 0) return null;
+            return new int[]{o.outWidth, o.outHeight};
+        } catch (Throwable t) {
+            return null;
         }
     }
 
@@ -361,6 +482,7 @@ public final class WatermarkSwap {
                 if (it.image != null) ORDERED.add(it.image);
             }
             String v = AwemeModel.videoUrl(cur, false);
+            VIDEO_CLEAN = v;
             String vk = objKey(v);
             if (v != null && vk != null) CLEAN.put(vk, v);
         } catch (Throwable t) {
@@ -381,6 +503,8 @@ public final class WatermarkSwap {
         r.put("跳过", skipped + " 次 · " + lastFail);
         r.put("最近成功", lastOk);
         r.put("有序干净表", ORDERED.size() + " 项");
+        r.put("匹配方式", lastMatch);
+        r.put("视频干净地址", VIDEO_CLEAN == null ? "-" : cut(VIDEO_CLEAN));
         r.put("覆写开关", apply ? "开" : "关（只观测）");
         r.put("openOutputStream", streamCalls + " 次 · " + lastStream);
         r.put("openFileDescriptor", fdCalls + " 次 · " + lastFd);
