@@ -78,6 +78,9 @@ public final class WatermarkSwap {
             new java.util.HashMap<>();
     /** 当前作品的干净视频地址（一条作品只有一个视频，直接对）。 */
     private static volatile String VIDEO_CLEAN;
+    /** v1.56：Video 上所有能解出的视频地址，按可能性排序。 */
+    private static final java.util.List<String> VIDEO_CANDS = new java.util.ArrayList<>();
+    public static volatile String videoCandLog = "-";
     /** 视频地址不合格时的说明（真机出现过 playAddr 取到 .mp3 音频的情况）。 */
     public static volatile String videoNote = "-";
     public static volatile String lastMatch = "-";
@@ -241,6 +244,37 @@ public final class WatermarkSwap {
                 || s.contains("/play?") || s.contains("video/tos") || s.contains(".mov");
     }
 
+    /** 挑一条与宿主那份大小不同的候选；全相同就说明这些字段都是同一条流。 */
+    private static String pickVideo(long hostSize) {
+        StringBuilder b = new StringBuilder();
+        String first = null;
+        for (int i = 0; i < VIDEO_CANDS.size(); i++) {
+            String u = VIDEO_CANDS.get(i);
+            long len = com.aplm123.dl.util.Media.length(u, Hosts.current().referer);
+            if (b.length() > 0) b.append("; ");
+            b.append('#').append(i).append('=').append(len).append("B");
+            if (first == null) first = u;
+            if (len > 0 && (hostSize <= 0 || len != hostSize)) {
+                videoCandLog = "宿主 " + hostSize + "B → 选 #" + i + "（" + len + "B）｜全部：" + b;
+                lastMatch = "视频候选 #" + i;
+                return u;
+            }
+        }
+        videoCandLog = "宿主 " + hostSize + "B → 没有大小不同的候选｜全部：" + b;
+        lastMatch = "视频候选全部同大小（这些字段是同一条流）";
+        return first;
+    }
+
+    /** 查某一行的当前大小；查不到返回 -1。 */
+    private static long rowSize(android.net.Uri uri) {
+        try {
+            android.database.Cursor cu = appCtx.getContentResolver().query(uri,
+                    new String[]{android.provider.MediaStore.MediaColumns.SIZE}, null, null, null);
+            if (cu == null) return -1;
+            try { return cu.moveToFirst() ? cu.getLong(0) : -1; } finally { cu.close(); }
+        } catch (Throwable t) { return -1; }
+    }
+
     /** 跳过既计数又留明细 —— 只记最后一条会看不出整批为什么全跳过。 */
     private static synchronized void addSkip(String reason) {
         skipped++;
@@ -345,8 +379,9 @@ public final class WatermarkSwap {
         }
         String url;
         if ("video".equals(kind)) {
-            url = VIDEO_CLEAN;
-            lastMatch = "视频→" + com.aplm123.dl.hooks.AwemeModel.videoFrom;
+            // 覆写前先记下宿主写进去的大小：若某候选与它字节数相同，
+            // 说明那条就是同一路带水印流，换下一个候选。
+            url = pickVideo(rowSize(uri));
         } else {
             if (ORDERED.isEmpty()) rebuild(true);   // 可能被上一批视频作品清空过
             url = matchImage(written, idx);
@@ -635,6 +670,12 @@ public final class WatermarkSwap {
                     if (it.image != null) ORDERED.add(it.image);
                 }
             }
+            VIDEO_CANDS.clear();
+            try {
+                for (String u : AwemeModel.videoCandidates(cur)) {
+                    if (looksLikeVideoUrl(u) && !VIDEO_CANDS.contains(u)) VIDEO_CANDS.add(u);
+                }
+            } catch (Throwable ignored) { }
             String v = AwemeModel.videoUrl(cur, false);
             if (looksLikeVideoUrl(v)) {
                 VIDEO_CLEAN = v;
@@ -669,6 +710,7 @@ public final class WatermarkSwap {
         r.put("匹配方式", lastMatch);
         r.put("视频干净地址", VIDEO_CLEAN == null ? "（无）" : cut(VIDEO_CLEAN));
         r.put("视频地址校验", videoNote);
+        r.put("视频候选", VIDEO_CANDS.size() + " 条 · " + videoCandLog);
         r.put("覆写开关", apply ? "开" : "关（只观测）");
         r.put("openOutputStream", streamCalls + " 次 · " + lastStream);
         r.put("openFileDescriptor", fdCalls + " 次 · " + lastFd);

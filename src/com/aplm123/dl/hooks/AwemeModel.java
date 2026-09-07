@@ -105,6 +105,49 @@ public final class AwemeModel {
         return url;
     }
 
+    /**
+     * 视频候选地址，按"最可能无水印"排序。
+     *
+     * v1.56：`downloadNoWatermarkAddr` 这个字段名是愿望不是事实 —— 真机换成它之后
+     * 用户仍看到水印。所以把 Video 上所有能解出地址的字段都列出来，
+     * 由调用方逐个试并用大小判别是不是同一条流。
+     */
+    public static List<String> videoCandidates(Object aweme) {
+        List<String> out = new java.util.ArrayList<>();
+        Object video = Refl.field(aweme, "video");
+        if (video == null) return out;
+        addUrl(out, video, "downloadNoWatermarkAddr", "download_no_watermark_addr");
+        // 多码率列表：每条自己的 play_addr 常常才是干净流
+        try {
+            List<?> brs = Refl.list(video, "bitRate", "bit_rate");
+            if (brs != null) {
+                for (Object b : brs) {
+                    if (b == null) continue;
+                    String u = UrlFinder.video(b, false);
+                    if (u != null && !out.contains(u)) out.add(u);
+                }
+            }
+        } catch (Throwable ignored) { }
+        addUrl(out, video, "playAddrBytevc1", "bytevc1PlayAddr");
+        addUrl(out, video, "h264PlayAddr");
+        addUrl(out, video, "playAddr", "_playAddr", "play_addr");
+        addUrl(out, video, "downloadAddr", "download_addr");   // 已知带水印，留作大小基准
+        if (out.isEmpty()) {
+            String u = UrlFinder.video(video, false);
+            if (u != null) out.add(u);
+        }
+        return out;
+    }
+
+    private static void addUrl(List<String> out, Object owner, String... names) {
+        try {
+            Object f = Refl.field(owner, names);
+            if (f == null) return;
+            String u = UrlFinder.video(f, false);
+            if (u != null && !out.contains(u)) out.add(u);
+        } catch (Throwable ignored) { }
+    }
+
     /** images() 实际取自哪条路径，写进诊断。空串表示还没调用过。 */
     public static volatile String imagesFrom = "-";
 

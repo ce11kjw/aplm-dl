@@ -26,6 +26,46 @@ public final class Media {
     // ponytail: 单次全量读进内存，短视频/实况够用；长视频要改流式转存临时文件
     private static final int MAX_BYTES = 200 * 1024 * 1024;
 
+    /**
+     * 只问文件大小，不下整份：HEAD 拿不到就退化成 Range 0-0 读 Content-Range 总数。
+     * 失败返回 -1。用来判断"我们的候选"和"宿主刚写进去的那份"是不是同一条流。
+     */
+    public static long length(String url, String referer) {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setRequestProperty("User-Agent", UA);
+            if (referer != null) c.setRequestProperty("Referer", referer);
+            c.setConnectTimeout(TIMEOUT);
+            c.setReadTimeout(TIMEOUT);
+            c.setRequestMethod("HEAD");
+            long n = c.getContentLengthLong();
+            if (n > 0) return n;
+            c.disconnect();
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setRequestProperty("User-Agent", UA);
+            if (referer != null) c.setRequestProperty("Referer", referer);
+            c.setConnectTimeout(TIMEOUT);
+            c.setReadTimeout(TIMEOUT);
+            c.setRequestProperty("Range", "bytes=0-0");
+            if (c.getResponseCode() == 206) {
+                String cr = c.getHeaderField("Content-Range");
+                if (cr != null) {
+                    int i = cr.lastIndexOf('/');
+                    if (i >= 0) {
+                        try { return Long.parseLong(cr.substring(i + 1).trim()); }
+                        catch (NumberFormatException ignored) { }
+                    }
+                }
+            }
+            return -1;
+        } catch (Throwable t) {
+            return -1;
+        } finally {
+            if (c != null) { try { c.disconnect(); } catch (Throwable ignored) { } }
+        }
+    }
+
     /** 不报进度的老签名。音乐/封面/图集这类小文件用它，6 个调用点不必全改。 */
     public static byte[] fetch(String url, String referer) throws IOException {
         return fetch(url, referer, false);
