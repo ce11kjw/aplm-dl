@@ -79,6 +79,13 @@ public final class WatermarkSwap {
     /** 视频地址不合格时的说明（真机出现过 playAddr 取到 .mp3 音频的情况）。 */
     public static volatile String videoNote = "-";
     public static volatile String lastMatch = "-";
+    /**
+     * v1.53：覆写里那句 openOutputStream(uri,"w") **自己也走被 hook 的方法**，
+     * 而那一行还在 PENDING 表里 → 又被包装 → close 又触发覆写 → 无限递归，
+     * 真机 42 秒内"已覆写 1580 次"直到 StackOverflowError。
+     * 这个递归本身就是水印还在的原因：最终文件停在谁手里都不确定。
+     */
+    private static volatile boolean insideOverwrite;
     /** 缓存它写入的字节上限，超了就不做尺寸匹配（退回序号）。 */
     private static final int MAX_BUFFER = 24 * 1024 * 1024;
     public static volatile String lastFail = "-";
@@ -247,12 +254,17 @@ public final class WatermarkSwap {
         android.net.Uri uri = (android.net.Uri) arg;
         streamCalls++;
         lastStream = uri.toString() + (p.args.length > 1 ? " mode=" + p.args[1] : " mode=默认");
+        if (insideOverwrite) return;          // 我们自己覆写用的流，绝不包装
         String rowKey = uri.toString();
         Integer idx = PENDING.get(rowKey);
         if (idx == null) return;
         Object res = p.getResult();
         if (!(res instanceof java.io.OutputStream)) return;
         String kind = KIND.get(rowKey);
+        // 一次性：包装即摘除登记，防它重复开流导致重复覆写，
+        // 也防我们覆写时那次 openOutputStream 再命中这张表。
+        PENDING.remove(rowKey);
+        KIND.remove(rowKey);
         p.setResult(new SwapStream((java.io.OutputStream) res, uri, idx,
                 kind == null ? "image" : kind));
     }
@@ -342,6 +354,7 @@ public final class WatermarkSwap {
             lastFail = "干净字节过小";
             return;
         }
+        insideOverwrite = true;
         try {
             java.io.OutputStream o = appCtx.getContentResolver().openOutputStream(uri, "w");
             if (o == null) { skipped++; lastFail = "打不开覆写流"; return; }
@@ -352,11 +365,24 @@ public final class WatermarkSwap {
             u.put(android.provider.MediaStore.MediaColumns.DATE_MODIFIED,
                     System.currentTimeMillis() / 1000L);
             try { appCtx.getContentResolver().update(uri, u, null, null); } catch (Throwable ignored) { }
+            // 回读确认：大小真变了才算覆写成功，别只报"我写了"
+            long back = -1;
+            try {
+                android.database.Cursor cu = appCtx.getContentResolver().query(uri,
+                        new String[]{android.provider.MediaStore.MediaColumns.SIZE},
+                        null, null, null);
+                if (cu != null) {
+                    try { if (cu.moveToFirst()) back = cu.getLong(0); } finally { cu.close(); }
+                }
+            } catch (Throwable ignored) { }
             swapped++;
-            lastOk = kind + " #" + idx + " · " + clean.length + "B · " + cut(url);
+            lastOk = kind + " #" + idx + " · 写 " + clean.length + "B 回读 " + back
+                    + (back == clean.length ? " ✅" : " ⚠️不一致") + " · " + cut(url);
         } catch (Throwable t) {
             skipped++;
             lastFail = "覆写失败 " + t;
+        } finally {
+            insideOverwrite = false;
         }
     }
 
