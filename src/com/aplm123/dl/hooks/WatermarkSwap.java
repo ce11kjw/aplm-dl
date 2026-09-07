@@ -53,8 +53,15 @@ public final class WatermarkSwap {
     private static volatile long lastInsertAt;
     private static volatile int putIndex;
     public static volatile int targets, swapped, skipped;
+    /** v1.50：真的覆写要第三个标记文件。默认只观测 —— 防写坏 TikTok 的缓存行。 */
+    public static volatile boolean apply;
+    public static volatile int streamCalls, fdCalls;
+    public static volatile String lastStream = "-", lastFd = "-";
+    private static final StringBuilder INSERT_LOG = new StringBuilder();
     public static volatile String lastFail = "-";
     public static volatile String lastOk = "-";
+
+    private static final long START = System.currentTimeMillis();
 
     private WatermarkSwap() {}
 
@@ -88,6 +95,18 @@ public final class WatermarkSwap {
         st.append(" / ");
         st.append(hookFramework("android.content.ContentResolver", "openOutputStream",
                 android.net.Uri.class, String.class));
+        st.append(" / ");
+        // v1.50：上一版只挂了双参重载，单参 openOutputStream(Uri) 漏了
+        st.append(hookFramework("android.content.ContentResolver", "openOutputStream",
+                android.net.Uri.class));
+        st.append(" / ");
+        st.append(hookFramework("android.content.ContentResolver", "openFileDescriptor",
+                android.net.Uri.class, String.class));
+        try {
+            apply = appCtx != null && new java.io.File(appCtx.getFilesDir(),
+                    "aplm_apply").exists();
+        } catch (Throwable ignored) { }
+        st.append("; 覆写=").append(apply ? "开" : "关（只观测）");
         hookState = st.toString();
         XposedBridge.log(TAG + ": " + hookState);
     }
@@ -99,8 +118,10 @@ public final class WatermarkSwap {
             sig[sig.length - 1] = new XC_MethodHook() {
                 @Override protected void afterHookedMethod(MethodHookParam p) {
                     try {
-                        if ("insert".equals(method)) onInsert(p);
-                        else onStream(p);
+                        String m = (String) p.method.getName();
+                        if ("insert".equals(m)) onInsert(p);
+                        else if ("openOutputStream".equals(m)) onStream(p);
+                        else onFd(p);
                     } catch (Throwable ignored) { }
                 }
             };
@@ -129,10 +150,33 @@ public final class WatermarkSwap {
             String pre = Hosts.current().filePrefix;
             if (name.startsWith(pre)) return;
         } catch (Throwable ignored) { }
+        // v1.50：先把明细记全 —— 保存行与缓存行怎么区分，只有真机能告诉我们。
+        String path = uri.getPath();
+        String rel = "-", mime = "-", dn = "-";
+        try {
+            ContentValues v = (p.args != null && p.args.length > 1)
+                    ? (ContentValues) p.args[1] : null;
+            if (v != null) {
+                Object a = v.get(android.provider.MediaStore.MediaColumns.DISPLAY_NAME);
+                Object b2 = v.get(android.provider.MediaStore.MediaColumns.RELATIVE_PATH);
+                Object m2 = v.get(android.provider.MediaStore.MediaColumns.MIME_TYPE);
+                if (a != null) dn = String.valueOf(a);
+                if (b2 != null) rel = String.valueOf(b2);
+                if (m2 != null) mime = String.valueOf(m2);
+            }
+        } catch (Throwable ignored) { }
+        synchronized (INSERT_LOG) {
+            if (INSERT_LOG.length() < 2600) {
+                INSERT_LOG.append(stamp()).append(" 名=").append(dn)
+                        .append(" 目录=").append(rel).append(" 型=").append(mime)
+                        .append("\n      ").append(path).append('\n');
+            }
+        }
         long now = System.currentTimeMillis();
         if (now - lastInsertAt > 4000) { putIndex = 0; rebuildIfNeeded(); }
         lastInsertAt = now;
-        if (uri != null && !PENDING.containsKey(uri)) {
+        if (!apply) return;          // 只观测，不登记，绝不乱覆写
+        if (!PENDING.containsKey(uri)) {
             PENDING.put(uri, putIndex++);
             targets = PENDING.size();
         }
@@ -144,11 +188,21 @@ public final class WatermarkSwap {
         Object arg = (p.args != null && p.args.length > 0) ? p.args[0] : null;
         if (!(arg instanceof android.net.Uri)) return;
         android.net.Uri uri = (android.net.Uri) arg;
+        streamCalls++;
+        lastStream = uri.toString() + (p.args.length > 1 ? " mode=" + p.args[1] : " mode=默认");
         Integer idx = PENDING.get(uri);
         if (idx == null) return;
         Object res = p.getResult();
         if (!(res instanceof java.io.OutputStream)) return;
         p.setResult(new SwapStream((java.io.OutputStream) res, uri, idx));
+    }
+
+    /** v1.50：它可能根本不用 openOutputStream，而是拿 fd 自己写。这条用来证实。 */
+    private static void onFd(XC_MethodHook.MethodHookParam p) {
+        Object arg = (p.args != null && p.args.length > 0) ? p.args[0] : null;
+        if (!(arg instanceof android.net.Uri)) return;
+        fdCalls++;
+        lastFd = arg + (p.args.length > 1 ? " mode=" + p.args[1] : "");
     }
 
     private static final class SwapStream extends java.io.FilterOutputStream {
@@ -282,6 +336,11 @@ public final class WatermarkSwap {
         }
     }
 
+    private static String stamp() {
+        long t = System.currentTimeMillis() - START;
+        return String.format(java.util.Locale.ROOT, "+%d:%02d", t / 60000, (t / 1000) % 60);
+    }
+
     private static String cut(String s) {
         return s == null ? "-" : (s.length() > 110 ? s.substring(0, 110) + "…" : s);
     }
@@ -322,6 +381,12 @@ public final class WatermarkSwap {
         r.put("跳过", skipped + " 次 · " + lastFail);
         r.put("最近成功", lastOk);
         r.put("有序干净表", ORDERED.size() + " 项");
+        r.put("覆写开关", apply ? "开" : "关（只观测）");
+        r.put("openOutputStream", streamCalls + " 次 · " + lastStream);
+        r.put("openFileDescriptor", fdCalls + " 次 · " + lastFd);
+        synchronized (INSERT_LOG) {
+            r.put("入库明细", INSERT_LOG.length() == 0 ? "（无）" : INSERT_LOG.toString());
+        }
         return r;
     }
 }
