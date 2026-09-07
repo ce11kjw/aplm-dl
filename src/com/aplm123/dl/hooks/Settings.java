@@ -14,9 +14,6 @@ public final class Settings {
     private static final String PREFS = "aplm_dl_cfg";
     private static final String KEY_PREFER_SMALL = "prefer_small";
     private static final String KEY_DIAG_BALL = "diag_ball";
-    private static final String PROBE_FILE = "aplm_probe";
-    /** 进程内缓存：探测模式是调试开关，一次启动内不会变，避免每次查面板都做 IO。 */
-    private static volatile Boolean probeCached;
 
     private static volatile SharedPreferences prefs;
 
@@ -69,33 +66,6 @@ public final class Settings {
     public static boolean diagBall(Context ctx) {
         SharedPreferences p = of(ctx);
         return p == null || p.getBoolean(KEY_DIAG_BALL, true);
-    }
-
-    /**
-     * 探测模式（v1.43）。开启后**不注入、不接管**，让宿主完全按自己的
-     * 逻辑跑，只留 SaveFlowProbe 观测。
-     *
-     * 为什么必须能整体关掉：原生「下载」按钮的点击已被我们换掉，
-     * 点它走的是我们的代码 —— 那样探测到的入库全是我们自己发起的，
-     * 原生选择照片弹窗也根本不出现，日志等于白采。
-     *
-     * 为什么用文件而不是面板里的开关：探测模式下面板不注入，
-     * 面板里的开关就点不到 —— 入口依赖被诊断对象，正是 v1.10 修过的死锁。
-     * 文件放宿主私有目录，宿主进程读它不需要任何权限，外部用 root 增删。
-     */
-    public static boolean probeMode(Context ctx) {
-        Boolean c = probeCached;
-        if (c != null) return c;
-        boolean v = false;
-        try {
-            v = ctx == null ? false
-                    : new java.io.File(ctx.getApplicationContext().getFilesDir(),
-                            PROBE_FILE).exists();
-        } catch (Throwable ignored) {
-            // 读不了就按关闭处理
-        }
-        probeCached = v;
-        return v;
     }
 
     /** 切换诊断悬浮球，返回切换后的值。 */

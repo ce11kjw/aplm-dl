@@ -109,14 +109,6 @@ public final class SharePanelHook {
 
     private static void inspect(ViewGroup group) {
         if (!group.isShown() || group.getWidth() == 0 || group.getHeight() == 0) return;
-        // v1.43 探测模式：完全不碰宿主的面板 —— 不接管原生下载、不注入我们的按钮。
-        // 否则点"原生下载"执行的是我们的代码，SaveFlowProbe 采到的入库全是我们
-        // 自己发起的，原生选择照片弹窗也不会出现，探测等于白做。
-        if (com.aplm123.dl.hooks.Settings.probeMode(group.getContext())) {
-            Diag.probeMode = "开（未注入未接管）";
-            return;
-        }
-        if (!"开（未注入未接管）".equals(Diag.probeMode)) Diag.probeMode = "关";
         if (group.getChildCount() < 2 || group.findViewWithTag(MARK) != null) return;
 
         View root = group.getRootView();
@@ -129,10 +121,13 @@ public final class SharePanelHook {
         Diag.panelMatched(group.getClass().getName());
 
         try {
-            // v1.36：接管原生「下载 / Save video / 保存至相册」按钮 ——
-            // 文字图标位置全不动，只换点击：走统一入口
-            //（视频→球进度；多图→先弹选择照片）。
-            Diag.nativeHooked = hijackNativeDownload(group);
+            // v1.57：不再接管原生下载按钮 —— 原生下载 + 后台覆写已经是无水印，
+            // 接管反而把用户引回我们自己的下载路径（我们的视频地址实测带水印）。
+            // 这里只检测它在不在，写进诊断：作者关闭下载权限时那一行会消失，
+            // 那时日志会显示"缺失"，v1.59 的翻标志位就是为它准备的。
+            boolean has = hasNativeDownload(group);
+            Diag.nativeDownload = has ? "有（走原生，我们覆写）"
+                    : "缺失（作者关了下载权限）";
 
             addRow(group, createSaveRow(group));
             synchronized (DONE) {
@@ -397,57 +392,29 @@ public final class SharePanelHook {
         }
     }
 
-    /**
-     * 接管原生下载按钮：文本命中的 TextView → 沿 parent 链找最近可点击容器
-     * → 换 onClick。真机日志证实下载项文字在 TuxTextView 里、可点击在外层容器，
-     * 所以必须向上找，不能只判 TextView 自身 clickable。
-     */
-    private static int hijackNativeDownload(ViewGroup root) {
-        java.util.Set<View> seen = new java.util.HashSet<>();
-        int[] n = {0};
-        hijack(root, seen, n, 0);
-        return n[0];
-    }
-
     private static final String[] DL_WORDS = {
         "下载", "Save video", "保存至相册", "保存本地",
     };
 
-    private static void hijack(ViewGroup g, java.util.Set<View> seen, int[] n, int depth) {
-        if (depth > 8) return;
-        for (int i = 0; i < g.getChildCount(); i++) {
-            View c = g.getChildAt(i);
-            if (c == null || !seen.add(c)) continue;
-            if (c instanceof TextView) {
-                String t = String.valueOf(((TextView) c).getText()).trim();
-                boolean hit = false;
-                for (String w : DL_WORDS) if (t.equals(w) || t.contains(w)) { hit = true; break; }
-                if (hit) {
-                    View target = clickableUp(c);
-                    if (target != null && !MARK.equals(target.getTag())) {
-                        target.setOnClickListener(new View.OnClickListener() {
-                            @Override public void onClick(View v) {
-                                AwemeHook.ballAnchor = v;
-                                AwemeHook.saveCurrentUnified(v.getContext());
-                            }
-                        });
-                        n[0]++;
-                    }
-                    continue;
-                }
-            }
-            if (c instanceof ViewGroup) hijack((ViewGroup) c, seen, n, depth + 1);
-        }
+    /** 面板里有没有原生下载那一行（只找，不再换它的点击）。 */
+    private static boolean hasNativeDownload(ViewGroup root) {
+        boolean[] hit = {false};
+        scanDownload(root, hit, 0);
+        return hit[0];
     }
 
-    private static View clickableUp(View from) {
-        View v = from;
-        for (int i = 0; i < 4 && v != null; i++) {
-            if (v.isClickable()) return v;
-            ViewParent p = v.getParent();
-            v = (p instanceof View) ? (View) p : null;
+    private static void scanDownload(ViewGroup g, boolean[] hit, int depth) {
+        if (hit[0] || depth > 8) return;
+        for (int i = 0; i < g.getChildCount(); i++) {
+            View c = g.getChildAt(i);
+            if (hit[0] || c == null) return;
+            if (c instanceof TextView) {
+                String t = String.valueOf(((TextView) c).getText()).trim();
+                for (String w : DL_WORDS) if (t.equals(w) || t.contains(w)) { hit[0] = true; return; }
+            } else if (c instanceof ViewGroup) {
+                scanDownload((ViewGroup) c, hit, depth + 1);
+            }
         }
-        return from.isClickable() ? from : null;
     }
 
     private static View createSaveRow(final ViewGroup panel) {

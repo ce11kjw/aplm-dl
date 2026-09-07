@@ -37,7 +37,7 @@ public final class Diag {
      * PackageInfo（Android 11+ 包可见性限制），只能编译期写死。
      * build.sh 会核对这里与 Manifest 是否一致，不一致直接拒绝出包。
      */
-    public static final String MODULE_VERSION = "1.56";
+    public static final String MODULE_VERSION = "1.57";
     public static final String MODULE_PACKAGE = "com.aplm123.dl";
 
     /** 模块被加载进宿主的时刻，用来判断"这份诊断是本次启动的吗"。 */
@@ -78,7 +78,8 @@ public final class Diag {
     public static volatile int panelItems;
 
     /** v1.36：接管了几个原生下载按钮。 */
-    public static volatile int nativeHooked;
+    /** v1.57：原生下载那一行在不在（作者可关）。 */
+    public static volatile String nativeDownload = "-";
 
     /** v1.34：原生图标捕获结果 —— 质感不对时先看这里判断抓没抓到。 */
     public static volatile int nativeIconCount;
@@ -136,8 +137,6 @@ public final class Diag {
     public static volatile long idReflects;
     public static volatile long playerCalls;
 
-    /** v1.43：探测模式状态。 */
-    public static volatile String probeMode = "关";
 
     /**
      * 错误环形缓冲。
@@ -435,7 +434,7 @@ section(b, "作品缓存清单（分辨照片是否入缓存）", cacheRows());
         r.put("容器继承链", lastPanelChain);
         r.put("落点策略", lastInjectMode);
         r.put("功能格数", panelItems + " 个");
-        r.put("接管原生下载", nativeHooked + " 个");
+        r.put("原生下载按钮", nativeDownload);
         return r;
     }
 
@@ -499,7 +498,6 @@ section(b, "作品缓存清单（分辨照片是否入缓存）", cacheRows());
         r.put("getter 调用", getterCalls + " 次");
         r.put("其中反射读 id", idReflects + " 次（应远小于上一行）");
         r.put("播放器 setter 调用", playerCalls + " 次");
-        r.put("探测模式", probeMode);
         r.put("最近错误", lastError);
         try {
             r.put("插眼记录", Ward.dao(ctx).count() + " 条");

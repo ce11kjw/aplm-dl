@@ -23,12 +23,12 @@ import de.robv.android.xposed.XposedHelpers;
  * 带水印与无水印一般只差模板段，砍掉后相等 → 命中即换。
  * 换不上就原样放行，绝不改坏请求。
  *
- * 开关是独立标记文件 aplm_swap（与探测模式分开），便于单独回退。
+ * v1.57 起覆写默认开启，止血改为标记文件 aplm_off（存在才关），v1.58 会把它搬进设置面板。
  */
 public final class WatermarkSwap {
 
     private static final String TAG = "aplm-dl/swap";
-    private static final String SWAP_FILE = "aplm_swap";
+    private static final String OFF_FILE = "aplm_off";
 
     public static volatile boolean enabled;
     public static volatile int swaps;
@@ -60,7 +60,7 @@ public final class WatermarkSwap {
     /** 累计登记过多少行（一次性摘除后 targets 会回落，光看它会误判没抓到）。 */
     public static volatile int registered;
     /** v1.50：真的覆写要第三个标记文件。默认只观测 —— 防写坏 TikTok 的缓存行。 */
-    public static volatile boolean apply;
+
     public static volatile int streamCalls, fdCalls;
     public static volatile String lastStream = "-", lastFd = "-";
     private static final StringBuilder INSERT_LOG = new StringBuilder();
@@ -113,13 +113,16 @@ public final class WatermarkSwap {
         installed = true;
         try { appCtx = ctx.getApplicationContext(); } catch (Throwable ignored) { }
         try {
-            enabled = new java.io.File(ctx.getApplicationContext().getFilesDir(),
-                    SWAP_FILE).exists();
+            // v1.57：覆写转**默认开启**（图片与视频都已实测无水印）。
+            // 止血方式反转：宿主私有目录存在 aplm_off 才关 ——
+            // 万一改版导致覆写写坏文件，一个文件就能立刻停。
+            enabled = !new java.io.File(ctx.getApplicationContext().getFilesDir(),
+                    OFF_FILE).exists();
         } catch (Throwable t) {
-            enabled = false;
+            enabled = true;
         }
         StringBuilder st = new StringBuilder();
-        st.append(enabled ? "开关开; " : "开关关（只观测不替换）; ");
+        st.append(enabled ? "覆写开（默认）; " : "覆写关（存在 aplm_off）; ");
         // 主接线点：OkHttp 请求构造。TikTok 若把 okhttp 重打包，这里会失败并如实记进日志。
         st.append(hookOne(loader, "okhttp3.Request$Builder", "url", String.class));
         st.append(" / ");
@@ -137,11 +140,6 @@ public final class WatermarkSwap {
         st.append(" / ");
         st.append(hookFramework("android.content.ContentResolver", "openFileDescriptor",
                 android.net.Uri.class, String.class));
-        try {
-            apply = appCtx != null && new java.io.File(appCtx.getFilesDir(),
-                    "aplm_apply").exists();
-        } catch (Throwable ignored) { }
-        st.append("; 覆写=").append(apply ? "开" : "关（只观测）");
         hookState = st.toString();
         XposedBridge.log(TAG + ": " + hookState);
     }
@@ -219,7 +217,7 @@ public final class WatermarkSwap {
             rebuildIfNeeded();
         }
         lastInsertAt = now;
-        if (!apply) return;          // 只观测，不登记，绝不乱覆写
+        if (!enabled) return;        // 止血态：只记日志，不登记不覆写
         Object res = p.getResult();
         if (!(res instanceof android.net.Uri)) return;   // 插入失败没有行 Uri
         String rowKey = res.toString();
@@ -711,7 +709,7 @@ public final class WatermarkSwap {
         r.put("视频干净地址", VIDEO_CLEAN == null ? "（无）" : cut(VIDEO_CLEAN));
         r.put("视频地址校验", videoNote);
         r.put("视频候选", VIDEO_CANDS.size() + " 条 · " + videoCandLog);
-        r.put("覆写开关", apply ? "开" : "关（只观测）");
+        r.put("覆写开关", enabled ? "开（默认）" : "关（存在 aplm_off）");
         r.put("openOutputStream", streamCalls + " 次 · " + lastStream);
         r.put("openFileDescriptor", fdCalls + " 次 · " + lastFd);
         synchronized (INSERT_LOG) {
