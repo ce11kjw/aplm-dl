@@ -86,6 +86,13 @@ public final class SaveFlowProbe {
     private static volatile boolean busy;
     private static final long START = System.currentTimeMillis();
 
+    /** 最近创建的 Activity —— 自动落盘要用它拿 Context。 */
+    private static java.lang.ref.WeakReference<Activity> lastAct;
+    /** 自动落盘节流：一次保存会连着触发好几条记录，15 秒内只写一份。 */
+    private static long lastDump;
+    private static final android.os.Handler MAIN =
+            new android.os.Handler(android.os.Looper.getMainLooper());
+
     private SaveFlowProbe() {}
 
     public static synchronized void install(XC_LoadPackage.LoadPackageParam lpp) {
@@ -230,6 +237,7 @@ public final class SaveFlowProbe {
                         @Override protected void beforeHookedMethod(MethodHookParam p) {
                             try {
                                 String cls = p.thisObject.getClass().getName();
+                                lastAct = new java.lang.ref.WeakReference<>((Activity) p.thisObject);
                                 add(ACTIVITIES, stamp() + " " + cls + " ← " + stack());
                             } catch (Throwable ignored) { }
                         }
@@ -319,6 +327,35 @@ public final class SaveFlowProbe {
     private static synchronized void add(Set<String> set, String line) {
         if (set.size() >= 25) return;
         set.add(line);
+        // v1.47：探测模式下**事件一到就自动落盘**。
+        // ❌ 原先要求用户在保存后手动点悬浮球出诊断 —— 真机两次日志证明不可靠：
+        // 面板打开后 2 秒就生成了报告，中间根本没走到保存，采到的全是空。
+        if (set == MEDIA || set == SCANS || set == WINDOWS || set == CPC || set == TOASTS) {
+            scheduleDump();
+        }
+    }
+
+    /** 延 1.2 秒再写，等同一轮其他记录进栈；15 秒内不重复写。 */
+    private static void scheduleDump() {
+        long now = System.currentTimeMillis();
+        if (now - lastDump < 15000) return;
+        lastDump = now;
+        MAIN.postDelayed(new Runnable() {
+            @Override public void run() {
+                try {
+                    Activity a = lastAct == null ? null : lastAct.get();
+                    if (a == null) return;
+                    String content = "【探测自动落盘】触发时刻 "
+                            + new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ROOT)
+                                    .format(new java.util.Date()) + "\n"
+                            + Diag.report(a);
+                    com.aplm123.dl.util.DiagLog.write(a, Diag.host, content);
+                    XposedBridge.log(TAG + ": auto dump ok");
+                } catch (Throwable t) {
+                    XposedBridge.log(TAG + ": auto dump failed " + t);
+                }
+            }
+        }, 1200L);
     }
 
     public static synchronized Map<String, String> rows() {
