@@ -29,6 +29,12 @@ public final class PermCheck {
 
     private PermCheck() {}
 
+    /** 报告生成时同步扫一次（纯反射，无网络，上限 60 条，开销可忽略）。 */
+    public static void syncNow(Object aweme) {
+        if (aweme == null) return;
+        try { scan(aweme); } catch (Throwable ignored) { }
+    }
+
     public static Map<String, String> rows() { return ROWS; }
     public static List<String> candidates() { return CANDIDATES; }
 

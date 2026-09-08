@@ -37,7 +37,7 @@ public final class Diag {
      * PackageInfo（Android 11+ 包可见性限制），只能编译期写死。
      * build.sh 会核对这里与 Manifest 是否一致，不一致直接拒绝出包。
      */
-    public static final String MODULE_VERSION = "1.65";
+    public static final String MODULE_VERSION = "1.66";
     public static final String MODULE_PACKAGE = "com.aplm123.dl";
 
     /** 模块被加载进宿主的时刻，用来判断"这份诊断是本次启动的吗"。 */
@@ -217,6 +217,8 @@ public final class Diag {
         section(b, "保存流程观测（v1.42 只探测未接线）", SaveFlowProbe.rows());
         section(b, "覆写兜底（主路径=我们的下载）", WatermarkSwap.rows());
         section(b, "取址体检（一次定案）", Audit.rows());
+        PermCheck.syncNow(AwemeHook.current());
+        section(b, "下载权限检测（翻标志位用）", permRows());
         section(b, "配置", configRows(ctx));
         section(b, "存储", storageRows(ctx));
         section(b, "结果统计", resultRows(ctx));
@@ -505,6 +507,16 @@ section(b, "作品缓存清单（分辨照片是否入缓存）", cacheRows());
     }
 
     // ===== 渲染与格式化 =====
+
+    /** 权限位 + 建议翻的候选，候选排前面 —— 一眼能看到该动哪个字段。 */
+    private static Map<String, String> permRows() {
+        Map<String, String> r = new java.util.LinkedHashMap<>();
+        r.put("检测时刻", PermCheck.stamp);
+        java.util.List<String> cand = PermCheck.candidates();
+        r.put("建议翻的字段", cand.isEmpty() ? "（无）" : String.join("; ", cand));
+        r.putAll(PermCheck.rows());
+        return r;
+    }
 
     private static void section(StringBuilder b, String title, Map<String, String> rows) {
         b.append("\n--- ").append(title).append(" ---\n");
