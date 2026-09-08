@@ -422,7 +422,7 @@ public final class WatermarkSwap {
         }
         // 只认已知图片/视频魔数。282B 那种 403 错误页、JSON、HTML 一律不写进相册。
         if (!looksLikeMedia(clean)) {
-            addSkip("字节不是已知媒体格式，拒写 " + clean.length + "B " + cut(url));
+            addSkip("字节不是媒体 " + clean.length + "B 开头「" + head(clean) + "」 " + cut(url));
             return;
         }
         insideOverwrite = true;
@@ -436,20 +436,20 @@ public final class WatermarkSwap {
             boolean wrote = false;
             boolean stable = false;
             int round;
-            for (round = 1; round <= 4 && !stable; round++) {
+            // 延迟递增：宿主的收尾写（重编码、缩略图、metadata 回写）1~3 秒后才到，
+            // 只等 500ms 会变成"我们写完→它再写→我们收手"，最后一笔归它 → 带水印。
+            final int[] waits = {600, 1200, 2000, 2600, 3000};
+            for (round = 1; round <= waits.length + 1 && !stable; round++) {
                 if (round > 1) {
                     retries++;
-                    try { Thread.sleep(400); } catch (Throwable ignored) { }
+                    try { Thread.sleep(waits[Math.min(round - 2, waits.length - 1)]); }
+                    catch (Throwable ignored) { }
                 }
                 // 按 DISPLAY_NAME 找回当前真实行（pending 行会被 TikTok 重建，URI 会变）
                 live = resolveRow(uri, name, kind);
                 if (!writeRow(live, clean)) continue;
                 wrote = true;
-                ContentValues u = new ContentValues();
-                u.put(android.provider.MediaStore.MediaColumns.SIZE, want);
-                u.put(android.provider.MediaStore.MediaColumns.DATE_MODIFIED,
-                        System.currentTimeMillis() / 1000L);
-                try { appCtx.getContentResolver().update(live, u, null, null); } catch (Throwable ignored) { }
+                stampRow(live, want);
                 long s1 = querySize(live);
                 try { Thread.sleep(500); } catch (Throwable ignored) { }
                 long s2 = querySize(live);
@@ -458,6 +458,25 @@ public final class WatermarkSwap {
                 stable = (s1 == want && s2 == want);
             }
             if (!wrote) { addSkip("打不开覆写流（按名解析后仍失败）名=" + name); return; }
+            // 兜底：轮数用尽仍不等 → 宿主一直在抢。最后再写一笔（必要时两笔），
+            // 让最后一笔归我们。
+            if (!stable) {
+                live = resolveRow(uri, name, kind);
+                if (writeRow(live, clean)) {
+                    stampRow(live, want);
+                    try { Thread.sleep(1500); } catch (Throwable ignored) { }
+                    long s3 = querySize(live);
+                    if (s3 != want) {
+                        live = resolveRow(uri, name, kind);
+                        writeRow(live, clean);
+                        stampRow(live, want);
+                        s3 = querySize(live);
+                    }
+                    finalSize = s3;
+                    stable = (s3 == want);
+                    lastRound = round;
+                }
+            }
             swapped++;
             lastOk = kind + " #" + idx + "「" + name + "」· 写 " + want + "B 最终 " + finalSize
                     + "B " + (stable ? "✅稳定" : "⚠️被宿主改写")
@@ -496,6 +515,17 @@ public final class WatermarkSwap {
         return stored;
     }
 
+    /** 覆写后把 _size/时间改成我们的值，否则相册按宿主那个大小读。 */
+    private static void stampRow(android.net.Uri row, long size) {
+        try {
+            ContentValues u = new ContentValues();
+            u.put(android.provider.MediaStore.MediaColumns.SIZE, size);
+            u.put(android.provider.MediaStore.MediaColumns.DATE_MODIFIED,
+                    System.currentTimeMillis() / 1000L);
+            appCtx.getContentResolver().update(row, u, null, null);
+        } catch (Throwable ignored) { }
+    }
+
     /** 查一行的 _size；查不到返回 -1。稳定校验靠它。 */
     private static long querySize(android.net.Uri row) {
         try {
@@ -520,6 +550,19 @@ public final class WatermarkSwap {
         } finally {
             if (o != null) { try { o.close(); } catch (Throwable ignored) { } }
         }
+    }
+
+    /** 把非媒体字节的前几十位按可打印字符露出来（多半是 JSON 错误体）。 */
+    private static String head(byte[] b) {
+        try {
+            int n = Math.min(b.length, 90);
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < n; i++) {
+                int c = b[i] & 0xff;
+                sb.append(c >= 32 && c < 127 ? (char) c : (c == 10 || c == 13 ? ' ' : '.'));
+            }
+            return sb.toString().trim();
+        } catch (Throwable t) { return "?"; }
     }
 
     /** 魔数判别：JPEG / PNG / GIF / WebP / MP4·HEIC·AVIF(ftyp)。 */
@@ -767,34 +810,43 @@ public final class WatermarkSwap {
         if (!force && cleanOwner != null && cleanOwner.get() == head) return;
         cleanOwner = new WeakReference<>(head);
         int imgs = 0;
-        ORDERED.clear();
-        CLEAN.clear();
-        VIDEO_CANDS.clear();
+        java.util.List<String> next = new java.util.ArrayList<>();
+        java.util.Map<String, String> nextClean = new java.util.HashMap<>();
+        java.util.List<String> nextVideo = new java.util.ArrayList<>();
         for (Object a : pool) {
             try {
                 List<AwemeModel.Item> items = AwemeModel.images(a);
                 if (items != null) {
                     for (AwemeModel.Item it : items) {
-                        if (it.image == null || ORDERED.contains(it.image)) continue;
-                        ORDERED.add(it.image);
+                        if (it.image == null || next.contains(it.image)) continue;
+                        next.add(it.image);
                         String k = objKey(it.image);
-                        if (k != null) CLEAN.put(k, it.image);
+                        if (k != null) nextClean.put(k, it.image);
                         imgs++;
                     }
                 }
                 // 视频候选：取第一个能给出合格视频地址的作品（图集作品给的是音频，会被拒）
-                if (VIDEO_CANDS.isEmpty()) {
+                if (nextVideo.isEmpty()) {
                     for (String u : AwemeModel.videoCandidates(a)) {
-                        if (looksLikeVideoUrl(u) && !VIDEO_CANDS.contains(u)) VIDEO_CANDS.add(u);
-                        if (VIDEO_CANDS.size() >= 8) break;
+                        if (looksLikeVideoUrl(u) && !nextVideo.contains(u)) nextVideo.add(u);
+                        if (nextVideo.size() >= 8) break;
                     }
                 }
             } catch (Throwable ignored) { }
-            if (ORDERED.size() >= MAX_ORDERED) break;
+            if (next.size() >= MAX_ORDERED) break;
         }
-        curImages = imgs;
+        // 只有真收到图集才换表；空表不许覆盖上一批 —— 否则滑走图集作品就把地址清掉，
+        // 正在保存的那批立刻变成「表 0 项」全跳过（真机 v1.60 就是这个）。
+        if (!next.isEmpty()) {
+            ORDERED.clear(); ORDERED.addAll(next);
+            CLEAN.clear(); CLEAN.putAll(nextClean);
+            USED.clear(); FETCHED.clear(); HASHES.clear();
+        }
+        if (!nextVideo.isEmpty()) { VIDEO_CANDS.clear(); VIDEO_CANDS.addAll(nextVideo); }
+        curImages = ORDERED.size();
         curVid = "缓存 " + pool.size() + " 个作品";
-        candSrc = pool.size() + " 作品 / 图集 " + imgs + " 张 / 视频候选 " + VIDEO_CANDS.size() + " 条";
+        candSrc = pool.size() + " 作品 / 本次收到 " + imgs + " 张 / 表内 " + ORDERED.size()
+                + " 张 / 视频候选 " + VIDEO_CANDS.size() + " 条";
         VIDEO_CLEAN = VIDEO_CANDS.isEmpty() ? null : VIDEO_CANDS.get(0);
         videoNote = VIDEO_CANDS.isEmpty() ? "无合格视频地址，跳过视频覆写" : "合格";
     }
