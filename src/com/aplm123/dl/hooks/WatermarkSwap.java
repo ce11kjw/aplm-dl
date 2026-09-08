@@ -289,15 +289,7 @@ public final class WatermarkSwap {
         }
     }
 
-    /** 查某一行的当前大小；查不到返回 -1。 */
-    private static long rowSize(android.net.Uri uri) {
-        try {
-            android.database.Cursor cu = appCtx.getContentResolver().query(uri,
-                    new String[]{android.provider.MediaStore.MediaColumns.SIZE}, null, null, null);
-            if (cu == null) return -1;
-            try { return cu.moveToFirst() ? cu.getLong(0) : -1; } finally { cu.close(); }
-        } catch (Throwable t) { return -1; }
-    }
+
 
     /** 跳过既计数又留明细 —— 只记最后一条会看不出整批为什么全跳过。 */
     private static synchronized void addSkip(String reason) {
@@ -409,7 +401,7 @@ public final class WatermarkSwap {
         if ("video".equals(kind)) {
             // 覆写前先记下宿主写进去的大小：若某候选与它字节数相同，
             // 说明那条就是同一路带水印流，换下一个候选。
-            url = pickVideo(rowSize(uri));
+            url = pickVideo(querySize(uri));
         } else {
             if (ORDERED.isEmpty()) rebuild(true);   // 可能被上一批视频作品清空过
             url = matchImage(written, idx);
@@ -436,37 +428,40 @@ public final class WatermarkSwap {
         insideOverwrite = true;
         android.net.Uri live = uri;
         try {
-            // 每次写入前按 DISPLAY_NAME 找回当前真实行（pending 行会被 TikTok 重建），
-            // 打不开就隔 400ms 再试，最多 3 次；仍失败就放弃，保留原生那份。
-            boolean done = false;
-            for (int t = 0; t < 3 && !done; t++) {
-                if (t > 0) {
+            // v1.60 稳定写入：写完立刻回读一次，隔 500ms 再读一次，
+            // 两次都等于我们写的长度才算"最后是落地的那份"。
+            // 真机见过写 957576B 回读 1224717B —— 宿主的后台线程又把它写了一遍，
+            // 谁最后写谁赢，所以表现为"有时有水印有时没有"。
+            final long want = clean.length;
+            boolean wrote = false;
+            boolean stable = false;
+            int round;
+            for (round = 1; round <= 4 && !stable; round++) {
+                if (round > 1) {
                     retries++;
                     try { Thread.sleep(400); } catch (Throwable ignored) { }
                 }
+                // 按 DISPLAY_NAME 找回当前真实行（pending 行会被 TikTok 重建，URI 会变）
                 live = resolveRow(uri, name, kind);
-                done = writeRow(live, clean);
+                if (!writeRow(live, clean)) continue;
+                wrote = true;
+                ContentValues u = new ContentValues();
+                u.put(android.provider.MediaStore.MediaColumns.SIZE, want);
+                u.put(android.provider.MediaStore.MediaColumns.DATE_MODIFIED,
+                        System.currentTimeMillis() / 1000L);
+                try { appCtx.getContentResolver().update(live, u, null, null); } catch (Throwable ignored) { }
+                long s1 = querySize(live);
+                try { Thread.sleep(500); } catch (Throwable ignored) { }
+                long s2 = querySize(live);
+                finalSize = s2;
+                lastRound = round;
+                stable = (s1 == want && s2 == want);
             }
-            if (!done) { addSkip("打不开覆写流（按名解析后仍失败）名=" + name); return; }
-            // 覆写后 _size 还是它插入时写的那个数，相册/编辑器会按错值读，顺手修正。
-            ContentValues u = new ContentValues();
-            u.put(android.provider.MediaStore.MediaColumns.SIZE, (long) clean.length);
-            u.put(android.provider.MediaStore.MediaColumns.DATE_MODIFIED,
-                    System.currentTimeMillis() / 1000L);
-            try { appCtx.getContentResolver().update(live, u, null, null); } catch (Throwable ignored) { }
-            // 回读确认：大小真变了才算覆写成功，别只报"我写了"
-            long back = -1;
-            try {
-                android.database.Cursor cu = appCtx.getContentResolver().query(live,
-                        new String[]{android.provider.MediaStore.MediaColumns.SIZE},
-                        null, null, null);
-                if (cu != null) {
-                    try { if (cu.moveToFirst()) back = cu.getLong(0); } finally { cu.close(); }
-                }
-            } catch (Throwable ignored) { }
+            if (!wrote) { addSkip("打不开覆写流（按名解析后仍失败）名=" + name); return; }
             swapped++;
-            lastOk = kind + " #" + idx + "「" + name + "」· 写 " + clean.length + "B 回读 " + back
-                    + (back == clean.length ? " ✅" : " ⚠️不一致") + " · " + cut(url);
+            lastOk = kind + " #" + idx + "「" + name + "」· 写 " + want + "B 最终 " + finalSize
+                    + "B " + (stable ? "✅稳定" : "⚠️被宿主改写")
+                    + " 第" + lastRound + "轮 · " + cut(url);
         } catch (Throwable t) {
             addSkip("覆写失败 " + t);
         } finally {
@@ -499,6 +494,16 @@ public final class WatermarkSwap {
             } finally { cu.close(); }
         } catch (Throwable ignored) { }
         return stored;
+    }
+
+    /** 查一行的 _size；查不到返回 -1。稳定校验靠它。 */
+    private static long querySize(android.net.Uri row) {
+        try {
+            android.database.Cursor cu = appCtx.getContentResolver().query(row,
+                    new String[]{android.provider.MediaStore.MediaColumns.SIZE}, null, null, null);
+            if (cu == null) return -1;
+            try { return cu.moveToFirst() ? cu.getLong(0) : -1; } finally { cu.close(); }
+        } catch (Throwable t) { return -1; }
     }
 
     /** 往那一行写干净字节。行还没发布完时会抛异常，返回 false 交给上层重试。 */
@@ -547,18 +552,26 @@ public final class WatermarkSwap {
                 int dd = Long.bitCount(wh ^ ch);
                 if (dd < bestD) { bestD = dd; best = i; }
             }
-            if (best >= 0 && bestD <= 10) {
+            if (best >= 0 && bestD <= HASH_OK) {
                 USED.add(best);
                 lastMatch = "感知哈希 距离" + bestD + " → #" + best;
                 return ORDERED.get(best);
             }
+        }
+        // v1.60：哈希没到"确定"档，但距离 ≤24 仍按同一张处理。
+        // 真机现象是"同一张图有时匹配上有时匹配不上" —— 阈值一刀切太脆。
+        if (best >= 0 && bestD <= HASH_MAYBE) {
+            USED.add(best);
+            lastMatch = "感知哈希 距离" + bestD + "（疑似同图，靠 _size 复核）→ #" + best;
+            return ORDERED.get(best);
         }
         // v1.58：删掉"尺寸 → 序号 → 顺延"三级兜底。
         // 评论区也有原生「保存照片」，走同一条 insert；评论图不在任何作品图集里，
         // 一旦按序号兜底就会把评论图覆写成作品图 —— 那是损坏用户数据，
         // 比留着水印严重得多。现在只认哈希，匹配不上就跳过。
         lastMatch = wh == 0 ? "解不出哈希，跳过"
-                : "哈希最近距离 " + (best < 0 ? "-" : String.valueOf(bestD)) + "，超阈值跳过";
+                : "哈希最近距离 " + (best < 0 ? "-" : String.valueOf(bestD))
+                        + "，判定不是池中的图（评论图？），跳过";
         return null;
     }
 
@@ -729,6 +742,16 @@ public final class WatermarkSwap {
      */
     /** 地址表上限：一批图集几十张，60 条够用又不会让哈希匹配跑飞。 */
     private static final int MAX_ORDERED = 60;
+    /**
+     * 感知哈希两级阈值。TikTok 重压缩会把同一张图的汉明距离拉开，
+     * ≤HASH_OK 认定同一张；≤HASH_MAYBE 认为"很可能是"，写下去靠 _size 复核；
+     * 再大就像池子里根本没有的图（评论区照片、别人的头像），写下去就是张冠李戴。
+     */
+    private static final int HASH_OK = 10;
+    private static final int HASH_MAYBE = 24;
+    /** 最终 _size 与第几轮才稳定 —— 间歇性水印的判据。 */
+    public static volatile long finalSize;
+    public static volatile int lastRound;
 
     /**
      * v1.58：候选来源改成**缓存里所有作品**，不再依赖"当前作品"。
@@ -806,6 +829,7 @@ public final class WatermarkSwap {
         r.put("覆写开关", swOn() ? "开" : "关（面板开关或 aplm_off）");
         r.put("候选来源", candSrc);
         r.put("重试", retries + " 次");
+        r.put("最终大小", finalSize + "B · 第 " + lastRound + " 轮稳定");
         r.put("openOutputStream", streamCalls + " 次 · " + lastStream);
         r.put("openFileDescriptor", fdCalls + " 次 · " + lastFd);
         synchronized (INSERT_LOG) {
