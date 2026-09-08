@@ -262,8 +262,6 @@ public final class PanelKit {
         if (label.contains("视频") && label.contains("下载")) return "video";
         if (label.contains("信息")) return "info";
         if (label.contains("设置")) return "settings";
-        if (label.contains("插眼列表")) return "list";
-        if (label.contains("插眼")) return "pick";
         if (label.contains("诊断") || label.contains("画质")) return "search";
         return "info";
     }

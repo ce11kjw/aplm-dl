@@ -37,7 +37,7 @@ public final class Diag {
      * PackageInfo（Android 11+ 包可见性限制），只能编译期写死。
      * build.sh 会核对这里与 Manifest 是否一致，不一致直接拒绝出包。
      */
-    public static final String MODULE_VERSION = "1.63";
+    public static final String MODULE_VERSION = "1.64";
     public static final String MODULE_PACKAGE = "com.aplm123.dl";
 
     /** 模块被加载进宿主的时刻，用来判断"这份诊断是本次启动的吗"。 */
@@ -501,11 +501,6 @@ section(b, "作品缓存清单（分辨照片是否入缓存）", cacheRows());
         r.put("其中反射读 id", idReflects + " 次（应远小于上一行）");
         r.put("播放器 setter 调用", playerCalls + " 次");
         r.put("最近错误", lastError);
-        try {
-            r.put("插眼记录", Ward.dao(ctx).count() + " 条");
-        } catch (Throwable t) {
-            r.put("插眼记录", "读取失败 " + t);
-        }
         return r;
     }
 

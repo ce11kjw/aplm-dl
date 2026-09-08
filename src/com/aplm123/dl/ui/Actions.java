@@ -51,12 +51,6 @@ public final class Actions {
         out.add(new Item("settings", "🐺", "模块设置", new Runnable() {
             @Override public void run() { SettingsSheet.show(ctx); }
         }));
-        out.add(new Item("pick", "💐", "视频插眼", new Runnable() {
-            @Override public void run() { AwemeHook.pickVideo(ctx); }
-        }));
-        out.add(new Item("picklist", "💐", "插眼列表", new Runnable() {
-            @Override public void run() { WardListSheet.show(ctx); }
-        }));
         out.add(new Item("diag", "🔍", "画质诊断", new Runnable() {
             // v1.15 起有专门的画质面板了（此前一直挂账指向运行诊断）。
             // 长按圆圈仍能进完整运行诊断。
@@ -86,9 +80,6 @@ public final class Actions {
         List<Item> out = new ArrayList<>();
         out.add(new Item("settings", "🐺", "模块设置", new Runnable() {
             @Override public void run() { SettingsSheet.show(ctx); }
-        }));
-        out.add(new Item("picklist", "💐", "插眼列表", new Runnable() {
-            @Override public void run() { WardListSheet.show(ctx); }
         }));
         return out;
     }

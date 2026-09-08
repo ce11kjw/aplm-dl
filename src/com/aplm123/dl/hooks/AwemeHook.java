@@ -694,41 +694,8 @@ public class AwemeHook {
         }}, "aplm-dl-cover").start();
     }
 
-    /** 视频插眼：把 aid 记进本地库。 */
-    public static void pickVideo(Context ctx) {
-        Object a = pickCurrent();
-        if (a == null) { toast(ctx, "还没读到作品数据，滑一下再试"); return; }
-        String aid = AwemeModel.awemeId(a);
-        String title = brief(a);
-        WardDatabase.Dao db = Ward.dao(ctx);
-        if (db.exists(WardEntity.KIND_VIDEO, aid)) {
-            db.delete(WardEntity.KIND_VIDEO, aid);
-            toast(ctx, "已取消视频插眼");
-        } else {
-            db.insert(WardEntity.KIND_VIDEO, aid, title, null);
-            toast(ctx, "已插眼：" + title);
-        }
-    }
 
-    /** 作者插眼。 */
-    public static void pickAuthor(Context ctx) {
-        Object a = pickCurrent();
-        Object user = a == null ? null : UserModel.of(a);
-        if (user == null) { toast(ctx, "还没读到作者数据"); return; }
-        String uid = UserModel.uid(user);
-        if (uid == null) { toast(ctx, "读不到作者 id"); return; }
-        String nick = UserModel.nickname(user);
-        WardDatabase.Dao db = Ward.dao(ctx);
-        if (db.exists(WardEntity.KIND_AUTHOR, uid)) {
-            db.delete(WardEntity.KIND_AUTHOR, uid);
-            toast(ctx, "已取消主页插眼");
-        } else {
-            db.insert(WardEntity.KIND_AUTHOR, uid, nick, null);
-            toast(ctx, "已插眼作者：" + (nick == null ? uid : nick));
-        }
-    }
 
-    /** 插眼列表文本。 */
     public static String pickListText(Context ctx) {
         return Ward.dao(ctx).listText();
     }

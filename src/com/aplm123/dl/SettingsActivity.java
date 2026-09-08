@@ -50,7 +50,7 @@ public class SettingsActivity extends Activity {
 
         root.addView(text("状态口径", 17, Color.WHITE, true));
         root.addView(text("✓ 真机验证通过    ⚠ 部分确认    ? 未验证    × 未做", 12, 0xff9fb0c4, false));
-        root.addView(text("本页只读；下载与插眼操作在宿主内的面板里。", 12, 0xff6f8298, false));
+        root.addView(text("本页只读；下载操作在宿主内的面板里。", 12, 0xff6f8298, false));
 
         ScrollView s = new ScrollView(this);
         s.addView(root);
