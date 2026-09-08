@@ -24,6 +24,7 @@ import android.widget.RelativeLayout;
 import android.widget.TextView;
 
 import com.aplm123.dl.hooks.AwemeHook;
+import com.aplm123.dl.hooks.Audit;
 import com.aplm123.dl.hooks.Diag;
 import com.aplm123.dl.hooks.Settings;
 import com.aplm123.dl.store.Config;
@@ -121,13 +122,19 @@ public final class SharePanelHook {
         Diag.panelMatched(group.getClass().getName());
 
         try {
-            // v1.57：不再接管原生下载按钮 —— 原生下载 + 后台覆写已经是无水印，
-            // 接管反而把用户引回我们自己的下载路径（我们的视频地址实测带水印）。
-            // 这里只检测它在不在，写进诊断：作者关闭下载权限时那一行会消失，
-            // 那时日志会显示"缺失"，v1.59 的翻标志位就是为它准备的。
-            boolean has = hasNativeDownload(group);
-            Diag.nativeDownload = has ? "有（走原生，我们覆写）"
-                    : "缺失（作者关了下载权限）";
+            // v1.62 恢复接管原生下载按钮。理由（实测）：
+            //  · 覆写要和宿主的收尾写抢最后一笔，图片 10 次只赢 5 次，还阻塞宿主线程十几秒；
+            //  · 我们自己的下载走干净地址（视频优先 downloadNoWatermarkAddr），
+            //    存下来即成品，不与任何人抢写 —— 这条路才是稳的。
+            // 原生那一行被作者关掉时接管数为 0，诊断会显示"缺失"，那时靠覆写兜底。
+            int n = hijackNativeDownload(group);
+            Diag.nativeHooked = n;
+            Diag.nativeDownload = n > 0
+                    ? ("有，已接管 " + n + " 个（走我们的无水印下载）")
+                    : "缺失（作者关了下载权限）→ 交给覆写兜底";
+
+            try { Audit.refresh(group.getContext(), AwemeHook.current()); }
+            catch (Throwable ignored) { }
 
             addRow(group, createSaveRow(group));
             synchronized (DONE) {
@@ -396,25 +403,53 @@ public final class SharePanelHook {
         "下载", "Save video", "保存至相册", "保存本地",
     };
 
-    /** 面板里有没有原生下载那一行（只找，不再换它的点击）。 */
-    private static boolean hasNativeDownload(ViewGroup root) {
-        boolean[] hit = {false};
-        scanDownload(root, hit, 0);
-        return hit[0];
+    /**
+     * 接管原生下载按钮：文本命中的 TextView → 沿 parent 链找最近可点击容器
+     * → 换 onClick。真机日志证实下载项文字在 TuxTextView 里、可点击在外层容器，
+     * 所以必须向上找，不能只判 TextView 自身 clickable。
+     */
+    private static int hijackNativeDownload(ViewGroup root) {
+        java.util.Set<View> seen = new java.util.HashSet<>();
+        int[] n = {0};
+        hijack(root, seen, n, 0);
+        return n[0];
     }
 
-    private static void scanDownload(ViewGroup g, boolean[] hit, int depth) {
-        if (hit[0] || depth > 8) return;
+    private static void hijack(ViewGroup g, java.util.Set<View> seen, int[] n, int depth) {
+        if (depth > 8) return;
         for (int i = 0; i < g.getChildCount(); i++) {
             View c = g.getChildAt(i);
-            if (hit[0] || c == null) return;
+            if (c == null || !seen.add(c)) continue;
             if (c instanceof TextView) {
                 String t = String.valueOf(((TextView) c).getText()).trim();
-                for (String w : DL_WORDS) if (t.equals(w) || t.contains(w)) { hit[0] = true; return; }
-            } else if (c instanceof ViewGroup) {
-                scanDownload((ViewGroup) c, hit, depth + 1);
+                boolean hit = false;
+                for (String w : DL_WORDS) if (t.equals(w) || t.contains(w)) { hit = true; break; }
+                if (hit) {
+                    View target = clickableUp(c);
+                    if (target != null && !MARK.equals(target.getTag())) {
+                        target.setOnClickListener(new View.OnClickListener() {
+                            @Override public void onClick(View v) {
+                                AwemeHook.ballAnchor = v;      // 进度球挂进本面板窗口
+                                AwemeHook.saveCurrentUnified(v.getContext());
+                            }
+                        });
+                        n[0]++;
+                    }
+                    continue;
+                }
             }
+            if (c instanceof ViewGroup) hijack((ViewGroup) c, seen, n, depth + 1);
         }
+    }
+
+    private static View clickableUp(View from) {
+        View v = from;
+        for (int i = 0; i < 4 && v != null; i++) {
+            if (v.isClickable()) return v;
+            ViewParent p = v.getParent();
+            v = (p instanceof View) ? (View) p : null;
+        }
+        return from.isClickable() ? from : null;
     }
 
     private static View createSaveRow(final ViewGroup panel) {

@@ -66,6 +66,62 @@ public final class Media {
         }
     }
 
+    /** 一次试探的结果：状态码、类型、声明长度、错误体摘要。 */
+    public static final class Probe {
+        public int code = -1;
+        public String type = "-";
+        public long len = -1;
+        public String body = "-";
+        public String brief() {
+            return "HTTP " + code + " · " + (len >= 0 ? len + "B" : "长度未知") + " · " + type;
+        }
+    }
+
+    /** GET 前 512 字节拿状态码/类型/总长与错误体，不下整份文件。 */
+    public static Probe probe(String url, String referer) {
+        Probe r = new Probe();
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setRequestProperty("User-Agent", UA);
+            if (referer != null) c.setRequestProperty("Referer", referer);
+            c.setConnectTimeout(TIMEOUT);
+            c.setReadTimeout(TIMEOUT);
+            c.setRequestProperty("Range", "bytes=0-511");
+            r.code = c.getResponseCode();
+            String ct = c.getHeaderField("Content-Type");
+            if (ct != null) r.type = ct;
+            long cl = c.getContentLengthLong();
+            if (cl > 0) r.len = cl;
+            String cr = c.getHeaderField("Content-Range");
+            if (r.len <= 0 && cr != null) {
+                int i = cr.lastIndexOf('/');
+                if (i >= 0) { try { r.len = Long.parseLong(cr.substring(i + 1).trim()); } catch (Throwable ignored) { } }
+            }
+            java.io.InputStream in = r.code / 100 == 2 ? c.getInputStream() : c.getErrorStream();
+            if (in != null) {
+                try {
+                    byte[] buf = new byte[512];
+                    int n = in.read(buf);
+                    if (n > 0) {
+                        StringBuilder sb = new StringBuilder();
+                        for (int i = 0; i < n; i++) {
+                            int ch = buf[i] & 0xff;
+                            sb.append(ch >= 32 && ch < 127 ? (char) ch : ' ');
+                        }
+                        r.body = sb.toString().replaceAll(" +", " ").trim();
+                        if (r.body.length() > 200) r.body = r.body.substring(0, 200);
+                    }
+                } finally { try { in.close(); } catch (Throwable ignored) { } }
+            }
+        } catch (Throwable t) {
+            r.body = "请求异常 " + t.getClass().getSimpleName() + " " + String.valueOf(t.getMessage());
+        } finally {
+            if (c != null) { try { c.disconnect(); } catch (Throwable ignored) { } }
+        }
+        return r;
+    }
+
     /** 不报进度的老签名。音乐/封面/图集这类小文件用它，6 个调用点不必全改。 */
     public static byte[] fetch(String url, String referer) throws IOException {
         return fetch(url, referer, false);

@@ -131,7 +131,7 @@ public final class WatermarkSwap {
             enabled = true;
         }
         StringBuilder st = new StringBuilder();
-        st.append(enabled ? "覆写开（默认）; " : "覆写关（存在 aplm_off）; ");
+        st.append(enabled ? "覆写开（兜底；主路径=我们的下载）; " : "覆写关（存在 aplm_off）; ");
         // 主接线点：OkHttp 请求构造。TikTok 若把 okhttp 重打包，这里会失败并如实记进日志。
         st.append(hookOne(loader, "okhttp3.Request$Builder", "url", String.class));
         st.append(" / ");
@@ -413,6 +413,7 @@ public final class WatermarkSwap {
         }
         byte[] clean = fetchClean(url);
         if (clean == null) {
+            fetchFail++;
             addSkip("取干净字节失败 " + cut(url));
             return;
         }
@@ -433,6 +434,8 @@ public final class WatermarkSwap {
             // 真机见过写 957576B 回读 1224717B —— 宿主的后台线程又把它写了一遍，
             // 谁最后写谁赢，所以表现为"有时有水印有时没有"。
             final long want = clean.length;
+            lastOurs = want;
+            lastHost = querySize(resolveRow(uri, name, kind));
             boolean wrote = false;
             boolean stable = false;
             int round;
@@ -793,6 +796,19 @@ public final class WatermarkSwap {
     private static final int HASH_OK = 10;
     private static final int HASH_MAYBE = 24;
     /** 最终 _size 与第几轮才稳定 —— 间歇性水印的判据。 */
+    /** 上次覆写对照：宿主多大 / 我们多大 / 差几倍 / 第几轮 —— 一眼判预览版与抢写。 */
+    public static volatile long lastHost, lastOurs;
+    public static volatile int fetchFail;
+
+    public static String lastCompare() {
+        if (lastOurs <= 0 || lastHost <= 0) return "（还没有可对照的覆写）";
+        double ratio = (double) lastHost / (double) lastOurs;
+        return "宿主 " + lastHost + "B / 我们 " + lastOurs + "B · 我们是宿主的 1/"
+                + (ratio < 1.05 ? "—" : String.format(java.util.Locale.ROOT, "%.1f", ratio))
+                + (ratio > 4 ? "  ⚠差距过大，疑似预览版或内容不同" : "")
+                + " · 取字节失败 " + fetchFail + " 次";
+    }
+
     public static volatile long finalSize;
     public static volatile int lastRound;
 
@@ -878,7 +894,7 @@ public final class WatermarkSwap {
         r.put("视频干净地址", VIDEO_CLEAN == null ? "（无）" : cut(VIDEO_CLEAN));
         r.put("视频地址校验", videoNote);
         r.put("视频候选", VIDEO_CANDS.size() + " 条 · " + videoCandLog);
-        r.put("覆写开关", swOn() ? "开" : "关（面板开关或 aplm_off）");
+        r.put("覆写开关", swOn() ? "开（兜底）" : "关（存在 aplm_off）");
         r.put("候选来源", candSrc);
         r.put("重试", retries + " 次");
         r.put("最终大小", finalSize + "B · 第 " + lastRound + " 轮稳定");

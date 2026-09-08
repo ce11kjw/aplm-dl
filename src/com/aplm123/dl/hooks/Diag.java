@@ -37,7 +37,7 @@ public final class Diag {
      * PackageInfo（Android 11+ 包可见性限制），只能编译期写死。
      * build.sh 会核对这里与 Manifest 是否一致，不一致直接拒绝出包。
      */
-    public static final String MODULE_VERSION = "1.61";
+    public static final String MODULE_VERSION = "1.62";
     public static final String MODULE_PACKAGE = "com.aplm123.dl";
 
     /** 模块被加载进宿主的时刻，用来判断"这份诊断是本次启动的吗"。 */
@@ -79,6 +79,8 @@ public final class Diag {
 
     /** v1.36：接管了几个原生下载按钮。 */
     /** v1.57：原生下载那一行在不在（作者可关）。 */
+    /** v1.62：接管了几个原生下载按钮（0＝作者关闭了下载权限）。 */
+    public static volatile int nativeHooked;
     public static volatile String nativeDownload = "-";
 
     /** v1.34：原生图标捕获结果 —— 质感不对时先看这里判断抓没抓到。 */
@@ -214,7 +216,8 @@ public final class Diag {
         ni.put("量到的样式", nativeStyle);
         section(b, "原生图标捕获（v1.34 质感复刻）", ni);
         section(b, "保存流程观测（v1.42 只探测未接线）", SaveFlowProbe.rows());
-        section(b, "方案A 地址替换（okhttp 换无水印）", WatermarkSwap.rows());
+        section(b, "覆写兜底（主路径=我们的下载）", WatermarkSwap.rows());
+        section(b, "取址体检（一次定案）", Audit.rows());
         section(b, "配置", configRows(ctx));
         section(b, "存储", storageRows(ctx));
         section(b, "结果统计", resultRows(ctx));
@@ -435,6 +438,7 @@ section(b, "作品缓存清单（分辨照片是否入缓存）", cacheRows());
         r.put("落点策略", lastInjectMode);
         r.put("功能格数", panelItems + " 个");
         r.put("原生下载按钮", nativeDownload);
+        r.put("已接管数", nativeHooked + " 个");
         return r;
     }
 
