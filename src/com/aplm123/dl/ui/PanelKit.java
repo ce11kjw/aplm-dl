@@ -5,6 +5,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
@@ -320,6 +321,45 @@ public final class PanelKit {
             } else if ("search".equals(kind)) {
                 c.drawCircle(s * 0.43f, s * 0.43f, r * 0.62f, p);
                 c.drawLine(s * 0.55f, s * 0.55f, s * 0.7f, s * 0.7f, p);
+            } else if ("image".equals(kind)) {
+                c.drawRoundRect(new android.graphics.RectF(s * .22f, s * .26f, s * .78f, s * .74f),
+                        s * .10f, s * .10f, p);
+                c.drawCircle(s * .39f, s * .41f, s * .055f, fill);
+                Path ph = new Path();
+                ph.moveTo(s * .26f, s * .68f);
+                ph.lineTo(s * .44f, s * .50f);
+                ph.lineTo(s * .58f, s * .62f);
+                ph.lineTo(s * .68f, s * .52f);
+                ph.lineTo(s * .74f, s * .68f);
+                c.drawPath(ph, p);
+            } else if ("close".equals(kind)) {
+                c.drawLine(s * .32f, s * .32f, s * .68f, s * .68f, p);
+                c.drawLine(s * .68f, s * .32f, s * .32f, s * .68f, p);
+            } else if ("chevron".equals(kind)) {
+                c.drawLine(s * .42f, s * .30f, s * .60f, s * .50f, p);
+                c.drawLine(s * .60f, s * .50f, s * .42f, s * .70f, p);
+            } else if ("shield".equals(kind)) {
+                Path sh = new Path();
+                sh.moveTo(c0, s * .20f);
+                sh.lineTo(s * .74f, s * .31f);
+                sh.lineTo(s * .74f, s * .52f);
+                sh.quadTo(s * .74f, s * .70f, c0, s * .80f);
+                sh.quadTo(s * .26f, s * .70f, s * .26f, s * .52f);
+                sh.lineTo(s * .26f, s * .31f);
+                sh.close();
+                c.drawPath(sh, p);
+                c.drawLine(s * .40f, s * .50f, s * .47f, s * .58f, p);
+                c.drawLine(s * .47f, s * .58f, s * .62f, s * .41f, p);
+            } else if ("bell".equals(kind)) {
+                Path be = new Path();
+                be.moveTo(s * .30f, s * .64f);
+                be.quadTo(s * .38f, s * .60f, s * .38f, s * .46f);
+                be.arcTo(new android.graphics.RectF(s * .30f, s * .26f, s * .70f, s * .66f),
+                        180f, 180f);
+                be.quadTo(s * .62f, s * .60f, s * .70f, s * .64f);
+                be.close();
+                c.drawPath(be, p);
+                c.drawCircle(c0, s * .70f, s * .045f, fill);
             } else {
                 c.drawCircle(c0, c0, r, p);
             }

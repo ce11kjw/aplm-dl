@@ -16,6 +16,7 @@ public final class Settings {
     private static final String KEY_DIAG_BALL = "diag_ball";
     private static final String KEY_OVERWRITE = "overwrite_enabled";
     private static final String KEY_SWAP_DEBUG = "swap_debug";
+    private static final String KEY_DIAG_REPORT = "diag_report";
 
     private static volatile SharedPreferences prefs;
 
@@ -95,6 +96,20 @@ public final class Settings {
         if (p == null) return false;
         boolean next = !p.getBoolean(KEY_SWAP_DEBUG, false);
         p.edit().putBoolean(KEY_SWAP_DEBUG, next).apply();
+        return next;
+    }
+
+    /** 诊断报告：开=悬浮球单击出报告、保存后自动落盘；关=只留日志文件。 */
+    public static boolean diagReport(Context ctx) {
+        SharedPreferences p = of(ctx);
+        return p == null || p.getBoolean(KEY_DIAG_REPORT, true);
+    }
+
+    public static boolean toggleDiagReport(Context ctx) {
+        SharedPreferences p = of(ctx);
+        if (p == null) return false;
+        boolean next = !p.getBoolean(KEY_DIAG_REPORT, true);
+        p.edit().putBoolean(KEY_DIAG_REPORT, next).apply();
         return next;
     }
 
