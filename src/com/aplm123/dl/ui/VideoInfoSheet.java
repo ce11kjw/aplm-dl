@@ -118,8 +118,7 @@ public final class VideoInfoSheet {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(header);
 
-        TextView identity = text(act, "作品 " + AwemeModel.awemeId(aweme)
-                + " · 点击保存时不会随预加载切换", 12, sLabel);
+        TextView identity = text(act, "作品 " + AwemeModel.awemeId(aweme), 12, sLabel);
         identity.setMaxLines(1);
         identity.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         LinearLayout.LayoutParams idLp = new LinearLayout.LayoutParams(
@@ -223,7 +222,7 @@ public final class VideoInfoSheet {
             w.setGravity(Gravity.CENTER);
             w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             w.setDimAmount(0.45f);
-            w.setLayout((int) (act.getResources().getDisplayMetrics().widthPixels * 0.90f),
+            w.setLayout((int) (act.getResources().getDisplayMetrics().widthPixels * 0.78f),
                     ViewGroup.LayoutParams.WRAP_CONTENT);
         }
         dlg.show();

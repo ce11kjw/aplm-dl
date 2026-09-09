@@ -2,6 +2,8 @@ package com.aplm123.dl.hooks;
 
 import android.content.ContentValues;
 import android.content.Context;
+import android.view.View;
+import android.view.ViewGroup;
 
 import java.lang.ref.WeakReference;
 import java.util.HashMap;
@@ -65,6 +67,11 @@ public final class WatermarkSwap {
     /** aid → 该作品自己的明确无水印候选。 */
     private static final java.util.HashMap<String, java.util.List<String>> VIDEO_BY_AID =
             new java.util.HashMap<>();
+    /** 点击原生下载按钮时冻结的作品快照，insert 到来前不再读取播放器全局状态。 */
+    private static volatile String capturedAid;
+    private static volatile long capturedAt;
+    private static volatile java.util.List<String> capturedVideoCandidates =
+            java.util.Collections.emptyList();
     private static volatile long lastInsertAt;
     private static volatile int putIndex;
     public static volatile int targets, swapped, skipped, retries;
@@ -160,9 +167,59 @@ public final class WatermarkSwap {
         st.append(" / ");
         st.append(hookFramework("android.content.ContentResolver", "openFileDescriptor",
                 android.net.Uri.class, String.class));
+        hookNativeDownloadClick();
         registerVideoObserver(ctx);
-        hookState = st.toString() + " / MediaStore 视频观察器已挂";
+        hookState = st.toString() + " / 原生下载点击快照已挂 / MediaStore 视频观察器已挂";
         XposedBridge.log(TAG + ": " + hookState);
+    }
+
+    /**
+     * 原生下载的关键绑定点：先捕获点击时的作品，再等 MediaStore insert。
+     * 只在点击行文本包含下载/保存词时记录，避免把普通 View 点击当成下载。
+     */
+    private static void hookNativeDownloadClick() {
+        try {
+            XposedHelpers.findAndHookMethod("android.view.View", loader, "performClick",
+                    new XC_MethodHook() {
+                        @Override protected void beforeHookedMethod(MethodHookParam p) {
+                            try {
+                                View v = (View) p.thisObject;
+                                if (containsDownloadText(v)) captureNativeDownload();
+                            } catch (Throwable ignored) { }
+                        }
+                    });
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + ": 原生下载点击快照挂失败 " + t);
+        }
+    }
+
+    private static void captureNativeDownload() {
+        Object aweme = AwemeHook.current();
+        if (aweme == null) return;
+        String aid = AwemeModel.awemeIdRaw(aweme);
+        if (aid == null || aid.length() < 8) return;
+        capturedAid = aid;
+        capturedAt = System.currentTimeMillis();
+        java.util.List<String> cands = AwemeModel.videoCandidates(aweme);
+        capturedVideoCandidates = cands == null
+                ? java.util.Collections.<String>emptyList()
+                : new java.util.ArrayList<>(cands);
+        if (!capturedVideoCandidates.isEmpty()) VIDEO_BY_AID.put(aid, capturedVideoCandidates);
+        XposedBridge.log(TAG + ": 原生下载点击快照 aid=" + aid
+                + " 候选=" + capturedVideoCandidates.size());
+    }
+
+    private static boolean containsDownloadText(View v) {
+        if (v instanceof android.widget.TextView) {
+            String t = String.valueOf(((android.widget.TextView) v).getText()).toLowerCase(java.util.Locale.ROOT);
+            if (t.contains("下载") || t.contains("保存") || t.contains("save") || t.contains("download")) return true;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            int n = Math.min(g.getChildCount(), 24);
+            for (int i = 0; i < n; i++) if (containsDownloadText(g.getChildAt(i))) return true;
+        }
+        return false;
     }
 
     private static String hookFramework(String cls, String method, Object... params) {
@@ -325,8 +382,13 @@ public final class WatermarkSwap {
         KIND.put(rowKey, isVideo ? "video" : "image");
         if (dn != null && dn.length() > 0 && !"null".equals(dn)) NAMES.put(rowKey, dn);
         if (isVideo) {
-            String aid = PlayerTracker.playItemId();
-            if (aid != null && aid.length() >= 8) PENDING_AID.put(rowKey, aid);
+            long age = System.currentTimeMillis() - capturedAt;
+            if (capturedAid != null && age >= 0 && age <= 8000L) {
+                PENDING_AID.put(rowKey, capturedAid);
+                if (!capturedVideoCandidates.isEmpty()) {
+                    VIDEO_BY_AID.put(capturedAid, new java.util.ArrayList<>(capturedVideoCandidates));
+                }
+            }
         }
         PENDING_AT.put(rowKey, now);
         registered++;
@@ -1050,6 +1112,9 @@ public final class WatermarkSwap {
         r.put("视频候选", VIDEO_CANDS.size() + " 条 · " + videoCandLog);
         r.put("覆写开关", swOn() ? "开（兜底）" : "关（存在 aplm_off）");
         r.put("候选来源", candSrc);
+        r.put("原生下载快照", capturedAid == null ? "（无）" : "aid=" + capturedAid
+                + " · " + Math.max(0, System.currentTimeMillis() - capturedAt) + "ms前 · 候选 "
+                + capturedVideoCandidates.size());
         r.put("重试", retries + " 次");
         r.put("最终大小", finalSize + "B · 第 " + lastRound + " 轮稳定");
         r.put("openOutputStream", streamCalls + " 次 · " + lastStream);
