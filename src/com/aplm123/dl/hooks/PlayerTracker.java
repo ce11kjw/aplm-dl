@@ -61,6 +61,9 @@ final class PlayerTracker {
     /** 播放器收到的完整地址。setDirectURL 的入参本身就是真实可用的播放地址，
      *  旧版只从里面抠 video_id 就把它丢了 —— 字段被混淆时这是现成的取址通路。 */
     private static volatile String playingUrl;
+    /** 真播放锚点：/aweme/v1/play/… 请求里的 item_id，预加载不会发这个请求。 */
+    private static volatile String playItemId;
+    private static volatile long playItemAt;
     /** 最近一次看到的 mdl 代理地址原串，诊断用。 */
     private static volatile String playingMdl;
     /** 从 mdl 里解出的真实 CDN 地址，取址全落空时的兵家。 */
@@ -337,11 +340,32 @@ final class PlayerTracker {
 
         String id = arg.startsWith("http") ? UrlUtil.videoIdFrom(arg) : arg;
         if (arg.startsWith("http")) playingUrl = arg;
+        // v1.68：播放请求 URL 里带 item_id（?…&item_id=7682166064486075655&…）。
+        // 这个请求只有真的开始播才会发，预加载不发 —— 比 playingId 可靠：
+        // playingId 来自"值形状过滤"，hook 了所有带 String 参的方法，
+        // 真机 3 分钟里被调 610 次（大量是预加载），用它照样下错作品。
+        if (arg.startsWith("http")) {
+            String itemId = UrlUtil.param(arg, "item_id");
+            if (itemId == null) itemId = UrlUtil.param(arg, "aweme_id");
+            if (itemId != null && itemId.length() >= 8) {
+                playItemId = itemId;
+                playItemAt = System.currentTimeMillis();
+                Diag.playItemId = itemId;
+            }
+        }
         if (id != null && !id.isEmpty()) {
             playingId = id;
             playingAt = System.currentTimeMillis();
             Diag.playingId = id;
         }
+    }
+
+    /** 真播放的 item_id（aid）；拿不到返回 null。 */
+    static String playItemId() { return playItemId; }
+    /** 该锚点距今多久（毫秒）；没有锚点返回 -1。 */
+    static long playItemAge() {
+        long t = playItemAt;
+        return t <= 0 ? -1 : System.currentTimeMillis() - t;
     }
 
     /** 正在播放的 videoId；拿不到返回 null。 */

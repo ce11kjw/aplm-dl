@@ -41,6 +41,11 @@ public final class AwemeModel {
         public boolean isLive() { return image != null && video != null; }
     }
 
+    /** 原始 aid；拿不到返回 null。awemeId() 会退回时间戳，不能拿来建索引。 */
+    public static String awemeIdRaw(Object aweme) {
+        return Refl.string(aweme, "aid", "awemeId", "aweme_id", "itemId", "item_id");
+    }
+
     public static String awemeId(Object aweme) {
         String id = Refl.string(aweme, "aid", "awemeId", "aweme_id", "itemId", "item_id");
         return id != null ? id : String.valueOf(System.currentTimeMillis());

@@ -37,7 +37,7 @@ public final class Diag {
      * PackageInfo（Android 11+ 包可见性限制），只能编译期写死。
      * build.sh 会核对这里与 Manifest 是否一致，不一致直接拒绝出包。
      */
-    public static final String MODULE_VERSION = "1.67";
+    public static final String MODULE_VERSION = "1.68";
     public static final String MODULE_PACKAGE = "com.aplm123.dl";
 
     /** 模块被加载进宿主的时刻，用来判断"这份诊断是本次启动的吗"。 */
@@ -66,6 +66,8 @@ public final class Diag {
      * 照片帖子选错成视频那个回归，就是因为无从判断它走了哪条分支。
      */
     public static volatile String pickReason = "-";
+    /** 真播放锚点（play 请求 URL 里的 item_id）。 */
+    public static volatile String playItemId = "-";
 
     /**
      * 分享面板这次注入了几个圆形功能格。
@@ -338,6 +340,9 @@ section(b, "作品缓存清单（分辨照片是否入缓存）", cacheRows());
         r.put("播放器 setter", count(playerSetters));
         r.put("hook 通路", playerMode);
         r.put("当前作品判据", pickReason);
+        r.put("正在播放锚点", "item_id=" + playItemId
+                + (PlayerTracker.playItemAge() < 0 ? "（无）"
+                   : " · " + (PlayerTracker.playItemAge() / 1000) + " 秒前"));
         r.put("图集取自", AwemeModel.imagesFrom);
         r.put("作品缓存", cacheSize + " 条");
         r.put("正在播 id", playingId == null ? "播放器未给出" : playingId);

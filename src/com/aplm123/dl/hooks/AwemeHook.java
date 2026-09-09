@@ -75,6 +75,14 @@ public class AwemeHook {
             }
         });
     /** 播放器 hook 失败时的退路：最后见到的那条 */
+    /** aid(item_id) → 作品。真播放锚点带的是 aid，CACHE 键是 videoId，必须双索引。 */
+    private static final java.util.Map<String, Object> AID_INDEX =
+        java.util.Collections.synchronizedMap(
+            new java.util.LinkedHashMap<String, Object>(48, 0.75f, true) {
+                @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, Object> e) {
+                    return size() > 40;
+                }
+            });
     private static volatile Object lastSeen;
     /**
      * lastSeen 的写入时刻，与 PlayerTracker.playingAt() 比较用。
@@ -227,6 +235,10 @@ public class AwemeHook {
             CACHE.put(vid, aweme);
             TOUCH.put(vid, now);
             Diag.cacheSize = CACHE.size();
+            try {
+                String aid = AwemeModel.awemeIdRaw(aweme);
+                if (aid != null && aid.length() >= 8) AID_INDEX.put(aid, aweme);
+            } catch (Throwable ignored) { }
         } catch (Throwable ignored) {
             // 读不出 videoId 不影响 lastSeen 退路
         }
@@ -261,9 +273,23 @@ public class AwemeHook {
         // "下一条"。真机反馈：图片对（走 lastSeen）、视频错（走 playingId），
         // 正好印证。lastSeen 是"最后被 getter 触碰的作品"，打开分享面板时
         // 当前作品的 getter 必然刚跑过（面板要渲染它的数据），它才是屏幕上那条。
+        // v1.68：优先"真播放锚点"。lastSeen 与 playingId 都会被预加载带偏
+        // （lastSeen 是"最后被 getter 触碰的作品"，预加载下一条时它的 getter 照样跑），
+        // 而 /aweme/v1/play/ 请求只在真的开始播时发，里面的 item_id 就是屏幕上那条。
+        String anchor = PlayerTracker.playItemId();
+        if (anchor != null) {
+            Object hit = AID_INDEX.get(anchor);
+            if (hit != null) {
+                Diag.pickReason = "play 锚点 item_id=" + anchor
+                        + (hit == lastSeen ? "（与 lastSeen 同一条）"
+                                           : "（lastSeen 已被预加载带偏 → 用它）");
+                return hit;
+            }
+            Diag.pickReason = "play 锚点 item_id=" + anchor + " 未命中缓存 → 退 lastSeen";
+        }
         Object cur = lastSeen;
         if (cur != null) {
-            Diag.pickReason = "lastSeen（优先）";
+            Diag.pickReason += "｜lastSeen 优先";
             return cur;
         }
         String playing = PlayerTracker.playingId();
@@ -590,6 +616,12 @@ public class AwemeHook {
                 if (out.size() >= 12) break;
             }
         } catch (Throwable ignored) { }
+        // 锚点那条一定排最前：覆写要用的地址必须来自真正在播/在看的那个作品
+        String anchor = PlayerTracker.playItemId();
+        if (anchor != null) {
+            Object a = AID_INDEX.get(anchor);
+            if (a != null && !out.contains(a)) out.add(0, a);
+        }
         if (out.isEmpty()) { Object c = pickCurrent(); if (c != null) out.add(c); }
         return out;
     }
