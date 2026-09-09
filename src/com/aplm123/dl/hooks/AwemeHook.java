@@ -830,7 +830,7 @@ public class AwemeHook {
         try { items = AwemeModel.images(aweme); } catch (Throwable ignored) { }
         final android.app.Activity act = activityOf(ctx);
         if (items == null || items.size() <= 1 || act == null) {
-            saveCurrent(ctx);
+            saveCurrent(ctx, aweme);
             return;
         }
         final java.util.List<AwemeModel.Item> list = items;
