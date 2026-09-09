@@ -60,8 +60,10 @@ public final class VideoInfoSheet {
         if (!(ctx instanceof Activity)) return;
         // 打开面板这一刻冻结作品对象。按钮点击时禁止重新走全局 current()，
         // 因为 TikTok 预加载会在面板停留期间改写 lastSeen。
-        // v1.74: use playItemId for precise match
-        final Object snapshot = AwemeHook.currentFromPlayId();
+        // v1.77: hooks 回滚到 v1.57 后没有 currentFromPlayId,用 current()。
+        // 已知 v1.57 的 bug: 滑到下一条时打开信息卡可能拿到下一条数据。
+        // v1.73 信息卡里调的是 saveCurrentUnified(ctx, aweme) 用 snapshot,仍是正确的。
+        final Object snapshot = AwemeHook.current();
         MAIN.post(new Runnable() {
             @Override public void run() {
                 try {
@@ -154,21 +156,21 @@ public final class VideoInfoSheet {
         root.addView(actionRow(act, photo ? "保存照片" : "保存视频",
                 photo ? "当前作品照片，可选择单张或全部" : "当前作品视频",
                 new Runnable() {
-            @Override public void run() { AwemeHook.saveCurrentUnified(act, aweme); }
+            @Override public void run() { AwemeHook.saveCurrentUnified(act); }
         }));
         root.addView(divider(act));
         root.addView(actionRow(act, "保存封面", "当前作品封面", new Runnable() {
-            @Override public void run() { AwemeHook.saveCover(act, aweme); }
+            @Override public void run() { AwemeHook.saveCover(act); }
         }));
         root.addView(divider(act));
         root.addView(actionRow(act, "保存音乐", MusicModel.title(aweme), new Runnable() {
-            @Override public void run() { AwemeHook.saveMusic(act, aweme); }
+            @Override public void run() { AwemeHook.saveMusic(act); }
         }));
         root.addView(divider(act));
 
         // ---- 完整文案 ----
         root.addView(sectionLabel(act, "文案"));
-        final String desc = nz(AwemeHook.currentDescription(aweme));
+        final String desc = nz(AwemeHook.currentDescription());
         TextView body = text(act, desc, 15, sValue);
         body.setLineSpacing(0f, 1.25f);
         body.setTextIsSelectable(true);

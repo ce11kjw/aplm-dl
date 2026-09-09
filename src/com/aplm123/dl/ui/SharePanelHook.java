@@ -24,7 +24,6 @@ import android.widget.RelativeLayout;
 import android.widget.TextView;
 
 import com.aplm123.dl.hooks.AwemeHook;
-import com.aplm123.dl.hooks.Audit;
 import com.aplm123.dl.hooks.Diag;
 import com.aplm123.dl.hooks.Settings;
 import com.aplm123.dl.store.Config;
@@ -128,9 +127,6 @@ public final class SharePanelHook {
             boolean has = hasNativeDownload(group);
             Diag.nativeDownload = has ? "有（走原生，我们覆写）"
                     : "缺失（作者关了下载权限）";
-
-            try { Audit.refresh(group.getContext(), AwemeHook.current()); }
-            catch (Throwable ignored) { }
 
             addRow(group, createSaveRow(group));
             synchronized (DONE) {

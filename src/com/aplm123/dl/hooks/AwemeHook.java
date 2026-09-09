@@ -75,14 +75,6 @@ public class AwemeHook {
             }
         });
     /** 播放器 hook 失败时的退路：最后见到的那条 */
-    /** aid(item_id) → 作品。真播放锚点带的是 aid，CACHE 键是 videoId，必须双索引。 */
-    private static final java.util.Map<String, Object> AID_INDEX =
-        java.util.Collections.synchronizedMap(
-            new java.util.LinkedHashMap<String, Object>(48, 0.75f, true) {
-                @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, Object> e) {
-                    return size() > 40;
-                }
-            });
     private static volatile Object lastSeen;
     /**
      * lastSeen 的写入时刻，与 PlayerTracker.playingAt() 比较用。
@@ -219,26 +211,17 @@ public class AwemeHook {
         lastSeen = aweme;
         lastSeenAt = now;
         try {
-            // v1.59：图集作品**没有 videoId**（那是视频对象的 id），旧代码
-            // `if (vid != null)` 直接把图集作品全丢了 —— 真机 v1.58 日志
-            // 「候选来源 12 作品 / 图集 0 张」就是这件事：缓存池里全是视频，
-            // 图集地址一条都收集不到，图片覆写整批跳过，水印回来。
-            // 键的退路：videoId → awemeId（图集作品有）→ identityHashCode。
             String vid = ID_CACHE.get(aweme);
             if (vid == null) {
                 Diag.idReflects++;
                 vid = AwemeModel.videoId(aweme);
-                if (vid == null) vid = AwemeModel.awemeId(aweme);
-                if (vid == null) vid = "obj:" + System.identityHashCode(aweme);
-                ID_CACHE.put(aweme, vid);
+                if (vid != null) ID_CACHE.put(aweme, vid);
             }
-            CACHE.put(vid, aweme);
-            TOUCH.put(vid, now);
-            Diag.cacheSize = CACHE.size();
-            try {
-                String aid = AwemeModel.awemeIdRaw(aweme);
-                if (aid != null && aid.length() >= 8) AID_INDEX.put(aid, aweme);
-            } catch (Throwable ignored) { }
+            if (vid != null) {
+                CACHE.put(vid, aweme);
+                TOUCH.put(vid, now);
+                Diag.cacheSize = CACHE.size();
+            }
         } catch (Throwable ignored) {
             // 读不出 videoId 不影响 lastSeen 退路
         }
@@ -273,23 +256,9 @@ public class AwemeHook {
         // "下一条"。真机反馈：图片对（走 lastSeen）、视频错（走 playingId），
         // 正好印证。lastSeen 是"最后被 getter 触碰的作品"，打开分享面板时
         // 当前作品的 getter 必然刚跑过（面板要渲染它的数据），它才是屏幕上那条。
-        // v1.68：优先"真播放锚点"。lastSeen 与 playingId 都会被预加载带偏
-        // （lastSeen 是"最后被 getter 触碰的作品"，预加载下一条时它的 getter 照样跑），
-        // 而 /aweme/v1/play/ 请求只在真的开始播时发，里面的 item_id 就是屏幕上那条。
-        String anchor = PlayerTracker.playItemId();
-        if (anchor != null) {
-            Object hit = AID_INDEX.get(anchor);
-            if (hit != null) {
-                Diag.pickReason = "play 锚点 item_id=" + anchor
-                        + (hit == lastSeen ? "（与 lastSeen 同一条）"
-                                           : "（lastSeen 已被预加载带偏 → 用它）");
-                return hit;
-            }
-            Diag.pickReason = "play 锚点 item_id=" + anchor + " 未命中缓存 → 退 lastSeen";
-        }
         Object cur = lastSeen;
         if (cur != null) {
-            Diag.pickReason += "｜lastSeen 优先";
+            Diag.pickReason = "lastSeen（优先）";
             return cur;
         }
         String playing = PlayerTracker.playingId();
@@ -591,63 +560,6 @@ public class AwemeHook {
     /** 供 UI 层取当前作品；没有就是 null。 */
     public static Object current() { return pickCurrent(); }
 
-    /** v1.74: info card use playItemId for precise match */
-    public static Object currentFromPlayId() {
-        String anchor = PlayerTracker.playItemId();
-        long age = PlayerTracker.playItemAge();
-        if (anchor != null && age >= 0 && age < 5000) {
-            Object hit = AID_INDEX.get(anchor);
-            if (hit != null) {
-                Diag.pickReason = "infoCard playItemId=" + anchor + " (" + (age/1000) + "s)";
-                return hit;
-            }
-        }
-        return pickCurrent();
-    }
-
-    /** Diag: cache sizes */
-    public static int aidIndexSize() { return AID_INDEX.size(); }
-    public static int cacheSize() { return CACHE.size(); }
-    public static int touchSize() { return TOUCH.size(); }
-    public static String lastSeenId() { return lastSeen == null ? null : AwemeModel.awemeId(lastSeen); }
-    public static long lastSeenAgeMs() { return lastSeenAt <= 0 ? -1 : System.currentTimeMillis() - lastSeenAt; }
-
-
-    /**
-     * v1.58：覆写候选的来源改成**缓存里所有作品**（最近触碰在前）。
-     *
-     * ❌ 原来只取 pickCurrent() 这一个"当前作品"。真机 v1.57 日志证明它不可靠：
-     * 滑动时 TikTok 预加载下一条会对别的 aweme 调 getter，lastSeen 被刷走，
-     * 于是一批 8 张图保存里"当前作品"一秒换了 4 个 vid、全是视频作品
-     * （图集 0 张）→ 地址表空 → 全部跳过 → 水印回来。
-     */
-    static java.util.List<Object> cachedAwemes() {
-        java.util.List<Object> out = new java.util.ArrayList<>();
-        try {
-            java.util.List<java.util.Map.Entry<String, Long>> es =
-                    new java.util.ArrayList<>(TOUCH.entrySet());
-            java.util.Collections.sort(es, new java.util.Comparator<java.util.Map.Entry<String, Long>>() {
-                @Override public int compare(java.util.Map.Entry<String, Long> a,
-                                             java.util.Map.Entry<String, Long> b) {
-                    return Long.compare(b.getValue(), a.getValue());
-                }
-            });
-            for (java.util.Map.Entry<String, Long> e : es) {
-                Object a = CACHE.get(e.getKey());
-                if (a != null) out.add(a);
-                if (out.size() >= 12) break;
-            }
-        } catch (Throwable ignored) { }
-        // 锚点那条一定排最前：覆写要用的地址必须来自真正在播/在看的那个作品
-        String anchor = PlayerTracker.playItemId();
-        if (anchor != null) {
-            Object a = AID_INDEX.get(anchor);
-            if (a != null && !out.contains(a)) out.add(0, a);
-        }
-        if (out.isEmpty()) { Object c = pickCurrent(); if (c != null) out.add(c); }
-        return out;
-    }
-
     public static String currentAwemeId() {
         Object a = pickCurrent();
         return a == null ? null : AwemeModel.awemeId(a);
@@ -675,11 +587,7 @@ public class AwemeHook {
 
     /** 下载当前作品的背景音乐。 */
     public static void saveMusic(final Context ctx) {
-        saveMusic(ctx, pickCurrent());
-    }
-
-    /** 使用视频信息面板打开时冻结的作品对象。 */
-    public static void saveMusic(final Context ctx, final Object aweme) {
+        final Object aweme = pickCurrent();
         if (aweme == null) { toast(ctx, "还没读到作品数据，滑一下再试"); return; }
         new Thread(new Runnable() { @Override public void run() {
             try {
@@ -704,11 +612,7 @@ public class AwemeHook {
      * 那套打分反而**故意给 cover 降权 60**（找播放地址时封面是干扰项）。
      */
     public static void saveCover(final Context ctx) {
-        saveCover(ctx, pickCurrent());
-    }
-
-    /** 使用视频信息面板打开时冻结的作品对象。 */
-    public static void saveCover(final Context ctx, final Object aweme) {
+        final Object aweme = pickCurrent();
         if (aweme == null) { toast(ctx, "还没读到作品数据，滑一下再试"); return; }
         new Thread(new Runnable() { @Override public void run() {
             try {
@@ -756,8 +660,41 @@ public class AwemeHook {
         }}, "aplm-dl-cover").start();
     }
 
+    /** 视频插眼：把 aid 记进本地库。 */
+    public static void pickVideo(Context ctx) {
+        Object a = pickCurrent();
+        if (a == null) { toast(ctx, "还没读到作品数据，滑一下再试"); return; }
+        String aid = AwemeModel.awemeId(a);
+        String title = brief(a);
+        WardDatabase.Dao db = Ward.dao(ctx);
+        if (db.exists(WardEntity.KIND_VIDEO, aid)) {
+            db.delete(WardEntity.KIND_VIDEO, aid);
+            toast(ctx, "已取消视频插眼");
+        } else {
+            db.insert(WardEntity.KIND_VIDEO, aid, title, null);
+            toast(ctx, "已插眼：" + title);
+        }
+    }
 
+    /** 作者插眼。 */
+    public static void pickAuthor(Context ctx) {
+        Object a = pickCurrent();
+        Object user = a == null ? null : UserModel.of(a);
+        if (user == null) { toast(ctx, "还没读到作者数据"); return; }
+        String uid = UserModel.uid(user);
+        if (uid == null) { toast(ctx, "读不到作者 id"); return; }
+        String nick = UserModel.nickname(user);
+        WardDatabase.Dao db = Ward.dao(ctx);
+        if (db.exists(WardEntity.KIND_AUTHOR, uid)) {
+            db.delete(WardEntity.KIND_AUTHOR, uid);
+            toast(ctx, "已取消主页插眼");
+        } else {
+            db.insert(WardEntity.KIND_AUTHOR, uid, nick, null);
+            toast(ctx, "已插眼作者：" + (nick == null ? uid : nick));
+        }
+    }
 
+    /** 插眼列表文本。 */
     public static String pickListText(Context ctx) {
         return Ward.dao(ctx).listText();
     }
@@ -792,19 +729,13 @@ public class AwemeHook {
         return s.replaceAll("[^\\p{L}\\p{N} _-]", "_").trim();
     }
 
-    /** 诊断用:各缓存大小 */
-
     public static boolean currentHasImages() {
         Object a = pickCurrent();
         return a != null && !AwemeModel.images(a).isEmpty();
     }
 
     public static String currentDescription() {
-        return currentDescription(pickCurrent());
-    }
-
-    /** 使用视频信息面板打开时冻结的作品对象。 */
-    public static String currentDescription(Object aweme) {
+        Object aweme = pickCurrent();
         String d = aweme == null ? "暂无作品描述" : AwemeModel.desc(aweme);
         return d == null || d.length() == 0 ? "暂无作品描述" : d;
     }
@@ -820,17 +751,13 @@ public class AwemeHook {
      * 用户明确要求保留这个选择环节；单图/视频直接下。
      */
     public static void saveCurrentUnified(final Context ctx) {
-        saveCurrentUnified(ctx, pickCurrent());
-    }
-
-    /** 使用信息卡打开时冻结的作品对象；照片与视频都沿用同一保存入口。 */
-    public static void saveCurrentUnified(final Context ctx, final Object aweme) {
+        final Object aweme = pickCurrent();
         if (aweme == null) { toast(ctx, "还没读到作品数据，滑一下再试"); return; }
         java.util.List<AwemeModel.Item> items = null;
         try { items = AwemeModel.images(aweme); } catch (Throwable ignored) { }
         final android.app.Activity act = activityOf(ctx);
         if (items == null || items.size() <= 1 || act == null) {
-            saveCurrent(ctx, aweme);
+            saveCurrent(ctx);
             return;
         }
         final java.util.List<AwemeModel.Item> list = items;
@@ -896,11 +823,7 @@ public class AwemeHook {
     }
 
     public static void saveCurrent(final Context ctx) {
-        saveCurrent(ctx, pickCurrent());
-    }
-
-    /** 使用视频信息面板打开时冻结的作品对象。 */
-    public static void saveCurrent(final Context ctx, final Object aweme) {
+        final Object aweme = pickCurrent();
         if (aweme == null) {
             toast(ctx, "还没读到作品数据，滑一下再试");
             return;
@@ -981,11 +904,6 @@ public class AwemeHook {
                         Media.saveLivePhoto(ctx, base, img, vid);
                         live = true;
                         liveCount++;
-                } else if (it.isLive() && f.mp4) {
-                    // v1.74: image url is video/mp4, save to Movies
-                    Media.saveVideo(ctx, base + ".mp4", img);
-                    live = true;
-                    liveCount++;
                     } else {
                         Media.saveImage(ctx, base + "." + f.ext, f.mime, img);
                     }

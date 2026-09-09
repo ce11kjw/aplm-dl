@@ -37,7 +37,7 @@ public final class Diag {
      * PackageInfo（Android 11+ 包可见性限制），只能编译期写死。
      * build.sh 会核对这里与 Manifest 是否一致，不一致直接拒绝出包。
      */
-    public static final String MODULE_VERSION = "1.76";
+    public static final String MODULE_VERSION = "1.77";
     public static final String MODULE_PACKAGE = "com.aplm123.dl";
 
     /** 模块被加载进宿主的时刻，用来判断"这份诊断是本次启动的吗"。 */
@@ -66,8 +66,6 @@ public final class Diag {
      * 照片帖子选错成视频那个回归，就是因为无从判断它走了哪条分支。
      */
     public static volatile String pickReason = "-";
-    /** 真播放锚点（play 请求 URL 里的 item_id）。 */
-    public static volatile String playItemId = "-";
 
     /**
      * 分享面板这次注入了几个圆形功能格。
@@ -81,7 +79,6 @@ public final class Diag {
 
     /** v1.36：接管了几个原生下载按钮。 */
     /** v1.57：原生下载那一行在不在（作者可关）。 */
-    /** v1.62：接管了几个原生下载按钮（0＝作者关闭了下载权限）。 */
     public static volatile String nativeDownload = "-";
 
     /** v1.34：原生图标捕获结果 —— 质感不对时先看这里判断抓没抓到。 */
@@ -217,15 +214,10 @@ public final class Diag {
         ni.put("量到的样式", nativeStyle);
         section(b, "原生图标捕获（v1.34 质感复刻）", ni);
         section(b, "保存流程观测（v1.42 只探测未接线）", SaveFlowProbe.rows());
-        section(b, "覆写兜底（主路径=我们的下载）", WatermarkSwap.rows());
-        section(b, "取址体检（一次定案）", Audit.rows());
-        PermCheck.syncNow(AwemeHook.current());
-        section(b, "下载权限检测（翻标志位用）", permRows());
+        section(b, "方案A 地址替换（okhttp 换无水印）", WatermarkSwap.rows());
         section(b, "配置", configRows(ctx));
         section(b, "存储", storageRows(ctx));
         section(b, "结果统计", resultRows(ctx));
-        section(b, "播放器状态", playerDiagRows());
-        section(b, "作品绑定", bindDiagRows());
 
         // 放在最末尾：这一节可能上百行，前面的常规内容不该被它顶下去。
         // 用途是定位图5「视频信息」面板需要的字段名（发布地址/时长/点赞数…），
@@ -342,9 +334,6 @@ section(b, "作品缓存清单（分辨照片是否入缓存）", cacheRows());
         r.put("播放器 setter", count(playerSetters));
         r.put("hook 通路", playerMode);
         r.put("当前作品判据", pickReason);
-        r.put("正在播放锚点", "item_id=" + playItemId
-                + (PlayerTracker.playItemAge() < 0 ? "（无）"
-                   : " · " + (PlayerTracker.playItemAge() / 1000) + " 秒前"));
         r.put("图集取自", AwemeModel.imagesFrom);
         r.put("作品缓存", cacheSize + " 条");
         r.put("正在播 id", playingId == null ? "播放器未给出" : playingId);
@@ -510,46 +499,15 @@ section(b, "作品缓存清单（分辨照片是否入缓存）", cacheRows());
         r.put("其中反射读 id", idReflects + " 次（应远小于上一行）");
         r.put("播放器 setter 调用", playerCalls + " 次");
         r.put("最近错误", lastError);
-        return r;
-    }
-
-    // ===== 播放器诊断 =====
-
-    private static java.util.Map<String, String> playerDiagRows() {
-        java.util.Map<String, String> r = new java.util.LinkedHashMap<>();
-        r.put("playItemId", PlayerTracker.playItemId() == null ? "(无)" : PlayerTracker.playItemId());
-        r.put("playItemAge", PlayerTracker.playItemAge() < 0 ? "(无)" : (PlayerTracker.playItemAge() / 1000) + "s");
-        r.put("playingId", PlayerTracker.playingId() == null ? "(无)" : PlayerTracker.playingId());
-        r.put("playingUrl", PlayerTracker.playingUrl() == null ? "(无)" : (PlayerTracker.playingUrl().length() > 100 ? PlayerTracker.playingUrl().substring(0, 100) + "..." : PlayerTracker.playingUrl()));
-        r.put("playingAt", PlayerTracker.playingAt() < 0 ? "(无)" : ((System.currentTimeMillis() - PlayerTracker.playingAt()) / 1000) + "s ago");
-        r.put("lastSeen", AwemeHook.lastSeenId() == null ? "(无)" : AwemeHook.lastSeenId());
-        r.put("lastSeenAge", AwemeHook.lastSeenAgeMs() < 0 ? "(无)" : (AwemeHook.lastSeenAgeMs() / 1000) + "s ago");
-        r.put("playItemId==lastSeen?", AwemeHook.lastSeenId() != null && (AwemeHook.lastSeenId() != null && AwemeHook.lastSeenId().equals(PlayerTracker.playItemId())) ? "是" : "否(预加载可能带偏)");
-        return r;
-    }
-
-    private static java.util.Map<String, String> bindDiagRows() {
-        java.util.Map<String, String> r = new java.util.LinkedHashMap<>();
-        r.put("AID_INDEX size", String.valueOf(AwemeHook.aidIndexSize()));
-        r.put("CACHE size", String.valueOf(AwemeHook.cacheSize()));
-        r.put("TOUCH entries", String.valueOf(AwemeHook.touchSize()));
-        r.put("当前播放锚点", "item_id=" + playItemId
-                + (PlayerTracker.playItemAge() < 0 ? "(无)" : " . " + (PlayerTracker.playItemAge() / 1000) + "s ago"));
-        // PENDING_AID 绑定
+        try {
+            r.put("插眼记录", Ward.dao(ctx).count() + " 条");
+        } catch (Throwable t) {
+            r.put("插眼记录", "读取失败 " + t);
+        }
         return r;
     }
 
     // ===== 渲染与格式化 =====
-
-    /** 权限位 + 建议翻的候选，候选排前面 —— 一眼能看到该动哪个字段。 */
-    private static Map<String, String> permRows() {
-        Map<String, String> r = new java.util.LinkedHashMap<>();
-        r.put("检测时刻", PermCheck.stamp);
-        java.util.List<String> cand = PermCheck.candidates();
-        r.put("建议翻的字段", cand.isEmpty() ? "（无）" : String.join("; ", cand));
-        r.putAll(PermCheck.rows());
-        return r;
-    }
 
     private static void section(StringBuilder b, String title, Map<String, String> rows) {
         b.append("\n--- ").append(title).append(" ---\n");

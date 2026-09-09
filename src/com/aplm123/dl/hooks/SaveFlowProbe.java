@@ -212,11 +212,7 @@ public final class SaveFlowProbe {
                             } catch (Throwable ignored) { }
                         }
                     });
-        } catch (Throwable t) {
-            // 这个五参重载不是每台机器都有，真机就没有 —— 挂不上就算了，
-            // 别写进错误历史当噪音
-            XposedBridge.log(TAG + ": scanFile(5参) 无此重载，跳过");
-        }
+        } catch (Throwable t) { Diag.error("probe.scan2", t); }
 
         try {
             XposedHelpers.findAndHookMethod(Activity.class, "startActivity",

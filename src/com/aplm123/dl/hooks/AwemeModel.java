@@ -41,11 +41,6 @@ public final class AwemeModel {
         public boolean isLive() { return image != null && video != null; }
     }
 
-    /** 原始 aid；拿不到返回 null。awemeId() 会退回时间戳，不能拿来建索引。 */
-    public static String awemeIdRaw(Object aweme) {
-        return Refl.string(aweme, "aid", "awemeId", "aweme_id", "itemId", "item_id");
-    }
-
     public static String awemeId(Object aweme) {
         String id = Refl.string(aweme, "aid", "awemeId", "aweme_id", "itemId", "item_id");
         return id != null ? id : String.valueOf(System.currentTimeMillis());
@@ -121,10 +116,8 @@ public final class AwemeModel {
         List<String> out = new java.util.ArrayList<>();
         Object video = Refl.field(aweme, "video");
         if (video == null) return out;
-        // 参考 v1.57：原生保存链路需要一组候选地址，不能只押一个字段。
-        // 明确无水印字段优先，其余按宿主实际提供的播放/码率结构回落；
-        // 最终仍由 MediaStore 兜底的媒体校验拒绝错误页和非媒体内容。
         addUrl(out, video, "downloadNoWatermarkAddr", "download_no_watermark_addr");
+        // 多码率列表：每条自己的 play_addr 常常才是干净流
         try {
             List<?> brs = Refl.list(video, "bitRate", "bit_rate");
             if (brs != null) {
@@ -138,7 +131,7 @@ public final class AwemeModel {
         addUrl(out, video, "playAddrBytevc1", "bytevc1PlayAddr");
         addUrl(out, video, "h264PlayAddr");
         addUrl(out, video, "playAddr", "_playAddr", "play_addr");
-        addUrl(out, video, "downloadAddr", "download_addr");
+        addUrl(out, video, "downloadAddr", "download_addr");   // 已知带水印，留作大小基准
         if (out.isEmpty()) {
             String u = UrlFinder.video(video, false);
             if (u != null) out.add(u);

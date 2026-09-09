@@ -14,9 +14,6 @@ public final class Settings {
     private static final String PREFS = "aplm_dl_cfg";
     private static final String KEY_PREFER_SMALL = "prefer_small";
     private static final String KEY_DIAG_BALL = "diag_ball";
-    private static final String KEY_OVERWRITE = "overwrite_enabled";
-    private static final String KEY_SWAP_DEBUG = "swap_debug";
-    private static final String KEY_DIAG_REPORT = "diag_report";
 
     private static volatile SharedPreferences prefs;
 
@@ -69,48 +66,6 @@ public final class Settings {
     public static boolean diagBall(Context ctx) {
         SharedPreferences p = of(ctx);
         return p == null || p.getBoolean(KEY_DIAG_BALL, true);
-    }
-
-    /** 无水印覆写总开关，默认开。设置面板里可关（v1.58）。 */
-    public static boolean overwrite(Context ctx) {
-        SharedPreferences p = of(ctx);
-        return p == null || p.getBoolean(KEY_OVERWRITE, true);
-    }
-
-    public static boolean toggleOverwrite(Context ctx) {
-        SharedPreferences p = of(ctx);
-        if (p == null) return false;
-        boolean next = !p.getBoolean(KEY_OVERWRITE, true);
-        p.edit().putBoolean(KEY_OVERWRITE, next).apply();
-        return next;
-    }
-
-    /** 覆写调试明细（候选大小、哈希距离）。默认关，省 IO。 */
-    public static boolean swapDebug(Context ctx) {
-        SharedPreferences p = of(ctx);
-        return p != null && p.getBoolean(KEY_SWAP_DEBUG, false);
-    }
-
-    public static boolean toggleSwapDebug(Context ctx) {
-        SharedPreferences p = of(ctx);
-        if (p == null) return false;
-        boolean next = !p.getBoolean(KEY_SWAP_DEBUG, false);
-        p.edit().putBoolean(KEY_SWAP_DEBUG, next).apply();
-        return next;
-    }
-
-    /** 诊断报告：开=悬浮球单击出报告、保存后自动落盘；关=只留日志文件。 */
-    public static boolean diagReport(Context ctx) {
-        SharedPreferences p = of(ctx);
-        return p == null || p.getBoolean(KEY_DIAG_REPORT, true);
-    }
-
-    public static boolean toggleDiagReport(Context ctx) {
-        SharedPreferences p = of(ctx);
-        if (p == null) return false;
-        boolean next = !p.getBoolean(KEY_DIAG_REPORT, true);
-        p.edit().putBoolean(KEY_DIAG_REPORT, next).apply();
-        return next;
     }
 
     /** 切换诊断悬浮球，返回切换后的值。 */
