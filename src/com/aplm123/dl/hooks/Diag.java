@@ -37,7 +37,7 @@ public final class Diag {
      * PackageInfo（Android 11+ 包可见性限制），只能编译期写死。
      * build.sh 会核对这里与 Manifest 是否一致，不一致直接拒绝出包。
      */
-    public static final String MODULE_VERSION = "1.75";
+    public static final String MODULE_VERSION = "1.76";
     public static final String MODULE_PACKAGE = "com.aplm123.dl";
 
     /** 模块被加载进宿主的时刻，用来判断"这份诊断是本次启动的吗"。 */
@@ -536,11 +536,6 @@ section(b, "作品缓存清单（分辨照片是否入缓存）", cacheRows());
         r.put("当前播放锚点", "item_id=" + playItemId
                 + (PlayerTracker.playItemAge() < 0 ? "(无)" : " . " + (PlayerTracker.playItemAge() / 1000) + "s ago"));
         // PENDING_AID 绑定
-        java.util.Map<String, String> pendingInfo = com.aplm123.dl.hooks.WatermarkSwap.pendingAidInfo();
-        r.put("PENDING 行数", String.valueOf(pendingInfo.size()));
-        for (java.util.Map.Entry<String, String> e : pendingInfo.entrySet()) {
-            r.put("PENDING " + e.getKey(), e.getValue());
-        }
         return r;
     }
 
