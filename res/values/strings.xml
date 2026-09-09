@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">aplm下载</string>
-    <string name="desc">TikTok 无水印与实况保存（LSPosed 模块）</string>
+    <string name="app_name">LumaFrame</string>
+    <string name="desc">LumaFrame 媒体保存与画面增强（LSPosed 模块）</string>
 </resources>

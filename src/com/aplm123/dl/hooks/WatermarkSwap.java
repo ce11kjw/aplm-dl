@@ -54,6 +54,11 @@ public final class WatermarkSwap {
     private static final java.util.LinkedHashMap<String, Integer> PENDING =
             new java.util.LinkedHashMap<>();
     private static volatile android.content.Context appCtx;
+    /** v1.69：视频宿主可能在 close 后重建/发布 MediaStore 行，改为观察发布后的真实行。 */
+    private static volatile android.database.ContentObserver videoObserver;
+    private static volatile android.os.HandlerThread videoObserverThread;
+    private static final java.util.HashMap<String, Long> PENDING_AT =
+            new java.util.HashMap<>();
     private static volatile long lastInsertAt;
     private static volatile int putIndex;
     public static volatile int targets, swapped, skipped, retries;
@@ -149,7 +154,8 @@ public final class WatermarkSwap {
         st.append(" / ");
         st.append(hookFramework("android.content.ContentResolver", "openFileDescriptor",
                 android.net.Uri.class, String.class));
-        hookState = st.toString();
+        registerVideoObserver(ctx);
+        hookState = st.toString() + " / MediaStore 视频观察器已挂";
         XposedBridge.log(TAG + ": " + hookState);
     }
 
@@ -171,6 +177,82 @@ public final class WatermarkSwap {
             return cls + "#" + method + " 已挂";
         } catch (Throwable t) {
             return cls + "#" + method + " 挂失败(" + t.getClass().getSimpleName() + ")";
+        }
+    }
+
+    /**
+     * v1.69：参考 Camera Roll / Floral 的 ContentObserver 结构，
+     * 但只观察视频发布，并把实际覆写放到观察线程，绝不阻塞宿主 close。
+     */
+    private static void registerVideoObserver(Context ctx) {
+        if (videoObserver != null || ctx == null) return;
+        try {
+            videoObserverThread = new android.os.HandlerThread("aplm-dl-video-observer");
+            videoObserverThread.start();
+            android.os.Handler h = new android.os.Handler(videoObserverThread.getLooper());
+            videoObserver = new android.database.ContentObserver(h) {
+                @Override public void onChange(boolean selfChange, android.net.Uri uri) {
+                    scanPublishedVideos();
+                }
+            };
+            ctx.getContentResolver().registerContentObserver(
+                    android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                    true, videoObserver);
+        } catch (Throwable t) {
+            videoObserver = null;
+            XposedBridge.log(TAG + ": 视频观察器挂失败 " + t);
+        }
+    }
+
+    /** 观察到 MediaStore 变化后，按 DISPLAY_NAME 找回已发布的视频行。 */
+    private static void scanPublishedVideos() {
+        final java.util.ArrayList<String[]> jobs = new java.util.ArrayList<>();
+        long now = System.currentTimeMillis();
+        try {
+            synchronized (WatermarkSwap.class) {
+                android.content.ContentResolver cr = appCtx.getContentResolver();
+                android.net.Uri coll = android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
+                java.util.ArrayList<String> keys = new java.util.ArrayList<>(NAMES.keySet());
+                for (String key : keys) {
+                    String kind = KIND.get(key);
+                    Long at = PENDING_AT.get(key);
+                    String name = NAMES.get(key);
+                    if (!"video".equals(kind) || name == null || at == null) continue;
+                    if (now - at > 20000L) {
+                        PENDING.remove(key); KIND.remove(key); NAMES.remove(key); PENDING_AT.remove(key);
+                        addSkip("视频观察窗口超时 名=" + name);
+                        continue;
+                    }
+                    android.database.Cursor c = cr.query(coll,
+                            new String[]{android.provider.MediaStore.MediaColumns._ID,
+                                    android.provider.MediaStore.MediaColumns.IS_PENDING},
+                            android.provider.MediaStore.MediaColumns.DISPLAY_NAME + "=?",
+                            new String[]{name}, "_id DESC");
+                    if (c == null) continue;
+                    try {
+                        if (!c.moveToFirst()) continue;
+                        int pending = c.getInt(1);
+                        if (pending != 0) continue;
+                        long id = c.getLong(0);
+                        android.net.Uri row = android.content.ContentUris.withAppendedId(coll, id);
+                        jobs.add(new String[]{key, row.toString(), name});
+                        PENDING.remove(key); KIND.remove(key); NAMES.remove(key); PENDING_AT.remove(key);
+                    } finally { c.close(); }
+                }
+            }
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + ": 扫描已发布视频失败 " + t);
+        }
+        for (final String[] job : jobs) {
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    try {
+                        overwrite(android.net.Uri.parse(job[1]), 0, "video", null, job[2]);
+                    } catch (Throwable t) {
+                        addSkip("观察器覆写失败 " + t);
+                    }
+                }
+            }, "aplm-dl-video-swap").start();
         }
     }
 
@@ -234,6 +316,7 @@ public final class WatermarkSwap {
         PENDING.put(rowKey, putIndex++);
         KIND.put(rowKey, isVideo ? "video" : "image");
         if (dn != null && dn.length() > 0 && !"null".equals(dn)) NAMES.put(rowKey, dn);
+        PENDING_AT.put(rowKey, now);
         registered++;
         targets = PENDING.size();
     }
@@ -324,6 +407,9 @@ public final class WatermarkSwap {
         Object res = p.getResult();
         if (!(res instanceof java.io.OutputStream)) return;
         String kind = KIND.get(rowKey);
+        // v1.69：视频不再在宿主 OutputStream.close() 里网络下载、sleep 或覆写。
+        // 只保留登记，交给 MediaStore ContentObserver 等 IS_PENDING=0 后处理。
+        if ("video".equals(kind)) return;
         // 一次性：包装即摘除登记，防它重复开流导致重复覆写，
         // 也防我们覆写时那次 openOutputStream 再命中这张表。
         String name = NAMES.remove(rowKey);
