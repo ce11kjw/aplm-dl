@@ -37,7 +37,7 @@ public final class Diag {
      * PackageInfo（Android 11+ 包可见性限制），只能编译期写死。
      * build.sh 会核对这里与 Manifest 是否一致，不一致直接拒绝出包。
      */
-    public static final String MODULE_VERSION = "1.73";
+    public static final String MODULE_VERSION = "1.74";
     public static final String MODULE_PACKAGE = "com.aplm123.dl";
 
     /** 模块被加载进宿主的时刻，用来判断"这份诊断是本次启动的吗"。 */
@@ -224,6 +224,8 @@ public final class Diag {
         section(b, "配置", configRows(ctx));
         section(b, "存储", storageRows(ctx));
         section(b, "结果统计", resultRows(ctx));
+        section(b, "播放器状态", playerDiagRows());
+        section(b, "作品绑定", bindDiagRows());
 
         // 放在最末尾：这一节可能上百行，前面的常规内容不该被它顶下去。
         // 用途是定位图5「视频信息」面板需要的字段名（发布地址/时长/点赞数…），
@@ -508,6 +510,37 @@ section(b, "作品缓存清单（分辨照片是否入缓存）", cacheRows());
         r.put("其中反射读 id", idReflects + " 次（应远小于上一行）");
         r.put("播放器 setter 调用", playerCalls + " 次");
         r.put("最近错误", lastError);
+        return r;
+    }
+
+    // ===== 播放器诊断 =====
+
+    private static java.util.Map<String, String> playerDiagRows() {
+        java.util.Map<String, String> r = new java.util.LinkedHashMap<>();
+        r.put("playItemId", PlayerTracker.playItemId() == null ? "(无)" : PlayerTracker.playItemId());
+        r.put("playItemAge", PlayerTracker.playItemAge() < 0 ? "(无)" : (PlayerTracker.playItemAge() / 1000) + "s");
+        r.put("playingId", PlayerTracker.playingId() == null ? "(无)" : PlayerTracker.playingId());
+        r.put("playingUrl", PlayerTracker.playingUrl() == null ? "(无)" : (PlayerTracker.playingUrl().length() > 100 ? PlayerTracker.playingUrl().substring(0, 100) + "..." : PlayerTracker.playingUrl()));
+        r.put("playingAt", PlayerTracker.playingAt() < 0 ? "(无)" : ((System.currentTimeMillis() - PlayerTracker.playingAt()) / 1000) + "s ago");
+        r.put("lastSeen", AwemeHook.lastSeenId() == null ? "(无)" : AwemeHook.lastSeenId());
+        r.put("lastSeenAge", AwemeHook.lastSeenAgeMs() < 0 ? "(无)" : (AwemeHook.lastSeenAgeMs() / 1000) + "s ago");
+        r.put("playItemId==lastSeen?", AwemeHook.lastSeenId() != null && (AwemeHook.lastSeenId() != null && AwemeHook.lastSeenId().equals(PlayerTracker.playItemId())) ? "是" : "否(预加载可能带偏)");
+        return r;
+    }
+
+    private static java.util.Map<String, String> bindDiagRows() {
+        java.util.Map<String, String> r = new java.util.LinkedHashMap<>();
+        r.put("AID_INDEX size", String.valueOf(AwemeHook.aidIndexSize()));
+        r.put("CACHE size", String.valueOf(AwemeHook.cacheSize()));
+        r.put("TOUCH entries", String.valueOf(AwemeHook.touchSize()));
+        r.put("当前播放锚点", "item_id=" + playItemId
+                + (PlayerTracker.playItemAge() < 0 ? "(无)" : " . " + (PlayerTracker.playItemAge() / 1000) + "s ago"));
+        // PENDING_AID 绑定
+        java.util.Map<String, String> pendingInfo = com.aplm123.dl.hooks.WatermarkSwap.pendingAidInfo();
+        r.put("PENDING 行数", String.valueOf(pendingInfo.size()));
+        for (java.util.Map.Entry<String, String> e : pendingInfo.entrySet()) {
+            r.put("PENDING " + e.getKey(), e.getValue());
+        }
         return r;
     }
 

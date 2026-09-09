@@ -591,6 +591,28 @@ public class AwemeHook {
     /** 供 UI 层取当前作品；没有就是 null。 */
     public static Object current() { return pickCurrent(); }
 
+    /** v1.74: info card use playItemId for precise match */
+    public static Object currentFromPlayId() {
+        String anchor = PlayerTracker.playItemId();
+        long age = PlayerTracker.playItemAge();
+        if (anchor != null && age >= 0 && age < 5000) {
+            Object hit = AID_INDEX.get(anchor);
+            if (hit != null) {
+                Diag.pickReason = "infoCard playItemId=" + anchor + " (" + (age/1000) + "s)";
+                return hit;
+            }
+        }
+        return pickCurrent();
+    }
+
+    /** Diag: cache sizes */
+    public static int aidIndexSize() { return AID_INDEX.size(); }
+    public static int cacheSize() { return CACHE.size(); }
+    public static int touchSize() { return TOUCH.size(); }
+    public static String lastSeenId() { return lastSeen == null ? null : AwemeModel.awemeId(lastSeen); }
+    public static long lastSeenAgeMs() { return lastSeenAt <= 0 ? -1 : System.currentTimeMillis() - lastSeenAt; }
+
+
     /**
      * v1.58：覆写候选的来源改成**缓存里所有作品**（最近触碰在前）。
      *
@@ -769,6 +791,8 @@ public class AwemeHook {
     private static String safe(String s) {
         return s.replaceAll("[^\\p{L}\\p{N} _-]", "_").trim();
     }
+
+    /** 诊断用:各缓存大小 */
 
     public static boolean currentHasImages() {
         Object a = pickCurrent();
@@ -957,6 +981,11 @@ public class AwemeHook {
                         Media.saveLivePhoto(ctx, base, img, vid);
                         live = true;
                         liveCount++;
+                } else if (it.isLive() && f.mp4) {
+                    // v1.74: image url is video/mp4, save to Movies
+                    Media.saveVideo(ctx, base + ".mp4", img);
+                    live = true;
+                    liveCount++;
                     } else {
                         Media.saveImage(ctx, base + "." + f.ext, f.mime, img);
                     }

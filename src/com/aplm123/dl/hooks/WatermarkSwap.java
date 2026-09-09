@@ -1082,6 +1082,17 @@ public final class WatermarkSwap {
         videoNote = VIDEO_CANDS.isEmpty() ? "无合格视频地址，跳过视频覆写" : "合格";
     }
 
+    /** Diag: pending aid info */
+    public static synchronized java.util.Map<String, String> pendingAidInfo() {
+        java.util.Map<String, String> r = new java.util.LinkedHashMap<>();
+        for (java.util.Map.Entry<String, String> e : PENDING_AID.entrySet()) {
+            String key = e.getKey();
+            int slash = key.lastIndexOf(47);
+            r.put(slash >= 0 ? key.substring(slash + 1) : key, e.getValue());
+        }
+        return r;
+    }
+
     // ---- 设置面板读数口（v1.58）----
 
     public static String swOnText() { return swOn() ? "开" : "关"; }

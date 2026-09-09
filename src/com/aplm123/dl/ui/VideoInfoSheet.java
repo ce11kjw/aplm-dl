@@ -60,7 +60,8 @@ public final class VideoInfoSheet {
         if (!(ctx instanceof Activity)) return;
         // 打开面板这一刻冻结作品对象。按钮点击时禁止重新走全局 current()，
         // 因为 TikTok 预加载会在面板停留期间改写 lastSeen。
-        final Object snapshot = AwemeHook.current();
+        // v1.74: use playItemId for precise match
+        final Object snapshot = AwemeHook.currentFromPlayId();
         MAIN.post(new Runnable() {
             @Override public void run() {
                 try {
