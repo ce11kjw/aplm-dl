@@ -59,6 +59,12 @@ public final class WatermarkSwap {
     private static volatile android.os.HandlerThread videoObserverThread;
     private static final java.util.HashMap<String, Long> PENDING_AT =
             new java.util.HashMap<>();
+    /** MediaStore 行登记时绑定的真播放 item_id，防不同作品复用同一视频候选。 */
+    private static final java.util.HashMap<String, String> PENDING_AID =
+            new java.util.HashMap<>();
+    /** aid → 该作品自己的明确无水印候选。 */
+    private static final java.util.HashMap<String, java.util.List<String>> VIDEO_BY_AID =
+            new java.util.HashMap<>();
     private static volatile long lastInsertAt;
     private static volatile int putIndex;
     public static volatile int targets, swapped, skipped, retries;
@@ -219,7 +225,7 @@ public final class WatermarkSwap {
                     String name = NAMES.get(key);
                     if (!"video".equals(kind) || name == null || at == null) continue;
                     if (now - at > 20000L) {
-                        PENDING.remove(key); KIND.remove(key); NAMES.remove(key); PENDING_AT.remove(key);
+                        PENDING.remove(key); KIND.remove(key); NAMES.remove(key); PENDING_AT.remove(key); PENDING_AID.remove(key);
                         addSkip("视频观察窗口超时 名=" + name);
                         continue;
                     }
@@ -235,8 +241,9 @@ public final class WatermarkSwap {
                         if (pending != 0) continue;
                         long id = c.getLong(0);
                         android.net.Uri row = android.content.ContentUris.withAppendedId(coll, id);
-                        jobs.add(new String[]{key, row.toString(), name});
-                        PENDING.remove(key); KIND.remove(key); NAMES.remove(key); PENDING_AT.remove(key);
+                        String aid = PENDING_AID.get(key);
+                        jobs.add(new String[]{key, row.toString(), name, aid == null ? "" : aid});
+                        PENDING.remove(key); KIND.remove(key); NAMES.remove(key); PENDING_AT.remove(key); PENDING_AID.remove(key);
                     } finally { c.close(); }
                 }
             }
@@ -247,7 +254,8 @@ public final class WatermarkSwap {
             new Thread(new Runnable() {
                 @Override public void run() {
                     try {
-                        overwrite(android.net.Uri.parse(job[1]), 0, "video", null, job[2]);
+                        overwrite(android.net.Uri.parse(job[1]), 0, "video", null, job[2],
+                                job.length > 3 && job[3].length() > 0 ? job[3] : null);
                     } catch (Throwable t) {
                         addSkip("观察器覆写失败 " + t);
                     }
@@ -316,6 +324,10 @@ public final class WatermarkSwap {
         PENDING.put(rowKey, putIndex++);
         KIND.put(rowKey, isVideo ? "video" : "image");
         if (dn != null && dn.length() > 0 && !"null".equals(dn)) NAMES.put(rowKey, dn);
+        if (isVideo) {
+            String aid = PlayerTracker.playItemId();
+            if (aid != null && aid.length() >= 8) PENDING_AID.put(rowKey, aid);
+        }
         PENDING_AT.put(rowKey, now);
         registered++;
         targets = PENDING.size();
@@ -344,12 +356,18 @@ public final class WatermarkSwap {
      */
     private static final long MIN_VIDEO_BYTES = 20 * 1024;
 
-    private static String pickVideo(long hostSize) {
+    private static String pickVideo(String aid, long hostSize) {
         StringBuilder b = new StringBuilder();
         String best = null;
         long bestLen = -1;
-        for (int i = 0; i < VIDEO_CANDS.size(); i++) {
-            String u = VIDEO_CANDS.get(i);
+        java.util.List<String> cands = aid == null ? null : VIDEO_BY_AID.get(aid);
+        if (cands == null || cands.isEmpty()) {
+            videoCandLog = "aid=" + (aid == null ? "-" : aid) + " 无对应无水印候选，拒绝覆写";
+            lastMatch = "视频候选未绑定当前作品";
+            return null;
+        }
+        for (int i = 0; i < cands.size(); i++) {
+            String u = cands.get(i);
             long len = com.aplm123.dl.util.Media.length(u, Hosts.current().referer);
             if (b.length() > 0) b.append("; ");
             b.append('#').append(i).append('=').append(len).append("B");
@@ -357,10 +375,10 @@ public final class WatermarkSwap {
             if (hostSize > 0 && len == hostSize) continue;       // 与宿主同一条流
             if (len > bestLen) { bestLen = len; best = u; }
         }
-        videoCandLog = "宿主 " + hostSize + "B（0=行未发布完）→ 选 "
+        videoCandLog = "aid=" + aid + " · 宿主 " + hostSize + "B（0=行未发布完）→ 选 "
                 + (best == null ? "无可用候选" : bestLen + "B") + "｜全部：" + b;
         lastMatch = best == null ? "视频候选都不可用" : "视频候选 最大 " + bestLen + "B";
-        return best;
+        return best == null ? null : best;
     }
 
     /** 设置面板开关 + 标记文件双保险，实时读，拨完立即生效。 */
@@ -477,8 +495,14 @@ public final class WatermarkSwap {
      *       所以解它写进来的那份的尺寸，去干净表里挑同尺寸且未用过的那张；
      *       挑不出再退回序号（同一批的先后顺序）。
      */
+    private static void overwrite(android.net.Uri uri, int idx, String kind,
+                                  byte[] written, String name) {
+        overwrite(uri, idx, kind, written, name, null);
+    }
+
     private static synchronized void overwrite(android.net.Uri uri, int idx,
-                                               String kind, byte[] written, String name) {
+                                               String kind, byte[] written, String name,
+                                               String aid) {
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
             addSkip("close 在主线程，跳过（避免卡界面）");
             return;
@@ -487,14 +511,15 @@ public final class WatermarkSwap {
         if ("video".equals(kind)) {
             // 覆写前先记下宿主写进去的大小：若某候选与它字节数相同，
             // 说明那条就是同一路带水印流，换下一个候选。
-            url = pickVideo(querySize(uri));
+            url = pickVideo(aid, querySize(uri));
         } else {
             if (ORDERED.isEmpty()) rebuild(true);   // 可能被上一批视频作品清空过
             url = matchImage(written, idx);
         }
         if (url == null) {
-            addSkip(kind + " #" + idx + " 没找到干净地址（表 " + ORDERED.size()
-                    + " 项，当前作品 " + curVid + " 图集 " + curImages + " 张）");
+            addSkip(kind + " #" + idx + " 没找到当前作品对应的干净地址 aid=" + aid
+                    + "（表 " + ORDERED.size() + " 项，当前作品 " + curVid
+                    + " 图集 " + curImages + " 张）");
             return;
         }
         byte[] clean = fetchClean(url);
@@ -549,7 +574,7 @@ public final class WatermarkSwap {
                 stable = (s1 == want && s2 == want && wantDigest != null && wantDigest.equals(d2));
                 if (!stable && s2 == want) lastFail = "内容校验不一致，宿主可能写回了另一份媒体";
             }
-            if (!wrote) { addSkip("打不开覆写流（按名解析后仍失败）名=" + name); return; }
+            if (!wrote) { addSkip("打不开覆写流（按名解析后仍失败）名=" + name + " aid=" + aid); return; }
             // 兜底：轮数用尽仍不等 → 宿主一直在抢。最后再写一笔（必要时两笔），
             // 让最后一笔归我们。
             if (!stable) {
@@ -973,11 +998,24 @@ public final class WatermarkSwap {
             CLEAN.clear(); CLEAN.putAll(nextClean);
             USED.clear(); FETCHED.clear(); HASHES.clear();
         }
-        if (!nextVideo.isEmpty()) { VIDEO_CANDS.clear(); VIDEO_CANDS.addAll(nextVideo); }
+        VIDEO_BY_AID.clear();
+        for (Object a : pool) {
+            try {
+                String aid = AwemeModel.awemeIdRaw(a);
+                if (aid == null) continue;
+                java.util.List<String> own = AwemeModel.videoCandidates(a);
+                if (own != null && !own.isEmpty()) VIDEO_BY_AID.put(aid, new java.util.ArrayList<>(own));
+            } catch (Throwable ignored) { }
+        }
+        VIDEO_CANDS.clear();
+        for (java.util.List<String> own : VIDEO_BY_AID.values()) {
+            if (own != null) VIDEO_CANDS.addAll(own);
+            if (VIDEO_CANDS.size() >= 8) break;
+        }
         curImages = ORDERED.size();
         curVid = "缓存 " + pool.size() + " 个作品";
         candSrc = pool.size() + " 作品 / 本次收到 " + imgs + " 张 / 表内 " + ORDERED.size()
-                + " 张 / 视频候选 " + VIDEO_CANDS.size() + " 条";
+                + " 张 / 视频候选 " + VIDEO_CANDS.size() + " 条 / aid绑定 " + VIDEO_BY_AID.size() + " 条";
         VIDEO_CLEAN = VIDEO_CANDS.isEmpty() ? null : VIDEO_CANDS.get(0);
         videoNote = VIDEO_CANDS.isEmpty() ? "无合格视频地址，跳过视频覆写" : "合格";
     }

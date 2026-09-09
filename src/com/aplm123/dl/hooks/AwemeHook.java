@@ -653,7 +653,11 @@ public class AwemeHook {
 
     /** 下载当前作品的背景音乐。 */
     public static void saveMusic(final Context ctx) {
-        final Object aweme = pickCurrent();
+        saveMusic(ctx, pickCurrent());
+    }
+
+    /** 使用视频信息面板打开时冻结的作品对象。 */
+    public static void saveMusic(final Context ctx, final Object aweme) {
         if (aweme == null) { toast(ctx, "还没读到作品数据，滑一下再试"); return; }
         new Thread(new Runnable() { @Override public void run() {
             try {
@@ -678,7 +682,11 @@ public class AwemeHook {
      * 那套打分反而**故意给 cover 降权 60**（找播放地址时封面是干扰项）。
      */
     public static void saveCover(final Context ctx) {
-        final Object aweme = pickCurrent();
+        saveCover(ctx, pickCurrent());
+    }
+
+    /** 使用视频信息面板打开时冻结的作品对象。 */
+    public static void saveCover(final Context ctx, final Object aweme) {
         if (aweme == null) { toast(ctx, "还没读到作品数据，滑一下再试"); return; }
         new Thread(new Runnable() { @Override public void run() {
             try {
@@ -768,7 +776,11 @@ public class AwemeHook {
     }
 
     public static String currentDescription() {
-        Object aweme = pickCurrent();
+        return currentDescription(pickCurrent());
+    }
+
+    /** 使用视频信息面板打开时冻结的作品对象。 */
+    public static String currentDescription(Object aweme) {
         String d = aweme == null ? "暂无作品描述" : AwemeModel.desc(aweme);
         return d == null || d.length() == 0 ? "暂无作品描述" : d;
     }
@@ -856,7 +868,11 @@ public class AwemeHook {
     }
 
     public static void saveCurrent(final Context ctx) {
-        final Object aweme = pickCurrent();
+        saveCurrent(ctx, pickCurrent());
+    }
+
+    /** 使用视频信息面板打开时冻结的作品对象。 */
+    public static void saveCurrent(final Context ctx, final Object aweme) {
         if (aweme == null) {
             toast(ctx, "还没读到作品数据，滑一下再试");
             return;

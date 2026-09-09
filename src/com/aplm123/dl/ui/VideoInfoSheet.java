@@ -19,6 +19,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.aplm123.dl.hooks.AwemeHook;
+import com.aplm123.dl.hooks.AwemeModel;
 import com.aplm123.dl.hooks.Diag;
 import com.aplm123.dl.hooks.MusicModel;
 import com.aplm123.dl.hooks.StatsModel;
@@ -57,10 +58,13 @@ public final class VideoInfoSheet {
 
     public static void show(final Context ctx) {
         if (!(ctx instanceof Activity)) return;
+        // 打开面板这一刻冻结作品对象。按钮点击时禁止重新走全局 current()，
+        // 因为 TikTok 预加载会在面板停留期间改写 lastSeen。
+        final Object snapshot = AwemeHook.current();
         MAIN.post(new Runnable() {
             @Override public void run() {
                 try {
-                    build((Activity) ctx);
+                    build((Activity) ctx, snapshot);
                 } catch (Throwable t) {
                     Diag.error("infoSheet", t);
                     XposedBridge.log(TAG + ": show failed " + t);
@@ -70,8 +74,7 @@ public final class VideoInfoSheet {
         });
     }
 
-    private static void build(final Activity act) {
-        final Object aweme = AwemeHook.current();
+    private static void build(final Activity act, final Object aweme) {
         if (aweme == null) {
             DiagUi.toast(act, "还没读到作品数据，滑一下再试");
             return;
@@ -91,15 +94,39 @@ public final class VideoInfoSheet {
         LinearLayout root = new LinearLayout(act);
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = (int) (20 * d);
-        root.setPadding(pad, (int) (18 * d), pad, pad);
+        root.setPadding(pad, (int) (16 * d), pad, pad);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(sBg);
         bg.setCornerRadius(20 * d);   // 悬浮卡四角全圆
         root.setBackground(bg);
 
-        TextView title = text(act, "视频信息", 22, sTitle);
+        LinearLayout header = new LinearLayout(act);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = text(act, "视频信息", 20, sTitle);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        root.addView(title);
+        header.addView(title, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView locked = text(act, "已锁定", 12, Color.WHITE);
+        locked.setGravity(Gravity.CENTER);
+        locked.setPadding((int) (10 * d), (int) (5 * d), (int) (10 * d), (int) (5 * d));
+        GradientDrawable lockBg = new GradientDrawable();
+        lockBg.setColor(0xff16a34a);
+        lockBg.setCornerRadius(999 * d);
+        locked.setBackground(lockBg);
+        header.addView(locked, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(header);
+
+        TextView identity = text(act, "作品 " + AwemeModel.awemeId(aweme)
+                + " · 点击保存时不会随预加载切换", 12, sLabel);
+        identity.setMaxLines(1);
+        identity.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        LinearLayout.LayoutParams idLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        idLp.topMargin = (int) (5 * d);
+        root.addView(identity, idLp);
+        root.addView(sectionLabel(act, "作品信息"));
 
         // ---- 三行元信息 ----
         root.addView(infoRow(act, "发布地址", StatsModel.ipLocationText(aweme)));
@@ -122,21 +149,23 @@ public final class VideoInfoSheet {
         root.addView(divider(act));
 
         // ---- 三行下载入口 ----
-        root.addView(actionRow(act, "视频信息", null, new Runnable() {
-            @Override public void run() { AwemeHook.saveCurrent(act); }
+        root.addView(sectionLabel(act, "保存到设备"));
+        root.addView(actionRow(act, "保存当前视频", "只保存面板打开时这条作品", new Runnable() {
+            @Override public void run() { AwemeHook.saveCurrent(act, aweme); }
         }));
         root.addView(divider(act));
-        root.addView(actionRow(act, "封面图片", null, new Runnable() {
-            @Override public void run() { AwemeHook.saveCover(act); }
+        root.addView(actionRow(act, "保存封面", "当前作品封面", new Runnable() {
+            @Override public void run() { AwemeHook.saveCover(act, aweme); }
         }));
         root.addView(divider(act));
-        root.addView(actionRow(act, "音乐信息", MusicModel.title(aweme), new Runnable() {
-            @Override public void run() { AwemeHook.saveMusic(act); }
+        root.addView(actionRow(act, "保存音乐", MusicModel.title(aweme), new Runnable() {
+            @Override public void run() { AwemeHook.saveMusic(act, aweme); }
         }));
         root.addView(divider(act));
 
         // ---- 完整文案 ----
-        final String desc = nz(AwemeHook.currentDescription());
+        root.addView(sectionLabel(act, "作品文案"));
+        final String desc = nz(AwemeHook.currentDescription(aweme));
         TextView body = text(act, desc, 15, sValue);
         body.setLineSpacing(0f, 1.25f);
         body.setTextIsSelectable(true);
@@ -194,7 +223,7 @@ public final class VideoInfoSheet {
             w.setGravity(Gravity.CENTER);
             w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             w.setDimAmount(0.45f);
-            w.setLayout((int) (act.getResources().getDisplayMetrics().widthPixels * 0.68f),   // v1.36 用户要求再缩小
+            w.setLayout((int) (act.getResources().getDisplayMetrics().widthPixels * 0.90f),
                     ViewGroup.LayoutParams.WRAP_CONTENT);
         }
         dlg.show();
@@ -237,7 +266,12 @@ public final class VideoInfoSheet {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, (int) (12 * d), 0, (int) (12 * d));
+        row.setPadding((int) (12 * d), (int) (10 * d), (int) (10 * d), (int) (10 * d));
+        GradientDrawable rowBg = new GradientDrawable();
+        rowBg.setColor(sBg == 0xffffffff ? 0xfff6f6f7 : 0xff29292f);
+        rowBg.setCornerRadius(12 * d);
+        rowBg.setStroke(1, sDiv);
+        row.setBackground(rowBg);
 
         LinearLayout labels = new LinearLayout(ctx);
         labels.setOrientation(LinearLayout.VERTICAL);
@@ -248,15 +282,17 @@ public final class VideoInfoSheet {
             s.setEllipsize(android.text.TextUtils.TruncateAt.END);
             labels.addView(s);
         }
-        row.addView(labels, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams labelsLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        labelsLp.leftMargin = (int) (4 * d);
+        row.addView(labels, labelsLp);
 
         TextView btn = new TextView(ctx);
-        btn.setText("下载");
+        btn.setText("保存");
         btn.setTextSize(14);
         btn.setTextColor(Color.WHITE);
         btn.setGravity(Gravity.CENTER);
-        btn.setPadding((int) (22 * d), (int) (8 * d), (int) (22 * d), (int) (8 * d));
+        btn.setPadding((int) (18 * d), (int) (8 * d), (int) (18 * d), (int) (8 * d));
         GradientDrawable bbg = new GradientDrawable();
         bbg.setColor(0xfffe2c55);
         bbg.setCornerRadius(8 * d);
@@ -271,8 +307,23 @@ public final class VideoInfoSheet {
                 }
             }
         });
-        row.addView(btn);
+        LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        btnLp.leftMargin = (int) (10 * d);
+        row.addView(btn, btnLp);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowLp.bottomMargin = (int) (8 * d);
+        row.setLayoutParams(rowLp);
         return row;
+    }
+
+    private static View sectionLabel(Context ctx, String label) {
+        float d = ctx.getResources().getDisplayMetrics().density;
+        TextView t = text(ctx, label, 12, sLabel);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setPadding(0, (int) (16 * d), 0, (int) (7 * d));
+        return t;
     }
 
     private static View divider(Context ctx) {
