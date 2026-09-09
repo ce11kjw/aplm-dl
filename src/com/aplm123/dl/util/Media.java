@@ -27,37 +27,37 @@ public final class Media {
     private static final int MAX_BYTES = 200 * 1024 * 1024;
 
     /**
-     * 只问文件大小，不下整份：HEAD 拿不到就退化成 Range 0-0 读 Content-Range 总数。
-     * 失败返回 -1。用来判断"我们的候选"和"宿主刚写进去的那份"是不是同一条流。
+     * 只问文件总长，不下整份：小段 GET 读 Content-Range 的总数（HEAD 不可信，
+     * TikTok CDN 会回拒绝页）。失败返回 -1。用来判断"我们的候选"与"宿主刚写进去
+     * 的那份"是不是同一条流。
      */
     public static long length(String url, String referer) {
         HttpURLConnection c = null;
         try {
+            // 小段 GET：总长在 Content-Range 里（bytes 0-1023/TOTAL）。
+            // ❌ 原先用 HEAD，TikTok CDN 回的是拒绝页 —— 真机所有候选都算出
+            //    280/282B，被"小于 20KB 视为不可用"全部否掉，于是视频从来没
+            //    被覆写过，水印一直留着（v1.61~1.66 的错判）。
             c = (HttpURLConnection) new URL(url).openConnection();
             c.setRequestProperty("User-Agent", UA);
             if (referer != null) c.setRequestProperty("Referer", referer);
             c.setConnectTimeout(TIMEOUT);
             c.setReadTimeout(TIMEOUT);
-            c.setRequestMethod("HEAD");
-            long n = c.getContentLengthLong();
-            if (n > 0) return n;
-            c.disconnect();
-            c = (HttpURLConnection) new URL(url).openConnection();
-            c.setRequestProperty("User-Agent", UA);
-            if (referer != null) c.setRequestProperty("Referer", referer);
-            c.setConnectTimeout(TIMEOUT);
-            c.setReadTimeout(TIMEOUT);
-            c.setRequestProperty("Range", "bytes=0-0");
-            if (c.getResponseCode() == 206) {
-                String cr = c.getHeaderField("Content-Range");
-                if (cr != null) {
-                    int i = cr.lastIndexOf('/');
-                    if (i >= 0) {
-                        try { return Long.parseLong(cr.substring(i + 1).trim()); }
-                        catch (NumberFormatException ignored) { }
-                    }
+            c.setRequestProperty("Range", "bytes=0-1023");
+            int code = c.getResponseCode();
+            String cr = c.getHeaderField("Content-Range");
+            if (cr != null) {
+                int i = cr.lastIndexOf('/');
+                if (i >= 0) {
+                    try {
+                        long total = Long.parseLong(cr.substring(i + 1).trim());
+                        if (total > 0) return total;
+                    } catch (NumberFormatException ignored) { }
                 }
             }
+            long cl = c.getContentLengthLong();
+            // 206 时 Content-Length 只是这一段的长度，不能当总长
+            if (code == 200 && cl > 0) return cl;
             return -1;
         } catch (Throwable t) {
             return -1;
@@ -91,10 +91,11 @@ public final class Media {
             r.code = c.getResponseCode();
             String ct = c.getHeaderField("Content-Type");
             if (ct != null) r.type = ct;
-            long cl = c.getContentLengthLong();
-            if (cl > 0) r.len = cl;
+            // 总长以 Content-Range 为准；206 的 Content-Length 只是分段长
             String cr = c.getHeaderField("Content-Range");
-            if (r.len <= 0 && cr != null) {
+            long cl = c.getContentLengthLong();
+            if (cr == null && r.code == 200 && cl > 0) r.len = cl;
+            if (cr != null) {
                 int i = cr.lastIndexOf('/');
                 if (i >= 0) { try { r.len = Long.parseLong(cr.substring(i + 1).trim()); } catch (Throwable ignored) { } }
             }

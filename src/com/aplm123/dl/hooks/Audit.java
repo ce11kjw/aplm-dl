@@ -97,7 +97,7 @@ public final class Audit {
             int ok = 0;
             for (int i = 0; i < cands.size() && i < MAX_VID; i++) {
                 Media.Probe p = Media.probe(cands.get(i), Hosts.current().referer);
-                boolean usable = p.code / 100 == 2 && p.len > 20 * 1024;
+                boolean usable = (p.code == 200 || p.code == 206) && p.len > 20 * 1024;
                 if (usable) ok++;
                 vid.append("#").append(i).append("  ").append(p.brief())
                    .append(usable ? "  ✅可用" : "  ✗不可用").append('\n');
