@@ -520,6 +520,7 @@ public final class WatermarkSwap {
             // 真机见过写 957576B 回读 1224717B —— 宿主的后台线程又把它写了一遍，
             // 谁最后写谁赢，所以表现为"有时有水印有时没有"。
             final long want = clean.length;
+            final String wantDigest = digest(clean);
             lastOurs = want;
             lastHost = querySize(resolveRow(uri, name, kind));
             boolean wrote = false;
@@ -542,9 +543,11 @@ public final class WatermarkSwap {
                 long s1 = querySize(live);
                 try { Thread.sleep(500); } catch (Throwable ignored) { }
                 long s2 = querySize(live);
+                String d2 = rowDigest(live);
                 finalSize = s2;
                 lastRound = round;
-                stable = (s1 == want && s2 == want);
+                stable = (s1 == want && s2 == want && wantDigest != null && wantDigest.equals(d2));
+                if (!stable && s2 == want) lastFail = "内容校验不一致，宿主可能写回了另一份媒体";
             }
             if (!wrote) { addSkip("打不开覆写流（按名解析后仍失败）名=" + name); return; }
             // 兜底：轮数用尽仍不等 → 宿主一直在抢。最后再写一笔（必要时两笔），
@@ -555,21 +558,27 @@ public final class WatermarkSwap {
                     stampRow(live, want);
                     try { Thread.sleep(1500); } catch (Throwable ignored) { }
                     long s3 = querySize(live);
-                    if (s3 != want) {
+                    String d3 = rowDigest(live);
+                    if (s3 != want || wantDigest == null || !wantDigest.equals(d3)) {
                         live = resolveRow(uri, name, kind);
                         writeRow(live, clean);
                         stampRow(live, want);
                         s3 = querySize(live);
+                        d3 = rowDigest(live);
                     }
                     finalSize = s3;
-                    stable = (s3 == want);
+                    stable = (s3 == want && wantDigest != null && wantDigest.equals(d3));
                     lastRound = round;
                 }
             }
-            swapped++;
-            lastOk = kind + " #" + idx + "「" + name + "」· 写 " + want + "B 最终 " + finalSize
-                    + "B " + (stable ? "✅稳定" : "⚠️被宿主改写")
-                    + " 第" + lastRound + "轮 · " + cut(url);
+            if (stable) {
+                swapped++;
+                lastOk = kind + " #" + idx + "「" + name + "」· 写 " + want + "B · 内容校验✅"
+                        + " 第" + lastRound + "轮 · " + cut(url);
+            } else {
+                addSkip(kind + " #" + idx + " 内容校验失败，拒绝报告为成功 · 最终 "
+                        + finalSize + "B · " + cut(url));
+            }
         } catch (Throwable t) {
             addSkip("覆写失败 " + t);
         } finally {
@@ -641,6 +650,35 @@ public final class WatermarkSwap {
         }
     }
 
+    private static String digest(byte[] b) {
+        if (b == null) return null;
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] h = md.digest(b);
+            StringBuilder out = new StringBuilder(h.length * 2);
+            for (byte x : h) out.append(String.format(java.util.Locale.ROOT, "%02x", x & 0xff));
+            return out.toString();
+        } catch (Throwable t) { return null; }
+    }
+
+    private static String rowDigest(android.net.Uri row) {
+        if (row == null || appCtx == null) return null;
+        java.io.InputStream in = null;
+        try {
+            in = appCtx.getContentResolver().openInputStream(row);
+            if (in == null) return null;
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] buf = new byte[32768];
+            int n;
+            while ((n = in.read(buf)) > 0) md.update(buf, 0, n);
+            byte[] h = md.digest();
+            StringBuilder out = new StringBuilder(h.length * 2);
+            for (byte x : h) out.append(String.format(java.util.Locale.ROOT, "%02x", x & 0xff));
+            return out.toString();
+        } catch (Throwable t) { return null; }
+        finally { if (in != null) try { in.close(); } catch (Throwable ignored) { } }
+    }
+
     /** 把非媒体字节的前几十位按可打印字符露出来（多半是 JSON 错误体）。 */
     private static String head(byte[] b) {
         try {
@@ -689,13 +727,6 @@ public final class WatermarkSwap {
                 lastMatch = "感知哈希 距离" + bestD + " → #" + best;
                 return ORDERED.get(best);
             }
-        }
-        // v1.60：哈希没到"确定"档，但距离 ≤24 仍按同一张处理。
-        // 真机现象是"同一张图有时匹配上有时匹配不上" —— 阈值一刀切太脆。
-        if (best >= 0 && bestD <= HASH_MAYBE) {
-            USED.add(best);
-            lastMatch = "感知哈希 距离" + bestD + "（疑似同图，靠 _size 复核）→ #" + best;
-            return ORDERED.get(best);
         }
         // v1.58：删掉"尺寸 → 序号 → 顺延"三级兜底。
         // 评论区也有原生「保存照片」，走同一条 insert；评论图不在任何作品图集里，
@@ -876,11 +907,9 @@ public final class WatermarkSwap {
     private static final int MAX_ORDERED = 60;
     /**
      * 感知哈希两级阈值。TikTok 重压缩会把同一张图的汉明距离拉开，
-     * ≤HASH_OK 认定同一张；≤HASH_MAYBE 认为"很可能是"，写下去靠 _size 复核；
-     * 再大就像池子里根本没有的图（评论区照片、别人的头像），写下去就是张冠李戴。
+     * ≤HASH_OK 才认定同一张；更大的距离一律跳过，避免把别的图片误当成当前作品。
      */
     private static final int HASH_OK = 10;
-    private static final int HASH_MAYBE = 24;
     /** 最终 _size 与第几轮才稳定 —— 间歇性水印的判据。 */
     /** 上次覆写对照：宿主多大 / 我们多大 / 差几倍 / 第几轮 —— 一眼判预览版与抢写。 */
     public static volatile long lastHost, lastOurs;
@@ -975,6 +1004,7 @@ public final class WatermarkSwap {
         r.put("跳过明细", SKIP_LOG.length() == 0 ? "（无）" : SKIP_LOG.toString());
         r.put("当前作品", curVid + " 图集 " + curImages + " 张");
         r.put("最近成功", lastOk);
+        r.put("内容校验", lastOk.contains("内容校验✅") ? "通过" : "未确认");
         r.put("有序干净表", ORDERED.size() + " 项");
         r.put("匹配方式", lastMatch);
         r.put("视频干净地址", VIDEO_CLEAN == null ? "（无）" : cut(VIDEO_CLEAN));
