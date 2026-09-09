@@ -121,9 +121,28 @@ public final class AwemeModel {
         List<String> out = new java.util.ArrayList<>();
         Object video = Refl.field(aweme, "video");
         if (video == null) return out;
-        // v1.70：普通 playAddr/bitRate 只能证明“可播放”，不能证明“无水印”。
-        // 没有明确的无水印字段就不覆写，避免把带水印播放流当成干净候选。
+        // 参考 v1.57：原生保存链路需要一组候选地址，不能只押一个字段。
+        // 明确无水印字段优先，其余按宿主实际提供的播放/码率结构回落；
+        // 最终仍由 MediaStore 兜底的媒体校验拒绝错误页和非媒体内容。
         addUrl(out, video, "downloadNoWatermarkAddr", "download_no_watermark_addr");
+        try {
+            List<?> brs = Refl.list(video, "bitRate", "bit_rate");
+            if (brs != null) {
+                for (Object b : brs) {
+                    if (b == null) continue;
+                    String u = UrlFinder.video(b, false);
+                    if (u != null && !out.contains(u)) out.add(u);
+                }
+            }
+        } catch (Throwable ignored) { }
+        addUrl(out, video, "playAddrBytevc1", "bytevc1PlayAddr");
+        addUrl(out, video, "h264PlayAddr");
+        addUrl(out, video, "playAddr", "_playAddr", "play_addr");
+        addUrl(out, video, "downloadAddr", "download_addr");
+        if (out.isEmpty()) {
+            String u = UrlFinder.video(video, false);
+            if (u != null) out.add(u);
+        }
         return out;
     }
 

@@ -27,7 +27,7 @@ import com.aplm123.dl.hooks.StatsModel;
 import de.robv.android.xposed.XposedBridge;
 
 /**
- * 视频信息面板。对照 参考实现 双击作品弹出的那个底部卡片：
+ * 作品信息面板。对照 参考实现 双击作品弹出的那个底部卡片：
  *   视频信息
  *   发布地址  湖南 长沙市
  *   发布时间  2026-09-02 17:26:55
@@ -94,7 +94,7 @@ public final class VideoInfoSheet {
         LinearLayout root = new LinearLayout(act);
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = (int) (20 * d);
-        root.setPadding(pad, (int) (16 * d), pad, pad);
+        root.setPadding((int) (14 * d), (int) (10 * d), (int) (14 * d), (int) (12 * d));
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(sBg);
         bg.setCornerRadius(20 * d);   // 悬浮卡四角全圆
@@ -103,7 +103,7 @@ public final class VideoInfoSheet {
         LinearLayout header = new LinearLayout(act);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = text(act, "视频信息", 20, sTitle);
+        TextView title = text(act, "作品信息", 18, sTitle);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         header.addView(title, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -138,7 +138,7 @@ public final class VideoInfoSheet {
         // ---- 四列统计 ----
         LinearLayout stats = new LinearLayout(act);
         stats.setOrientation(LinearLayout.HORIZONTAL);
-        stats.setPadding(0, (int) (14 * d), 0, (int) (14 * d));
+        stats.setPadding(0, (int) (8 * d), 0, (int) (8 * d));
         stats.addView(statCell(act, StatsModel.countText(StatsModel.diggCount(aweme)), "点赞"));
         stats.addView(statCell(act, StatsModel.countText(StatsModel.commentCount(aweme)), "评论"));
         stats.addView(statCell(act, StatsModel.countText(StatsModel.collectCount(aweme)), "收藏"));
@@ -147,10 +147,13 @@ public final class VideoInfoSheet {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(divider(act));
 
-        // ---- 三行下载入口 ----
+        // ---- 作品保存入口 ----
+        final boolean photo = !AwemeModel.images(aweme).isEmpty();
         root.addView(sectionLabel(act, "保存到设备"));
-        root.addView(actionRow(act, "保存当前视频", "只保存面板打开时这条作品", new Runnable() {
-            @Override public void run() { AwemeHook.saveCurrent(act, aweme); }
+        root.addView(actionRow(act, photo ? "保存照片" : "保存视频",
+                photo ? "当前作品照片，可选择单张或全部" : "当前作品视频",
+                new Runnable() {
+            @Override public void run() { AwemeHook.saveCurrentUnified(act, aweme); }
         }));
         root.addView(divider(act));
         root.addView(actionRow(act, "保存封面", "当前作品封面", new Runnable() {
@@ -163,26 +166,26 @@ public final class VideoInfoSheet {
         root.addView(divider(act));
 
         // ---- 完整文案 ----
-        root.addView(sectionLabel(act, "作品文案"));
+        root.addView(sectionLabel(act, "文案"));
         final String desc = nz(AwemeHook.currentDescription(aweme));
         TextView body = text(act, desc, 15, sValue);
         body.setLineSpacing(0f, 1.25f);
         body.setTextIsSelectable(true);
         // 悬浮卡高度随内容走（WRAP_CONTENT），不限行的话长文案会把卡撑过整屏。
         // 折到 8 行，点击展开 —— 比"固定高度、短内容留一片空白"好看。
-        body.setMaxLines(8);
+        body.setMaxLines(3);
         body.setEllipsize(android.text.TextUtils.TruncateAt.END);
         body.setOnClickListener(new View.OnClickListener() {
             boolean expanded;
             @Override public void onClick(View v) {
                 expanded = !expanded;
-                body.setMaxLines(expanded ? 1000 : 8);
+                body.setMaxLines(expanded ? 1000 : 3);
                 body.setEllipsize(expanded ? null : android.text.TextUtils.TruncateAt.END);
             }
         });
         LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        bLp.topMargin = (int) (14 * d);
+        bLp.topMargin = (int) (8 * d);
         root.addView(body, bLp);
 
         // ---- 复制文案 ----
@@ -205,7 +208,7 @@ public final class VideoInfoSheet {
         });
         LinearLayout.LayoutParams cpLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cpLp.topMargin = (int) (18 * d);
+        cpLp.topMargin = (int) (10 * d);
         root.addView(copy, cpLp);
 
         // 文案可能很长，整体套滚动
@@ -222,10 +225,15 @@ public final class VideoInfoSheet {
             w.setGravity(Gravity.CENTER);
             w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             w.setDimAmount(0.45f);
-            w.setLayout((int) (act.getResources().getDisplayMetrics().widthPixels * 0.78f),
+            w.setLayout((int) (act.getResources().getDisplayMetrics().widthPixels * 0.84f),
                     ViewGroup.LayoutParams.WRAP_CONTENT);
         }
         dlg.show();
+        Window shown = dlg.getWindow();
+        if (shown != null) {
+            shown.setLayout((int) (act.getResources().getDisplayMetrics().widthPixels * 0.84f),
+                    (int) (act.getResources().getDisplayMetrics().heightPixels * 0.78f));
+        }
     }
 
     // ---------- 组件 ----------
@@ -234,7 +242,7 @@ public final class VideoInfoSheet {
         float d = ctx.getResources().getDisplayMetrics().density;
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setPadding(0, (int) (14 * d), 0, (int) (14 * d));
+        row.setPadding(0, (int) (7 * d), 0, (int) (7 * d));
         row.addView(text(ctx, k, 16, sTitle),
                 new LinearLayout.LayoutParams((int) (96 * d), ViewGroup.LayoutParams.WRAP_CONTENT));
         row.addView(text(ctx, v, 16, sValue),
@@ -321,7 +329,7 @@ public final class VideoInfoSheet {
         float d = ctx.getResources().getDisplayMetrics().density;
         TextView t = text(ctx, label, 12, sLabel);
         t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setPadding(0, (int) (16 * d), 0, (int) (7 * d));
+        t.setPadding(0, (int) (8 * d), 0, (int) (4 * d));
         return t;
     }
 

@@ -45,7 +45,7 @@ public final class Actions {
         out.add(new Item("music", "🎧", "下载音乐", new Runnable() {
             @Override public void run() { AwemeHook.saveMusic(ctx); }
         }));
-        out.add(new Item("info", "😍", "视频信息", new Runnable() {
+        out.add(new Item("info", "😍", "作品信息", new Runnable() {
             @Override public void run() { VideoInfoSheet.show(ctx); }
         }));
         out.add(new Item("settings", "🐺", "模块设置", new Runnable() {

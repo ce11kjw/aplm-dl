@@ -90,15 +90,23 @@ public final class StatsModel {
      */
     public static String ipLocation(Object aweme) {
         String s = Refl.string(aweme,
-                "ipAttribution", "ip_attribution",
+                // 中文展示字段优先：宿主若已本地化，直接显示“湖南 长沙”等文本。
+                "ipAttributionChinese", "ip_attribution_chinese",
+                "ipAttributionCn", "ip_attribution_cn",
+                "locationText", "location_text", "locationDesc", "location_desc",
                 "distributeCityName", "distribute_city_name",
+                "ipAttribution", "ip_attribution",
                 "cityName", "city_name",
                 "district", "region", "locationName", "location_name");
         if (s != null) return s;
         // 有些分支把它塞在 anchorInfo / extra 之类的子对象里
         for (String holder : new String[]{"anchorInfo", "extra", "aiRelatedInfo", "textExtra"}) {
             String v = Refl.string(Refl.field(aweme, holder),
-                    "ipAttribution", "ip_attribution", "cityName", "city_name");
+                    "ipAttributionChinese", "ip_attribution_chinese",
+                    "ipAttributionCn", "ip_attribution_cn",
+                    "locationText", "location_text", "locationDesc", "location_desc",
+                    "ipAttribution", "ip_attribution",
+                    "cityName", "city_name", "district", "region");
             if (v != null) return v;
         }
         return null;

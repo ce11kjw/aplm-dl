@@ -796,7 +796,11 @@ public class AwemeHook {
      * 用户明确要求保留这个选择环节；单图/视频直接下。
      */
     public static void saveCurrentUnified(final Context ctx) {
-        final Object aweme = pickCurrent();
+        saveCurrentUnified(ctx, pickCurrent());
+    }
+
+    /** 使用信息卡打开时冻结的作品对象；照片与视频都沿用同一保存入口。 */
+    public static void saveCurrentUnified(final Context ctx, final Object aweme) {
         if (aweme == null) { toast(ctx, "还没读到作品数据，滑一下再试"); return; }
         java.util.List<AwemeModel.Item> items = null;
         try { items = AwemeModel.images(aweme); } catch (Throwable ignored) { }
