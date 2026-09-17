@@ -13,6 +13,31 @@ fi
 : "${KEY_PASS:?签名未配置：缺 KEY_PASS}"
 [ -f "$STORE_FILE" ] || { echo "签名未配置：keystore 不存在: $STORE_FILE" >&2; exit 1; }
 
+# JDK 版本护栏。
+#
+# v1.78 构建时踩到：系统默认 JDK 是 21，javac 21 配 -source 8 -target 8 产出的
+# class 会让 build-tools 34 自带的 d8 (8.2.2) 内部崩溃 ——
+#   "Cannot invoke String.length() because <parameter1> is null"
+#   origin: out/classes/com/aplm123/dl/SettingsActivity$1.class
+# 该错误与业务代码无关，回退到原始源码同样复现，属于构建环境问题。
+# 切到 JDK 17 即通过。这里显式选择并校验，避免下次换机器再踩。
+if [ -z "$JAVA_HOME" ] || [ ! -x "$JAVA_HOME/bin/javac" ]; then
+    for cand in /usr/lib/jvm/java-17-openjdk-amd64 /usr/lib/jvm/java-17-openjdk \
+                /usr/lib/jvm/java-1.17.0-openjdk-amd64; do
+        [ -x "$cand/bin/javac" ] && { export JAVA_HOME="$cand"; break; }
+    done
+fi
+if [ -n "$JAVA_HOME" ]; then
+    export PATH="$JAVA_HOME/bin:$PATH"
+fi
+JV=$(javac -version 2>&1 | grep -oP '\K[0-9]+' | head -1)
+if [ "${JV:-0}" -gt 17 ]; then
+    echo "JDK 版本过高：当前 $JV，d8 8.2.2 需要 17 或更低。" >&2
+    echo "  请安装 JDK 17 并设置 JAVA_HOME，例如：" >&2
+    echo "  export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64" >&2
+    exit 1
+fi
+
 SDK=/opt/android-sdk
 BT=$SDK/build-tools/34.0.0
 PLATFORM=$SDK/platforms/android-34/android.jar

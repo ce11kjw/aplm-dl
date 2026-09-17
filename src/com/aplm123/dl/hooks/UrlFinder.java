@@ -251,21 +251,51 @@ public final class UrlFinder {
         return true;
     }
 
+    /**
+     * 视频特征。注意：**不能放 "tiktokcdn"** —— 图片与视频同域名，
+     * 放进来会让所有图片 URL 同时命中 video。
+     */
     private static final String[] VIDEO_HINTS = {
-        "/play", ".mp4", "tos-cn-ve", "tos-ap", "aweme/v1/play", "/video/tos/", "tiktokcdn"
+        "/play", ".mp4", "tos-cn-ve", "tos-ap", "aweme/v1/play", "/video/tos/",
+        "mime_type=video", "/tos-alisg-ve-", "/tos-useast8-ve-"
     };
+    /**
+     * 图片特征。同样**不能放 "tiktokcdn"**。
+     * v1.78 修复：原数组含 "tiktokcdn"，而实况项的动态部分与静态图同域名，
+     * 导致 matches(u,false) 对 video_mp4 流也返回 true，
+     * 「图N」被「图N动态」的地址顶替（三份真机日志 9/9 全部相同）。
+     */
     private static final String[] IMAGE_HINTS = {
-        ".jpeg", ".jpg", ".heic", ".webp", ".awebp", "/img/", "image", "tiktokcdn"
+        ".jpeg", ".jpg", ".heic", ".webp", ".awebp", ".png",
+        "/img/", "photomode-image", "tplv-", "/tos-alisg-i-", "/tos-maliva-"
     };
+
+    /**
+     * 视频流判据：mime_type=video_mp4 或 .mp4 后缀或 /video/tos/ 路径。
+     * 单独抽出，供 matches() 双向排除。
+     */
+    private static boolean isVideoStream(String u) {
+        return u.contains("mime_type=video")
+                || u.contains(".mp4")
+                || u.contains("/video/tos/")
+                || u.contains("aweme/v1/play")
+                || u.contains("/play?");
+    }
 
     /** URL 属于视频还是图片，按内容判断而非字段名。 */
     private static boolean matches(String url, boolean wantVideo) {
         String u = url.toLowerCase(Locale.ROOT);
-        boolean image = containsAny(u, IMAGE_HINTS);
-        boolean video = containsAny(u, VIDEO_HINTS);
-        // 实况的动态部分是 mp4，域名可能与图片同源，视频特征优先
-        if (wantVideo) return video && !u.endsWith(".jpeg") && !u.endsWith(".heic");
-        return image && !u.contains(".mp4");
+        boolean stream = isVideoStream(u);
+
+        if (wantVideo) {
+            // 要视频：必须像视频流，且不能是明确的静态图后缀
+            if (!containsAny(u, VIDEO_HINTS) && !stream) return false;
+            return !u.contains(".jpeg") && !u.contains(".heic") && !u.contains(".webp");
+        }
+        // 要图片：先硬性排除视频流 —— 这是 v1.78 的关键修复。
+        // 实况项的静态图与动态视频同域名，仅靠域名无法区分。
+        if (stream) return false;
+        return containsAny(u, IMAGE_HINTS);
     }
 
     private static boolean containsAny(String s, String[] keys) {
