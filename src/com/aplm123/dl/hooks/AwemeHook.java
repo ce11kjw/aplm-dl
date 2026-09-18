@@ -377,6 +377,46 @@ public class AwemeHook {
      * 若进了，是优先级问题（本版已改）；若没进，说明照片帖子走的是另一套
      * getter，那要换思路 —— 光改优先级没用。这一节能一次分辨两者。
      */
+    /**
+     * 在缓存里找「有图集、且最近被触碰」的作品。
+     *
+     * 用途：照片帖不经过播放器，pickCurrent() 会给出上一条视频，
+     * 导致 WatermarkSwap 建不出图集地址表（真机表现为照片带水印）。
+     * 这里按真实特征（有图集）在缓存里筛，而不是只信单一猜测。
+     *
+     * 筛选顺序：先按触碰时刻从新到旧，第一个「能解出图集」的即为候选。
+     *
+     * @return 图集作品；找不到返回 null
+     */
+    public static Object recentImageAweme() {
+        java.util.List<String> keys;
+        synchronized (CACHE) {
+            keys = new java.util.ArrayList<>(CACHE.keySet());
+        }
+        // 按 TOUCH 时刻从新到旧排序
+        final java.util.Map<String, Long> times = new java.util.LinkedHashMap<>();
+        synchronized (TOUCH) {
+            times.putAll(TOUCH);
+        }
+        java.util.Collections.sort(keys, new java.util.Comparator<String>() {
+            @Override public int compare(String a, String b) {
+                Long ta = times.get(a), tb = times.get(b);
+                long va = ta == null ? 0 : ta;
+                long vb = tb == null ? 0 : tb;
+                return Long.compare(vb, va);      // 新的在前
+            }
+        });
+
+        for (String k : keys) {
+            Object a = CACHE.get(k);
+            if (a == null) continue;
+            try {
+                if (!AwemeModel.images(a).isEmpty()) return a;
+            } catch (Throwable ignored) { }
+        }
+        return null;
+    }
+
     public static java.util.Map<String, String> cacheDump() {
         java.util.Map<String, String> out = new java.util.LinkedHashMap<>();
         long now = System.currentTimeMillis();

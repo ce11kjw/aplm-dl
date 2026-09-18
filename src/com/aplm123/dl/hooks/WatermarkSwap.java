@@ -696,7 +696,29 @@ public final class WatermarkSwap {
         } catch (Throwable ignored) { }
         cleanOwner = new WeakReference<>(cur);
         try {
+            // v1.97：图集场景下 pickCurrent 可能给出上一条视频。
+            //
+            // 照片帖不经过播放器，PlayerTracker.playingId 恒指向「上一条视频」，
+            // 于是 rebuild 拿到的是视频作品，images() 返回空，CLEAN 表建不起来，
+            // 照片覆写时查表得「表 0 项」而全部跳过 —— 真机表现为照片带水印
+            // （视频不受影响：它走 VIDEO_CLEAN，不依赖 CLEAN 表）。
+            //
+            // 这里改为：先看 cur 有没有图集；没有则在缓存里找「有图集且最近
+            // 被触碰」的那条。与 v1.95 修 mostActiveId 的思路一致 ——
+            // 用真实特征筛选，而不是靠单一猜测。
             List<AwemeModel.Item> items = AwemeModel.images(cur);
+            if (items.isEmpty()) {
+                Object imgAweme = AwemeHook.recentImageAweme();
+                if (imgAweme != null && imgAweme != cur) {
+                    items = AwemeModel.images(imgAweme);
+                    if (!items.isEmpty()) {
+                        cur = imgAweme;                       // 后续按它取视频与 id
+                        cleanOwner = new WeakReference<>(cur);
+                        try { RB_LAST_ID = String.valueOf(AwemeModel.awemeId(cur)); }
+                        catch (Throwable ignored) { }
+                    }
+                }
+            }
             curImages = items.size();
             try { curVid = String.valueOf(AwemeModel.videoId(cur)); } catch (Throwable ignored) { }
             if (curImages > 0) {
