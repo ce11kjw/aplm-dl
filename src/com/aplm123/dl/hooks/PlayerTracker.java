@@ -398,16 +398,56 @@ final class PlayerTracker {
      * @param windowMs 只看这个时间窗内的触碰；<=0 表示不限
      * @return 最活跃的 id；没有记录返回 null
      */
+    /**
+     * 取「最近被触碰过、且被反复引用」的 id。
+     *
+     * v1.95 修正：原来纯按触碰次数排序，导致一条 28 秒前被触碰 4 次的旧作品
+     * 压过 6 秒前被触碰 2 次的当前作品 —— 用户下载两个不同视频，结果都是
+     * 同一个（真机日志 diag-musically-20260918-140920）。
+     *
+     * 原来的推理「正在播的会被反复引用」方向是对的，但漏了更强的约束：
+     * **正在播的一定是最近被触碰的**。次数多只说明它曾被反复引用
+     * （可能是一分钟前的循环播放），新鲜度才是「此刻在播」的必要条件。
+     *
+     * 现在的排序：新鲜度优先，次数只做同刻度上的决胜。
+     * 判定用「时间桶」实现 —— 落在同一个 N 毫秒桶里的按次数比，
+     * 跨桶的一律以更新的桶为准。
+     *
+     * @param windowMs 时间窗；<=0 表示不限
+     */
     static String mostActiveId(long windowMs) {
         long now = System.currentTimeMillis();
+        // 同桶宽度：2 秒内的触碰视作同一时刻，再比次数。
+        // 取 2s 是因为宿主对同一条作品的连续操作（缓冲、seek、埋点）
+        // 通常集中在一两秒内。
+        final long BUCKET = 2000L;
+
         String best = null;
+        long bestAge = Long.MAX_VALUE;
         int bestN = 0;
+
         synchronized (TOUCH_COUNT) {
             for (java.util.Map.Entry<String, Integer> e : TOUCH_COUNT.entrySet()) {
-                Long last = TOUCH_LAST.get(e.getKey());
-                if (windowMs > 0 && (last == null || now - last > windowMs)) continue;
+                String id = e.getKey();
+                Long last = TOUCH_LAST.get(id);
+                if (last == null) continue;
+                long age = now - last;
+                if (windowMs > 0 && age > windowMs) continue;
+
                 int n = e.getValue() == null ? 0 : e.getValue();
-                if (n > bestN) { bestN = n; best = e.getKey(); }
+
+                if (best == null) {
+                    best = id; bestAge = age; bestN = n;
+                    continue;
+                }
+                // 更新一档以上（超过一个桶）→ 直接取代
+                if (age + BUCKET < bestAge) {
+                    best = id; bestAge = age; bestN = n;
+                } else if (age <= bestAge + BUCKET && age + BUCKET >= bestAge) {
+                    // 同一档内 → 比次数
+                    if (n > bestN) { best = id; bestAge = age; bestN = n; }
+                }
+                // 否则（明显更旧）忽略
             }
         }
         return best;

@@ -332,25 +332,36 @@ public class AwemeHook {
             Diag.pickReason = "面板时间窗内无触碰，退化";
         }
 
-        // v1.93：加一层「最活跃 id」兜底。
+        // v1.95：兜底改回 playingId + 新鲜度门槛，弃用 mostActiveId 做判定。
         //
-        // 面板时间窗取「窗口内时刻最新的一条」，但宿主边刷边预取 ——
-        // 预加载若发生在面板打开之后仍可能混入。
-        // mostActiveId 改用触碰次数：正在播的会被反复引用（缓冲、seek、
-        // 埋点都会重新 set 同一个 id），预加载扫过的写完就安静。
-        // 30s 窗口覆盖正常「看到画面 → 点下载」的操作时长。
-        String activeId = PlayerTracker.mostActiveId(30000L);
-        if (activeId != null) {
-            Object hit = CACHE.get(activeId);
-            if (hit != null) {
-                Diag.pickReason = "最活跃 id 命中";
+        // v1.93 曾用 mostActiveId（触碰次数最多）作兜底，理由是「正在播的会被
+        // 反复引用」。真机否掉了这个推理：预加载同样会反复 set 后续作品，
+        // 于是一条 28 秒前被触碰 4 次的旧作品压过了 6 秒前被触碰 2 次的
+        // 当前作品 —— 用户下载两个不同视频，结果都下到同一个。
+        // （日志 diag-musically-20260918-140920：判据显示「最活跃 id 命中」，
+        //   而「正在播 id」是另一条。）
+        //
+        // 换回 playingId：日志证明「正在播 id」字段本身是准的（等于播放器
+        // 实际在播的那条）。风险只在于它可能被预加载覆盖成更新的值 ——
+        // 所以加一道新鲜度门槛：写入时刻超过 10s 就不采信。
+        // 从「看到画面」到「点下载」正常在 10 秒内完成。
+        String playing = PlayerTracker.playingId();
+        if (playing != null) {
+            long at = PlayerTracker.playingAt();
+            long age = (at > 0) ? (System.currentTimeMillis() - at) : Long.MAX_VALUE;
+            Object hit = CACHE.get(playing);
+            if (hit != null && age <= 10000L) {
+                Diag.pickReason = "playingId 命中（" + (age / 1000) + "s 前）";
                 return hit;
+            }
+            if (hit != null) {
+                Diag.pickReason = "playingId 过旧 " + (age / 1000) + "s，跳过";
             }
         }
 
         Object cur = lastSeen;
         if (cur != null) {
-            Diag.pickReason = PANEL_OPEN_AT > 0 ? "lastSeen（时间窗与活跃度均落空）"
+            Diag.pickReason = PANEL_OPEN_AT > 0 ? "lastSeen（时间窗与播放器均落空）"
                                                 : "lastSeen（未开面板）";
             return cur;
         }
