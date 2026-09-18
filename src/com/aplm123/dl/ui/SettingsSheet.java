@@ -79,8 +79,8 @@ public final class SettingsSheet {
                 Settings.preferSmall(act),
                 new Runnable() { @Override public void run() { Settings.togglePreferSmall(act); } }));
         card1.addView(hair(act, th));
-        card1.addView(toggleRow(act, th, "诊断悬浮球",
-                "开关立即生效",
+        card1.addView(toggleRow(act, th, "下载时显示悬浮球",
+                "开 = 下载中挂球，点它看进度卡片",
                 Settings.diagBall(act),
                 new Runnable() {
                     @Override public void run() {

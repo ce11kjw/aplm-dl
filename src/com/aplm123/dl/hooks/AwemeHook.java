@@ -450,7 +450,16 @@ public class AwemeHook {
 
     private static void mountDiagBall(final Activity a) {
         try {
-            if (!Settings.diagBall(a)) {
+            // v1.88：球改成「下载期临时指示器」——只有下载进行中才显示。
+            //
+            // 原来由 Settings.diagBall 控制且默认开，球常驻在宿主界面上。
+            // 用户要求不下载时不要有球。诊断入口不受影响：分享面板长按与
+            // 设置面板都仍能打开诊断报告。
+            //
+            // 判据用 active()（CONNECTING/RUNNING）：DONE 之后 releaseProgressBall
+            // 会拆球，这里若用 state()!=IDLE 会在收尾瞬间把球又挂回来。
+            // 开关关闭时不挂球（用户可只靠 toast 获知结果）。
+            if (!Progress.active() || !Settings.diagBall(a)) {
                 FloatBall.detach(a);
                 return;
             }
@@ -468,13 +477,23 @@ public class AwemeHook {
                             // 只在 CONNECTING/RUNNING 时开卡片。
                             // v1.36：视频下载只显示球上百分比，点球不再弹卡片
                             //（用户要求）。下载中点击给一句进度提示即可。
-                            if (Progress.active()) {
-                                DiagUi.toast(a, Progress.stateText() + " " + Progress.percent()
-                                        + "% · " + Progress.humanBytes(Progress.done())
-                                        + " / " + Progress.humanBytes(Progress.total()));
-                            } else {
-                                DiagUi.showReport(a);
-                            }
+                            // v1.87：点球改为展开详细下载卡片。
+                            //
+                            // v1.36 曾按用户要求改成「下载中只弹 toast」，
+                            // 于是 DownloadPanel（进度条/速度/剩余时间/取消）
+                            // 在下载期间根本打不开。现在改回来：
+                            //   有任务或是刚结束 → 开卡片，能看到进度与结果；
+                            //   完全空闲 → 仍开诊断报告。
+                            // 判据用 state() != IDLE 而非 active()：
+                            // 下载完成后用户常想回看结果或失败原因。
+                            // v1.88：球只在下载期存在，点击即展开详细下载卡片。
+                            //
+                            // 判据收敛的来由：v1.8 曾用 state() != IDLE，而 DONE
+                            // 永不回 IDLE，导致球永久指向下载卡片、诊断入口失效
+                            // （与 v1.4 修掉的死锁同型）。v1.88 起球由
+                            // mountDiagBall 按 active() 挂/拆，球存在就说明正在
+                            // 下载，无需再判状态。
+                            DownloadPanel.show(a);
                         }
                     },
                     new Runnable() {
@@ -924,8 +943,10 @@ public class AwemeHook {
         new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
             @Override public void run() {
                 try {
+                    // v1.88：下载结束无条件拆球（原来诊断球开着就不拆，
+                    // 于是下载完球还留着，与「只在下载时显示」矛盾）。
                     FloatBall.detachProgress();
-                    if (!Settings.diagBall(a)) FloatBall.detach(a);
+                    FloatBall.detach(a);
                 } catch (Throwable ignored) { }
             }
         }, delay);
@@ -972,7 +993,10 @@ public class AwemeHook {
             byte[] data = Media.fetch(url, Hosts.current().referer, true);
             Media.saveVideo(ctx, name, data);
             Progress.finish("Movies/aplm-dl/" + name);
-            releaseProgressBall(ctx, 1500L, ballMine);   // 留 1.5s 让人看到 100%
+            // v1.88：下载完成自动关掉详细卡片（若开着）。
+            // 放在 finish 之后、拆球之前：卡片先关，再收球，视觉上干净。
+            DownloadPanel.dismiss();
+            releaseProgressBall(ctx, 900L, ballMine);
             ballMine = false;
 
             Diag.lastSave = "视频 " + id;
@@ -980,7 +1004,10 @@ public class AwemeHook {
             toast(ctx, "已保存：" + brief(aweme));
         } catch (Throwable t) {
             Progress.fail(t.getMessage());
-            releaseProgressBall(ctx, 0L, ballMine);
+            // v1.88：失败也关卡片。失败原因已由 toast 呈现，
+            // 卡片留着无意义（且球已拆，用户也无法再打开它）。
+            DownloadPanel.dismiss();
+            releaseProgressBall(ctx, 900L, ballMine);
             Diag.error("save", t);
             Diag.saved(false);
             XposedBridge.log(TAG + ": save failed " + t);

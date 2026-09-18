@@ -589,7 +589,8 @@ public final class SharePanelHook {
             "运行诊断",
             Settings.preferSmall(ctx) ? "画质：省流（点击切高清）" : "画质：高清（点击切省流）",
             "保存背景音乐",
-            Settings.diagBall(ctx) ? "诊断悬浮球：开（点击关）" : "诊断悬浮球：关（点击开）",
+            Settings.diagBall(ctx) ? "下载时显示悬浮球：开（点击关）"
+                                   : "下载时显示悬浮球：关（点击开）",
             "按钮位置：" + Config.rowPositionText(Config.rowPosition(ctx)) + "（点击切换）",
             "复制诊断到剪贴板",
         };

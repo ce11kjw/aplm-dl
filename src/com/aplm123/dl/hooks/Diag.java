@@ -37,7 +37,7 @@ public final class Diag {
      * PackageInfo（Android 11+ 包可见性限制），只能编译期写死。
      * build.sh 会核对这里与 Manifest 是否一致，不一致直接拒绝出包。
      */
-    public static final String MODULE_VERSION = "1.86";
+    public static final String MODULE_VERSION = "1.88";
     public static final String MODULE_PACKAGE = "com.aplm123.dl";
 
     /** 模块被加载进宿主的时刻，用来判断"这份诊断是本次启动的吗"。 */
@@ -466,7 +466,7 @@ section(b, "作品缓存清单（分辨照片是否入缓存）", cacheRows());
         Map<String, String> r = new LinkedHashMap<>();
         try {
             r.put("画质", Settings.preferSmall(ctx) ? "省流 (playAddrLowbr)" : "高清 (_playAddr)");
-            r.put("诊断悬浮球", onoff(Settings.diagBall(ctx)));
+            r.put("下载期悬浮球", onoff(Settings.diagBall(ctx)));
         } catch (Throwable t) {
             r.put("宿主侧配置", "读取失败 " + t);
         }
