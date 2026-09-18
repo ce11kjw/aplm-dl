@@ -238,6 +238,14 @@ public class AwemeHook {
             if (vid == null) {
                 Diag.idReflects++;
                 vid = AwemeModel.videoId(aweme);
+                // v1.99：图集用 awemeId 兜底 —— 这是本类最关键的一处修复。
+                //
+                // 原来只认 videoId，而图集没有 video_id，于是被 CACHE 完全
+                // 排除。真机验证：缓存 16 条全是 type=0 images=0，一条图集
+                // 都没有 —— 因此所有「当前作品」判据都看不见图集，
+                // pickCurrent 在照片帖场景只能返回上一条视频。
+                // 表现为：照片覆写拿不到地址（带水印）、作品信息图集项数 0。
+                if (vid == null) vid = AwemeModel.awemeId(aweme);
                 if (vid != null) ID_CACHE.put(aweme, vid);
             }
             if (vid != null) {
@@ -246,7 +254,7 @@ public class AwemeHook {
                 Diag.cacheSize = CACHE.size();
             }
         } catch (Throwable ignored) {
-            // 读不出 videoId 不影响 lastSeen 退路
+            // 读不出 id 不影响 lastSeen 退路
         }
     }
 
@@ -547,9 +555,35 @@ public class AwemeHook {
     }
 
     /** 当前作品的完整信息，给诊断报告用。每项自己兜异常。 */
+    /**
+     * 取「用于展示图集」的作品。
+     *
+     * 与 pickCurrent 的区别：本方法只在明确要看图集的场景用。
+     * 照片帖不经过播放器，pickCurrent 会返回上一条视频（真机表现为
+     * 作品信息里图集项数 0、照片覆写拿不到地址）。
+     *
+     * 策略：
+     *   1. pickCurrent 的结果本身有图集 → 用它
+     *   2. 它没有图集，但在缓存里能找到有图集的作品 → 用那个
+     *   3. 都不行 → 返回原结果（确实是视频场景）
+     */
+    private static Object pickForImages() {
+        Object cur = pickCurrent();
+        try {
+            if (cur != null && !AwemeModel.images(cur).isEmpty()) return cur;
+        } catch (Throwable ignored) { }
+
+        Object img = recentImageAweme();
+        if (img != null) return img;
+
+        return cur;
+    }
+
     public static java.util.Map<String, String> currentDetail(Context ctx) {
         java.util.Map<String, String> r = new java.util.LinkedHashMap<>();
-        Object a = pickCurrent();
+        // v1.98：改用 pickForImages —— 照片帖场景下 pickCurrent 会给出上一条
+        // 视频（照片不经过播放器），导致图集项数恒为 0。详见 pickForImages 注释。
+        Object a = pickForImages();
         if (a == null) {
             r.put("取到作品", "否（滑动一下再试）");
             return r;
@@ -900,7 +934,8 @@ public class AwemeHook {
     }
 
     public static boolean currentHasImages() {
-        Object a = pickCurrent();
+        // v1.98：本方法语义就是「当前作品有没有图集」，理应走图集优先判据。
+        Object a = pickForImages();
         return a != null && !AwemeModel.images(a).isEmpty();
     }
 
