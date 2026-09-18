@@ -74,7 +74,7 @@ public final class Theme {
     /**
      * 卡片底：surface + 1px hairline 描边。
      *
-     * v2.00 起外面再包一层 CardBg（投影 + 顶边内高光），四张悬浮卡统一生效。
+     * v2.00 起外面再包一层 CardBg（v2.01: 表面渐变 + 棱线/内描/底收口），五张悬浮卡统一生效。
      * 内部卡片（SettingsSheet 的分组卡、DownloadPanel 的文件框等）仍用
      * 不带装饰的裸 GradientDrawable —— 套两层阴影会显脏。
      */
@@ -87,17 +87,14 @@ public final class Theme {
     }
 
     /**
-     * v2.00 悬浮卡底：在裸卡底上叠投影与顶边内高光。
+     * v2.00/v2.01 悬浮卡底：在裸卡底上叠表面渐变与玻璃棱线。
      *
      * 为什么是装饰器而不是把 Theme.card() 改掉：后者被五处调用，改签名
      * 会散弹式波及；而且内部次级卡片不该有投影。这里让"是不是悬浮卡"
      * 由调用方显式决定。
      */
     public static CardBg floatingCard(Theme t, Context c, int color, float radiusDp) {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(color);
-        g.setCornerRadius(dp(c, radiusDp));
-        return new CardBg(c, g, radiusDp, t.dark, t.hair);
+        return new CardBg(c, color, radiusDp);
     }
 
     /** floatingCard 的重载：取当前主题的 surface 作底。 */

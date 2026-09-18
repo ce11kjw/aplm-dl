@@ -574,6 +574,7 @@ public final class SharePanelHook {
             cell.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     AwemeHook.ballAnchor = v;      // 进度球挂进本面板所在窗口
+                    AwemeHook.triggerView = v;     // v2.03：卡片从本格子长出来
                     try { act.run(); } catch (Throwable ignored) { }
                 }
             });
@@ -646,7 +647,7 @@ public final class SharePanelHook {
             "复制诊断到剪贴板",
         };
         try {
-            new AlertDialog.Builder(ctx)
+            new AlertDialog.Builder(Motion.dialogTheme(ctx))
                 .setTitle("aplm下载")
                 .setItems(items, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {

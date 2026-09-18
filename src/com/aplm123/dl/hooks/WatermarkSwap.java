@@ -40,6 +40,17 @@ public final class WatermarkSwap {
     /** 干净地址表：对象键 → 完整地址。跟着当前作品重建。 */
     private static final Map<String, String> CLEAN = new HashMap<>();
     private static WeakReference<Object> cleanOwner;
+    /**
+     * v2.05：上次建表所用作品的 video_id。
+     *
+     * 原来只比对象同一性（cleanOwner.get() == cur）。首次建表若发生在
+     * "抖音刚启动、两个信号都还没修正"的瞬间，会把错地址固化进
+     * VIDEO_CLEAN；而那个对象引用一直不变，导致之后再也不会重建 ——
+     * 用户点原生下载拿到的就是那批错地址（现象：下到"下一条"）。
+     *
+     * 改比 video_id：作品真的换了就重建，跟对象引用是否同一个无关。
+     */
+    private static volatile String cleanOwnerVid;
 
     /**
      * v1.49：okhttp 被重打包（真机 ClassNotFoundError），改 URL 这条路走不通。
@@ -685,8 +696,19 @@ public final class WatermarkSwap {
         // 表空时强制重建：保留「对象没变就不重做反射」的优化，
         // 又不会卡在空表上。
         boolean tableEmpty = (VIDEO_CLEAN == null) && CLEAN.isEmpty();
-        if (!force && !tableEmpty
-                && cleanOwner != null && cleanOwner.get() == cur) {
+        // v2.05：跳过判据从"对象同一性"改为"video_id 同一性"。
+        //
+        // 原判据只看 cleanOwner.get() == cur。若首次建表发生在抖音刚启动、
+        // 信号尚未稳定的瞬间（用户可能不到 5 秒就点下载），错地址会被
+        // 固化，而对象引用一直不变 → tableEmpty 已为 false → 之后永不
+        // 重建，用户下到的永远是那批错地址。
+        //
+        // 比 video_id 则不受此影响：作品换了就重建。curVid 取不到时
+        // 退回旧行为（比对象），避免因为解不出 id 而反复做无用的反射。
+        String curVid = AwemeModel.videoId(cur);
+        boolean sameWork = (curVid != null && curVid.equals(cleanOwnerVid))
+                        || (curVid == null && cleanOwner != null && cleanOwner.get() == cur);
+        if (!force && !tableEmpty && sameWork) {
             RB_SAME++;
             return;
         }
@@ -695,6 +717,7 @@ public final class WatermarkSwap {
             RB_LAST_ID = String.valueOf(AwemeModel.awemeId(cur));
         } catch (Throwable ignored) { }
         cleanOwner = new WeakReference<>(cur);
+        cleanOwnerVid = curVid;
         try {
             // v1.97：图集场景下 pickCurrent 可能给出上一条视频。
             //
@@ -714,6 +737,7 @@ public final class WatermarkSwap {
                     if (!items.isEmpty()) {
                         cur = imgAweme;                       // 后续按它取视频与 id
                         cleanOwner = new WeakReference<>(cur);
+                        try { cleanOwnerVid = AwemeModel.videoId(cur); } catch (Throwable ignored) { }
                         try { RB_LAST_ID = String.valueOf(AwemeModel.awemeId(cur)); }
                         catch (Throwable ignored) { }
                     }
@@ -772,6 +796,8 @@ public final class WatermarkSwap {
         r.put("rebuild 诊断", "调用 " + RB_CALLS + " / cur空 " + RB_NULL
                 + " / 同对象 " + RB_SAME + " / 实际重建 " + RB_DONE);
         r.put("rebuild 最近 id", RB_LAST_ID);
+        r.put("建表所用 vid", AwemeHook.shortVid(cleanOwnerVid));
+        r.put("判据快照", AwemeHook.snapshot == null ? "-" : AwemeHook.snapshot);
         try {
             r.put("AwemeHook 侧 id", AwemeHook.currentAwemeId());
         } catch (Throwable t) {

@@ -81,7 +81,7 @@ public final class QualitySheet {
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = (int) (20 * d);
         root.setPadding(pad, (int) (18 * d), pad, pad);
-        // v2.00：带投影与内高光的悬浮卡底。
+        // v2.00/v2.01：磨砂玻璃卡底。
         root.setBackground(Theme.floatingCard(th, act, cBg, Theme.R_CARD));
 
         TextView title = text(act, "画质诊断", 22, cTitle);
@@ -125,19 +125,8 @@ public final class QualitySheet {
         ScrollView scroll = new ScrollView(act);
         scroll.addView(root);
 
-        Dialog dlg = new Dialog(act);
-        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        dlg.setContentView(scroll);
-        Window w = dlg.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x00000000));
-            w.setGravity(Gravity.CENTER);
-            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            w.setDimAmount(0.45f);
-            w.setLayout((int) (act.getResources().getDisplayMetrics().widthPixels * 0.86f),
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-        }
-        dlg.show();
+        // v2.03：动画 + 窗口参数统一走 Motion.panel（高度自适应）。
+        Motion.panel(act, scroll, 0.86f, 0f, AwemeHook.triggerView);
     }
 
     private static String qualityText(Context ctx) {

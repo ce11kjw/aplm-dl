@@ -104,7 +104,7 @@ public final class VideoInfoSheet {
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = (int) (20 * d);
         root.setPadding((int) (14 * d), (int) (10 * d), (int) (14 * d), (int) (12 * d));
-        // v2.00：改用带投影与内高光的悬浮卡底（去掉原来的裸 GradientDrawable）
+        // v2.00/v2.01：改用磨砂玻璃卡底（表面渐变 + 棱线，去掉原来的裸 GradientDrawable）
         root.setBackground(Theme.floatingCard(th, act, sBg, Theme.R_CARD));
 
         LinearLayout header = new LinearLayout(act);
@@ -222,25 +222,9 @@ public final class VideoInfoSheet {
         ScrollView scroll = new ScrollView(act);
         scroll.addView(root);
 
-        Dialog dlg = new Dialog(act);
-        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        dlg.setContentView(scroll);
-        Window w = dlg.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x00000000));
-            // 居中悬浮卡：周围留空 + 背景压暗，与贴底 BottomSheet 区分开
-            w.setGravity(Gravity.CENTER);
-            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            w.setDimAmount(0.45f);
-            w.setLayout((int) (act.getResources().getDisplayMetrics().widthPixels * 0.84f),
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-        }
-        dlg.show();
-        Window shown = dlg.getWindow();
-        if (shown != null) {
-            shown.setLayout((int) (act.getResources().getDisplayMetrics().widthPixels * 0.84f),
-                    (int) (act.getResources().getDisplayMetrics().heightPixels * 0.78f));
-        }
+        // v2.03：Dialog 构建 + 进出场动画统一走 Motion.panel。
+        // anchor 是点开本卡的那个格子 —— 卡片从它位置长出来。
+        Motion.panel(act, scroll, 0.84f, 0.78f, AwemeHook.triggerView);
     }
 
     // ---------- 组件 ----------

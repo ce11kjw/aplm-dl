@@ -88,7 +88,7 @@ public final class DownloadPanel {
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = (int) (18 * d);
         root.setPadding(pad, pad, pad, pad);
-        // v2.00：带投影与内高光的悬浮卡底。
+        // v2.00/v2.01：磨砂玻璃卡底。
         root.setBackground(Theme.floatingCard(th, act, th.surface, Theme.R_CARD));
 
         // ---- 标题栏 ----

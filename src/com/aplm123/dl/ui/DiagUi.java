@@ -99,7 +99,7 @@ public final class DiagUi {
         card.setOrientation(LinearLayout.VERTICAL);
         int pad = (int) (18 * d);
         card.setPadding(pad, (int) (16 * d), pad, pad);
-        // v2.00：带投影与内高光的悬浮卡底。
+        // v2.00/v2.01：磨砂玻璃卡底。
         card.setBackground(Theme.floatingCard(Theme.forDark(dark), act, cBg, 20f));
 
         LinearLayout head = new LinearLayout(act);
@@ -195,24 +195,19 @@ public final class DiagUi {
         clLp.leftMargin = (int) (10 * d);
         foot.addView(closeBtn, clLp);
 
-        final Dialog dlg = new Dialog(act);
-        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        dlg.setContentView(card);
-        Window w = dlg.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x00000000));
-            w.setGravity(Gravity.CENTER);
-            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            w.setDimAmount(0.45f);
-            w.setLayout((int) (act.getResources().getDisplayMetrics().widthPixels * 0.86f),
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-        }
+        // v2.03：窗口参数 + 进出场动画统一走 Motion.panel。
+        // 诊断卡没有专属触发格子（悬浮球/长按菜单都能进来），
+        // anchor 传 null 退化为居中缩放。
+        final Dialog dlg = Motion.panel(act, card, 0.86f, 0f, null);
+        final Window dw = dlg.getWindow();
         View.OnClickListener close = new View.OnClickListener() {
-            @Override public void onClick(View v) { dlg.dismiss(); }
+            @Override public void onClick(View v) {
+                // 先播出场动画，结束后才真正 dismiss。
+                Motion.closePanel(dlg, card, null, dw);
+            }
         };
         x.setOnClickListener(close);
         closeBtn.setOnClickListener(close);
-        dlg.show();
     }
 
     /** 非 Activity 场景的兜底弹窗（原实现）。 */
@@ -229,7 +224,7 @@ public final class DiagUi {
         ScrollView sv = new ScrollView(ctx);
         sv.addView(tv);
 
-        new AlertDialog.Builder(ctx)
+        new AlertDialog.Builder(Motion.dialogTheme(ctx))
             .setTitle("aplm下载 · 运行诊断")
             .setView(sv)
             .setPositiveButton("关闭", null)

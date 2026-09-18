@@ -97,6 +97,16 @@ public class AwemeHook {
      * 所以"谁的时刻新用谁"能把照片选出来，而无条件优先 playingId 不能。
      */
     private static volatile long lastSeenAt;
+
+    /**
+     * v2.05：下载时刻的判据快照，写进诊断。
+     *
+     * 为什么要它：用户下载时机随机（可能刚看 5 秒，也可能看完）。
+     * 只有把"那一刻 playingId 与 lastSeen 各是什么值、是否一致"
+     * 记下来，才能分辨问题是"信号已分叉但被误采信"还是
+     * "两个信号都还没修正"—— 两者的修法完全不同。
+     */
+    static volatile String snapshot = "-";
     /** 每条 aweme 最后被 getter 触碰的时刻，key 与 CACHE 一致。诊断要按此排序。 */
     private static final Map<String, Long> TOUCH =
         Collections.synchronizedMap(new LinkedHashMap<String, Long>(24, 0.75f, true) {
@@ -317,6 +327,12 @@ public class AwemeHook {
         return CACHE.get(bestKey);
     }
 
+    /** video_id 缩写，只留尾部 12 位，诊断可读。 */
+    static String shortVid(String v) {
+        if (v == null) return "-";
+        return v.length() <= 12 ? v : "\u2026" + v.substring(v.length() - 12);
+    }
+
     private static Object pickCurrent() {
         // v1.83：面板时间窗优先。
         //
@@ -359,22 +375,53 @@ public class AwemeHook {
             long age = (at > 0) ? (System.currentTimeMillis() - at) : Long.MAX_VALUE;
             Object hit = CACHE.get(playing);
             if (hit != null && age <= 10000L) {
-                Diag.pickReason = "playingId 命中（" + (age / 1000) + "s 前）";
-                return hit;
-            }
-            if (hit != null) {
+                // v2.05：与 lastSeen 的 video_id 交叉验证。
+                //
+                // playingId 有一个已知毛病：抖音在**预加载/准备**下一条时也会
+                // 调同一个 setter，于是它记的是"最近写入"而非"正在播"。
+                // 用户可能刚打开视频不到 5 秒就点下载，此时 playingId 可能
+                // 还没修正成当前作品。
+                //
+                // lastSeen 是"真的被渲染过"的那条，两者独立。若它们的
+                // video_id 不一致，认为 playingId 被预加载污染，不采信它、
+                // 退回 lastSeen（方案 A：不猜测、不延迟，保住操作手感）。
+                //
+                // 注意：两者一致时**不能**证明正确 —— 刚打开视频的瞬间
+                // 可能双双还是旧值。所以下面同步打一条快照诊断，复测时
+                // 直接看得出属于哪种情形。
+                String seenVid = lastSeen != null ? AwemeModel.videoId(lastSeen) : null;
+                boolean conflict = (seenVid != null && !seenVid.equals(playing));
+                snapshot = "playing=" + shortVid(playing) + " age=" + (age / 1000) + "s"
+                         + " | lastSeen=" + (seenVid == null ? "-" : shortVid(seenVid))
+                         + " | 冲突=" + (conflict ? "是" : "否");
+                if (conflict) {
+                    Diag.pickReason = "playingId 与 lastSeen 的 video_id 冲突 → 退回 lastSeen";
+                } else {
+                    Diag.pickReason = "playingId 命中（" + (age / 1000) + "s 前）";
+                    return hit;
+                }
+            } else if (hit != null) {
                 Diag.pickReason = "playingId 过旧 " + (age / 1000) + "s，跳过";
+                snapshot = "playing=" + shortVid(playing) + " age=" + (age / 1000) + "s"
+                         + " | lastSeen=" + (lastSeen == null ? "-" : shortVid(AwemeModel.videoId(lastSeen)))
+                         + " | 冲突=- | 结果=过旧跳过";
+            } else {
+                snapshot = "playing=" + shortVid(playing) + " | CACHE 未命中 | 结果=退化";
             }
+        } else {
+            snapshot = "playing=（未写入）| 结果=退化";
         }
 
         Object cur = lastSeen;
         if (cur != null) {
             Diag.pickReason = PANEL_OPEN_AT > 0 ? "lastSeen（时间窗与播放器均落空）"
                                                 : "lastSeen（未开面板）";
+            snapshot = snapshot + " | 结果=lastSeen";
             return cur;
         }
 
         Diag.pickReason = "无任何候选";
+        snapshot = snapshot + " | 结果=无候选";
         return null;
     }
 
@@ -983,7 +1030,8 @@ public class AwemeHook {
                     String[] opts = new String[list.size() + 1];
                     for (int i = 0; i < list.size(); i++) opts[i] = "照片 " + (i + 1);
                     opts[list.size()] = "全部";
-                    new android.app.AlertDialog.Builder(act)
+                    new android.app.AlertDialog.Builder(
+                            com.aplm123.dl.ui.Motion.dialogTheme(act))
                         .setTitle("选择照片")
                         .setItems(opts, new android.content.DialogInterface.OnClickListener() {
                             @Override public void onClick(android.content.DialogInterface d, int w) {
@@ -1006,6 +1054,23 @@ public class AwemeHook {
             }
         });
     }
+
+    /**
+     * v2.03：点开面板的那个格子，供卡片做缩放锚点。
+     *
+     * 用户要的是"点作品信息就从作品信息那个按键弹出来"，所以动画
+     * 需要一个"从哪长出来"的原点。SharePanelHook 在格子 click 里赋值。
+     *
+     * 为什么用 static 字段而不传参：Actions.Item 的 action 是
+     * Runnable（void run()），加参数要改 7 个功能项定义 + 全部调用点。
+     * 只在主线程点击瞬间写、主线程开面板时读，无并发问题。
+     *
+     * ⚠️ 注意与上面的 panelAnchor 区分：那个是**面板窗口根**
+     * （WeakReference，给原生下载路径挂进度球用）；
+     * 这个是**被点击的格子**。两者生命周期与用途都不同，
+     * 曾因重名被误覆盖，v2.03 起彻底分开命名。
+     */
+    public static volatile View triggerView;
 
     /**
      * 从任意 Context 解析出 Activity。

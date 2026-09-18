@@ -156,6 +156,10 @@ public final class SettingsSheet {
                     (int) (act.getResources().getDisplayMetrics().heightPixels * 0.78f));
         }
         dlg.show();
+        // v2.03：接上进出场动画。贴底 sheet 的 pivot 固定在下缘中心
+        //（从屏幕底部"升起"），不用触发按钮坐标 —— 贴底从按钮位置缩放
+        // 会显得卡片在水平方向乱窜，反而怪。
+        Motion.bindSheet(root, dlg.getWindow(), scroll);
     }
 
     /** MIUI 修复开关：写系统属性，system_server 下次启动时读取。 */
