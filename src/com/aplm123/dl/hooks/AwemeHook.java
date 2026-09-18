@@ -259,23 +259,7 @@ public class AwemeHook {
      * v1.11 修好播放器 hook 之前 playingId 是空的、走 lastSeen 兜底，
      * 修好之后反而稳定返回陈旧的视频。修一个 bug 引入的回归。
      *
-     * 改为按**时刻新旧**决定：
-     *   - 播放器时刻更新  → 视频在播，用 playingId 命中的那条
-     *   - getter 时刻更新 → 照片/图集（无播放器活动），用 lastSeen
-     * 容差 GRACE_MS：视频场景下 getter 与播放器几乎同时活动，
-     * 若不给容差会因毫秒级抖动误判成照片。取播放器优先。
      */
-    private static final long GRACE_MS = 1500L;
-
-    /**
-     * 播放器 id 的新鲜度窗口。
-     *
-     * 刷视频时从看到画面到点下载通常几秒内完成；超过窗口说明 playingId
-     * 是更早的写入（预加载下一条留下的），不足以代表屏幕上那条。
-     * 取 12s：比正常操作慢一拍仍能命中，又不至于把预加载的残留算进来。
-     */
-    private static final long PLAY_FRESH_MS = 12000L;
-
     /** 给方案 A 用：当前作品的干净地址来源。 */
     static Object currentForSwap() {
         return pickCurrent();
@@ -348,9 +332,25 @@ public class AwemeHook {
             Diag.pickReason = "面板时间窗内无触碰，退化";
         }
 
+        // v1.93：加一层「最活跃 id」兜底。
+        //
+        // 面板时间窗取「窗口内时刻最新的一条」，但宿主边刷边预取 ——
+        // 预加载若发生在面板打开之后仍可能混入。
+        // mostActiveId 改用触碰次数：正在播的会被反复引用（缓冲、seek、
+        // 埋点都会重新 set 同一个 id），预加载扫过的写完就安静。
+        // 30s 窗口覆盖正常「看到画面 → 点下载」的操作时长。
+        String activeId = PlayerTracker.mostActiveId(30000L);
+        if (activeId != null) {
+            Object hit = CACHE.get(activeId);
+            if (hit != null) {
+                Diag.pickReason = "最活跃 id 命中";
+                return hit;
+            }
+        }
+
         Object cur = lastSeen;
         if (cur != null) {
-            Diag.pickReason = PANEL_OPEN_AT > 0 ? "lastSeen（时间窗落空）"
+            Diag.pickReason = PANEL_OPEN_AT > 0 ? "lastSeen（时间窗与活跃度均落空）"
                                                 : "lastSeen（未开面板）";
             return cur;
         }
@@ -358,15 +358,6 @@ public class AwemeHook {
         Diag.pickReason = "无任何候选";
         return null;
     }
-
-    /**
-     * 用播放器正在播的地址反查作品。
-     *
-     * 比对用「主机 + 路径」而非全等：CDN 地址带大量时效参数（bt / l / rc /
-     * x-expires），同一条视频在不同时刻拿到的完整串不同，全等比对永远失败。
-     *
-     * @return 命中的作品；无地址或无命中返回 null
-     */
 
     /**
      * CACHE 全量清单，给诊断用。
