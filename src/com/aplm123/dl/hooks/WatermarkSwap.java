@@ -485,13 +485,25 @@ public final class WatermarkSwap {
         return null;
     }
 
+    /** 最近一次 fetchClean 失败的原因，写进诊断报告。 */
+    static volatile String cleanErr = "-";
+
     private static byte[] fetchClean(String url) {
         byte[] b = FETCHED.get(url);
         if (b != null) return b;
         try {
             b = com.aplm123.dl.util.Media.fetch(url, Hosts.current().referer);
             if (b != null) FETCHED.put(url, b);
-        } catch (Throwable t) { return null; }
+        } catch (Throwable t) {
+            // v1.96：原来这里直接 return null，异常被完全吞掉 ——
+            // 日志只有「取干净字节失败」，看不到是 403 还是超时还是别的。
+            // 而这条失败直接导致水印没被覆写掉。先把原因记下来。
+            cleanErr = t.getClass().getSimpleName()
+                    + (t.getMessage() == null ? "" : ": " + t.getMessage());
+            XposedBridge.log(TAG + ": fetchClean failed " + cleanErr
+                    + " url=" + cut(url));
+            return null;
+        }
         return b;
     }
 
@@ -728,6 +740,7 @@ public final class WatermarkSwap {
         r.put("待覆写目标", targets + " 个（累计登记 " + registered + "）");
         r.put("视频地址来源", com.aplm123.dl.hooks.AwemeModel.videoFrom);
         r.put("已覆写", swapped + " 次");
+        r.put("fetchClean 失败原因", cleanErr);
         r.put("跳过", skipped + " 次 · " + lastFail);
         r.put("跳过明细", SKIP_LOG.length() == 0 ? "（无）" : SKIP_LOG.toString());
         r.put("当前作品", curVid + " 图集 " + curImages + " 张");
