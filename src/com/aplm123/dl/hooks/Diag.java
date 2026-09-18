@@ -37,7 +37,7 @@ public final class Diag {
      * PackageInfo（Android 11+ 包可见性限制），只能编译期写死。
      * build.sh 会核对这里与 Manifest 是否一致，不一致直接拒绝出包。
      */
-    public static final String MODULE_VERSION = "1.90";
+    public static final String MODULE_VERSION = "1.92";
     public static final String MODULE_PACKAGE = "com.aplm123.dl";
 
     /** 模块被加载进宿主的时刻，用来判断"这份诊断是本次启动的吗"。 */
@@ -358,6 +358,13 @@ section(b, "作品缓存清单（分辨照片是否入缓存）", cacheRows());
         try {
             String tr = PlayerTracker.traceText();
             r.put("playingId 写入轨迹", tr);
+        // v1.91：触碰次数明细。用于判定「正在播」与「预加载扫过」——
+        // 正在播的会被反复 set（缓冲/seek/埋点），预加载写完就安静。
+        try {
+            r.put("触碰次数", PlayerTracker.touchStats());
+        } catch (Throwable t) {
+            r.put("触碰次数", "读取失败 " + t);
+        }
         } catch (Throwable t) {
             r.put("playingId 写入轨迹", "读取失败 " + t);
         }

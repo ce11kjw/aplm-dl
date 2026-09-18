@@ -122,7 +122,24 @@ public final class UrlUtil {
         if (k == null) return null;
         int us = k.indexOf('_');
         String id = (us > 0) ? k.substring(0, us) : k;
-        return id.isEmpty() ? null : id;
+        // v1.91：加形状校验。
+        // 真机日志出现过 k=7669539365831461639…（首位是 item_id 而非
+        // video_id），原来只看非空就返回，于是假 id 进了 playingId。
+        // 合法 videoId：v 开头 + 20~64 位字母数字（实测 32 位）。
+        return looksLikeVideoId(id) ? id : null;
+    }
+
+    /** videoId 形状：v 开头，其余全字母数字，长度 20~64（实测 32）。 */
+    public static boolean looksLikeVideoId(String s) {
+        if (s == null || s.length() < 20 || s.length() > 64) return false;
+        if (s.charAt(0) != 'v') return false;
+        for (int i = 1; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

@@ -74,6 +74,17 @@ public final class SharePanelHook {
     private static final WeakHashMap<View, Boolean> DONE = new WeakHashMap<>();
 
     /**
+     * 已成功注入过的窗口根。
+     *
+     * 与 DONE 的区别：DONE 记录「检查过」，本表记录「注入成功」。
+     * hook 阶段只能查本表 —— DONE 是 inspect 成功后才有值，
+     * 在 hook 里查会永远为空，把首次挂载也挡掉，面板就识别不出来。
+     */
+    private static final java.util.Set<View> INJECTED =
+            java.util.Collections.newSetFromMap(
+                    new WeakHashMap<View, Boolean>());
+
+    /**
      * 面板配色。两套——
      * 拖到底部的分享面板在亮色与深色主题下背景差很大，
      * 写死近黑色文字在深色面板上基本看不见。运行时采样背景后选。
@@ -92,10 +103,35 @@ public final class SharePanelHook {
         installed = true;
         XposedBridge.hookAllMethods(View.class, "onAttachedToWindow", new XC_MethodHook() {
             @Override protected void afterHookedMethod(MethodHookParam param) {
+                // v1.92：三层同步过滤，把绝大多数 View 挡在投递之前。
+                //
+                // 原来只有 L1，等于没过滤 —— 列表滚动时每个挂载的 ViewGroup
+                // 都会投递 2 条主线程消息（立即 + 180ms），刷视频时消息队列
+                // 被刷爆。这些判断必须在回调内同步完成；放进 inspect() 无效，
+                // 那时消息已投递、主线程已白跑一趟。
+
+                // L1 类型：只关心容器
                 if (!(param.thisObject instanceof ViewGroup)) return;
                 final ViewGroup group = (ViewGroup) param.thisObject;
+
+                // L2 尺寸与结构：0 尺寸 / 不可见 / 子视图不足 2 个直接丢
+                try {
+                    if (!group.isShown()) return;
+                    if (group.getWidth() == 0 || group.getHeight() == 0) return;
+                    if (group.getChildCount() < 2) return;
+                } catch (Throwable ignored) {
+                    return;
+                }
+
+                // L3 已注入过的窗口根直接丢（用 INJECTED，不能用 DONE）
+                try {
+                    View r = group.getRootView();
+                    if (r != null && INJECTED.contains(r)) return;
+                } catch (Throwable ignored) { }
+
                 // 面板内容常常是异步填充的，attach 当时子树还是空的，
                 // 所以立刻查一次 + 延迟再查一次。
+                // 经三层过滤后走到这里的是极少数候选，投递成本可接受。
                 MAIN.post(new Runnable() {
                     @Override public void run() { inspect(group); }
                 });
@@ -161,7 +197,10 @@ public final class SharePanelHook {
                 });
             }
             synchronized (DONE) {
-                if (root != null) DONE.put(root, Boolean.TRUE);
+                if (root != null) {
+                    DONE.put(root, Boolean.TRUE);
+                    INJECTED.add(root);      // 供 hook 阶段的 L3 过滤
+                }
             }
             Diag.rowInjected();
             XposedBridge.log(TAG + ": save row added to " + group.getClass().getName());

@@ -344,16 +344,99 @@ final class PlayerTracker {
         }
     }
 
-    /** 统一的 playingId 写入口，附轨迹。 */
+    /**
+     * 统一的 playingId 写入口：校验 + 轨迹 + 触碰累计。
+     *
+     * v1.91 加两道：
+     *   1. 形状校验 —— 真机日志出现过 [mdl] 7669539365831461639（纯数字），
+     *      是 item_id 被当成 videoId。不校验就会污染判据。
+     *   2. 触碰累计 —— 记录每个 id 被写入的次数与最近时刻，供
+     *      mostActiveId() 区分「正在播」与「预加载扫过」。
+     */
     private static void setPlayingId(String id, String src) {
+        if (!UrlUtil.looksLikeVideoId(id)) {
+            // 非法 id 不进 playingId，但留轨迹便于事后排查
+            PLAY_TRACE.add(System.currentTimeMillis(), -2, src + "!非法", String.valueOf(id));
+            return;
+        }
         long now = System.currentTimeMillis();
         long gap = (playingAt == 0) ? -1 : (now - lastWriteAt);
         lastWriteAt = now;
         playingId = id;
         playingAt = now;
         Diag.playingId = id;
-        // 轨迹：保留最近 24 条，形如 "12:03:45.123 +820ms url abc123"
+
+        synchronized (TOUCH_COUNT) {
+            Integer c = TOUCH_COUNT.get(id);
+            TOUCH_COUNT.put(id, (c == null ? 0 : c) + 1);
+            TOUCH_LAST.put(id, now);
+            // 限制规模，避免长时间运行后无限增长
+            if (TOUCH_COUNT.size() > 64) {
+                java.util.Iterator<java.util.Map.Entry<String, Integer>> it =
+                        TOUCH_COUNT.entrySet().iterator();
+                if (it.hasNext()) { it.next(); it.remove(); }
+            }
+        }
+
         PLAY_TRACE.add(now, gap, src, id);
+    }
+
+    /** 每个 id 被 set 的累计次数。 */
+    private static final java.util.Map<String, Integer> TOUCH_COUNT =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    /** 每个 id 最后一次被 set 的时刻。 */
+    private static final java.util.Map<String, Long> TOUCH_LAST =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * 时间窗内被触碰次数最多的 id —— 用来区分「正在播」与「预加载扫过」。
+     *
+     * 依据：正在播放的那条会被反复引用（缓冲、seek、埋点都会重新 set
+     * 同一个 id），而预加载的下一条写完就安静了。真机轨迹里相邻写入
+     * 间隔一度降到 1 秒，正是宿主批量准备后续作品的痕迹。
+     *
+     * @param windowMs 只看这个时间窗内的触碰；<=0 表示不限
+     * @return 最活跃的 id；没有记录返回 null
+     */
+    static String mostActiveId(long windowMs) {
+        long now = System.currentTimeMillis();
+        String best = null;
+        int bestN = 0;
+        synchronized (TOUCH_COUNT) {
+            for (java.util.Map.Entry<String, Integer> e : TOUCH_COUNT.entrySet()) {
+                Long last = TOUCH_LAST.get(e.getKey());
+                if (windowMs > 0 && (last == null || now - last > windowMs)) continue;
+                int n = e.getValue() == null ? 0 : e.getValue();
+                if (n > bestN) { bestN = n; best = e.getKey(); }
+            }
+        }
+        return best;
+    }
+
+    /** 触碰次数明细，写进诊断报告。 */
+    static String touchStats() {
+        StringBuilder b = new StringBuilder();
+        long now = System.currentTimeMillis();
+        synchronized (TOUCH_COUNT) {
+            java.util.List<java.util.Map.Entry<String, Integer>> list =
+                    new java.util.ArrayList<>(TOUCH_COUNT.entrySet());
+            java.util.Collections.sort(list,
+                    new java.util.Comparator<java.util.Map.Entry<String, Integer>>() {
+                @Override public int compare(java.util.Map.Entry<String, Integer> a,
+                                             java.util.Map.Entry<String, Integer> c) {
+                    return (c.getValue() == null ? 0 : c.getValue())
+                         - (a.getValue() == null ? 0 : a.getValue());
+                }
+            });
+            for (int i = 0; i < list.size() && i < 8; i++) {
+                java.util.Map.Entry<String, Integer> e = list.get(i);
+                Long last = TOUCH_LAST.get(e.getKey());
+                long age = last == null ? -1 : (now - last) / 1000;
+                b.append(e.getKey()).append(" × ").append(e.getValue())
+                 .append("  (最近 ").append(age).append("s 前)\n");
+            }
+        }
+        return b.length() == 0 ? "(无)" : b.toString().trim();
     }
 
     /** 正在播放的 videoId；拿不到返回 null。 */
