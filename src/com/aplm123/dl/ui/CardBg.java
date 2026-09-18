@@ -40,7 +40,7 @@ import android.graphics.drawable.Drawable;
  *   而 QualitySheet/VideoInfoSheet 传的 cBg/sBg 也是局部变量，三者可能不一致。
  *   这里直接从实际底色 color 的亮度反推，保证渐变方向永远正确。
  */
-final class CardBg extends Drawable {
+public final class CardBg extends Drawable {
 
     /** 棱线 inset。 */
     private static final float EDGE_DP   = 0.8f;
@@ -88,7 +88,7 @@ final class CardBg extends Drawable {
     /** 由底色亮度判定，不信调用方。 */
     private final boolean dark;
 
-    CardBg(Context ctx, int color, float radiusDp) {
+    public CardBg(Context ctx, int color, float radiusDp) {
         this.ctx = ctx;
         this.color = color;
         this.radiusDp = radiusDp;

@@ -29,6 +29,7 @@ import androidx.constraintlayout.widget.ConstraintLayout;
 import com.aplm123.dl.FeatureRegistry;
 import com.aplm123.dl.PlatformRegistry;
 import com.aplm123.dl.hooks.Hosts;
+import com.aplm123.dl.ui.Theme;
 import com.aplm123.dl.store.Config;
 import com.aplm123.dl.store.Ward;
 
@@ -77,6 +78,8 @@ public final class MainActivity extends Activity {
     LinearLayout switchColumn;
     LinearLayout listColumn;
 
+    AppSkin skin;
+
     Switch masterSwitch;
     FrameLayout listHolder;
 
@@ -105,7 +108,7 @@ public final class MainActivity extends Activity {
 
     static {
         for (FeatureRegistry.Feature f : FeatureRegistry.ALL) {
-            CARDS.add(new FeatureCard(f.id, f.name, f.summary, Palette.ACCENT));
+            CARDS.add(new FeatureCard(f.id, f.name, f.summary, Theme.ACCENT));
         }
     }
 
@@ -114,12 +117,21 @@ public final class MainActivity extends Activity {
     @Override
     public void onCreate(Bundle saved) {
         super.onCreate(saved);
+        skin = new AppSkin(this);
         registry = MainApp.registry();
         carouselMode = Palette.MODE_CAROUSEL.equals(listMode());
-        accentColor = Palette.ACCENT;
+        accentColor = Theme.ACCENT;
         cardWidth = dp(160);
         setContentView(build());
         refreshAll();
+
+        // v2.06 进场动画：与宿主内浮层同一套 Motion。
+        // 无触发按钮 -> anchor 传 null，Motion 内部退化为从页面中心放大淡入。
+        try {
+            com.aplm123.dl.ui.Motion.in(rootColumn, null, null);
+        } catch (Throwable ignored) {
+            // 动画失败不影响功能；Motion 内部也会兜底把 alpha/scale 复位
+        }
     }
 
     @Override
@@ -202,23 +214,23 @@ public final class MainActivity extends Activity {
     // ===== virtual：背景工厂（4 + 1 = 5 个 ()GradientDrawable + 1 个 (I)GradientDrawable + 1 个 ()StateListDrawable）=====
 
     public GradientDrawable cardBackground() {
-        return rounded(Palette.CARD, dpf(16), null, 0);
+        return rounded(skin.card(), dpf(16), null, 0);
     }
 
     public GradientDrawable highlightBackground() {
-        return rounded(Palette.CARD_HI, dpf(16), Integer.valueOf(Palette.ACCENT), dp(1));
+        return rounded(skin.cardHi(), dpf(16), Integer.valueOf(Theme.ACCENT), dp(1));
     }
 
     public GradientDrawable pillBackground() {
-        return rounded(mix(Palette.CARD, Palette.ACCENT, 0.18f), dpf(999), null, 0);
+        return rounded(mix(skin.card(), Theme.ACCENT, 0.18f), dpf(999), null, 0);
     }
 
     public GradientDrawable dividerBackground() {
-        return rounded(Palette.DIVIDER, dpf(1), null, 0);
+        return rounded(skin.divider(), dpf(1), null, 0);
     }
 
     public GradientDrawable tintedBackground(int color) {
-        return rounded(mix(Palette.CARD, color, 0.25f), dpf(14), Integer.valueOf(color), dp(1));
+        return rounded(mix(skin.card(), color, 0.25f), dpf(14), Integer.valueOf(color), dp(1));
     }
 
     public GradientDrawable barBackground(int color) {
@@ -238,7 +250,7 @@ public final class MainActivity extends Activity {
         TextView t = new TextView(ctx);
         t.setText(text);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, size);
-        t.setTextColor(Palette.TEXT_MAIN);
+        t.setTextColor(skin.text());
         t.setTypeface(Typeface.DEFAULT, bold ? Typeface.BOLD : Typeface.NORMAL);
         t.setGravity(Gravity.CENTER_VERTICAL);
         return t;
@@ -251,7 +263,7 @@ public final class MainActivity extends Activity {
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, size);
         if (background != null) {
             t.setBackground(rounded(background.intValue(), dpf(10), null, 0));
-            t.setTextColor(luminance(background.intValue()) > 0.5d ? Color.BLACK : Palette.TEXT_MAIN);
+            t.setTextColor(luminance(background.intValue()) > 0.5d ? Color.BLACK : skin.text());
             int pad = dp(8);
             t.setPadding(pad, dp(4), pad, dp(4));
         } else {
@@ -273,7 +285,7 @@ public final class MainActivity extends Activity {
         row.setClickable(true);
         row.addView(makeTitle(this, title, true, 16));
         if (subtitle != null && !subtitle.isEmpty()) {
-            row.addView(makeBody(this, subtitle, 12, Palette.TEXT_SUB, null, false));
+            row.addView(makeBody(this, subtitle, 12, skin.textSub(), null, false));
         }
         row.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { onCardClicked(card); }
@@ -329,13 +341,13 @@ public final class MainActivity extends Activity {
     }
 
     public int qualityLabelColor(boolean small) {
-        return small ? Palette.WARN : Palette.ACCENT;
+        return small ? skin.warn() : Theme.ACCENT;
     }
 
     public int[] accentRamp() {
         return new int[]{
-                mix(Palette.BG, accentColor, 0.25f),
-                mix(Palette.BG, accentColor, 0.55f),
+                mix(skin.bg(), accentColor, 0.25f),
+                mix(skin.bg(), accentColor, 0.55f),
                 accentColor
         };
     }
@@ -411,13 +423,13 @@ public final class MainActivity extends Activity {
         }
         boolean ok = !installed.isEmpty();
         setStatus(ok ? "模块已就绪" : "未检测到宿主",
-                ok ? Color.BLACK : Palette.TEXT_MAIN,
-                ok ? Palette.ACCENT : Palette.DANGER);
+                ok ? Color.BLACK : skin.text(),
+                ok ? Theme.ACCENT : skin.danger());
     }
 
     public void refreshSwitchArea() {
         if (switchCard != null) {
-            switchCard.setCardBackgroundColor(isMasterEnabled() ? Palette.CARD_HI : Palette.CARD);
+            switchCard.setCardBackgroundColor(isMasterEnabled() ? skin.cardHi() : skin.card());
         }
     }
 
@@ -556,7 +568,7 @@ public final class MainActivity extends Activity {
     private View build() {
         rootColumn = new LinearLayout(this);
         rootColumn.setOrientation(LinearLayout.VERTICAL);
-        rootColumn.setBackgroundColor(Palette.BG);
+        rootColumn.setBackgroundColor(skin.bg());
         rootColumn.setPadding(dp(18), dp(26), dp(18), dp(20));
         rootColumn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { onRootClicked(v); }
@@ -569,7 +581,7 @@ public final class MainActivity extends Activity {
 
         titleText = makeTitle(this, "aplm下载", true, 28);
         rootColumn.addView(titleText);
-        subtitleText = makeBody(this, "", 13, Palette.TEXT_SUB, null, false);
+        subtitleText = makeBody(this, "", 13, skin.textSub(), null, false);
         rootColumn.addView(subtitleText);
 
         headerDivider = new View(this); headerDivider.setBackground(dividerBackground());
@@ -577,9 +589,10 @@ public final class MainActivity extends Activity {
 
         // 状态卡
         statusCard = new CustomCardView(this);
-        statusCard.setRadius(dpf(16));
-        statusCard.setCardBackgroundColor(Palette.CARD);
-        statusCard.setCardElevation(dpf(2));
+        statusCard.setRadius(skin.dpf(Theme.R_CARD));
+        statusCard.setCardBackgroundColor(Color.TRANSPARENT);
+        statusCard.setCardElevation(0f);
+        statusCard.setBackground(skin.floatingCard());
         // CardView 默认 preventCornerOverlap=true，会按 (1-cos45°)×radius ≈ 4.7dp 给内容
         // 额外加一层 padding。三张卡都关掉，卡内缩进就只由 pad 决定，不再叠加隐形量。
         statusCard.setPreventCornerOverlap(false);
@@ -589,19 +602,19 @@ public final class MainActivity extends Activity {
         statusColumn.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(14);
         statusColumn.setPadding(pad, pad, pad, pad);
-        stateText = makeBody(this, "", 13, Palette.TEXT_MAIN, Integer.valueOf(Palette.ACCENT), true);
+        stateText = makeBody(this, "", 13, skin.text(), Integer.valueOf(Theme.ACCENT), true);
         // 带背景的状态药丸：LinearLayout 竖向的默认 LayoutParams 是 MATCH_PARENT×WRAP_CONTENT，
         // 不改的话绿底色块会横贯整行，看着像 banner 而不是标签。
         statusColumn.addView(stateText, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
-        hostCountText = makeBody(this, "", 13, Palette.TEXT_SUB, null, false);
+        hostCountText = makeBody(this, "", 13, skin.textSub(), null, false);
         statusColumn.addView(hostCountText);
-        hostListText = makeBody(this, "", 12, Palette.TEXT_SUB, null, false);
+        hostListText = makeBody(this, "", 12, skin.textSub(), null, false);
         statusColumn.addView(hostListText);
         statusDivider = new View(this); statusDivider.setBackground(dividerBackground());
         statusColumn.addView(statusDivider, dividerLp());
-        wardCountText = makeBody(this, "", 13, Palette.TEXT_SUB, null, false);
+        wardCountText = makeBody(this, "", 13, skin.textSub(), null, false);
         statusColumn.addView(wardCountText);
         wardProgress = new ProgressParticleView(this);
         statusColumn.addView(wardProgress,
@@ -616,9 +629,10 @@ public final class MainActivity extends Activity {
 
         // 开关卡
         switchCard = new CustomCardView(this);
-        switchCard.setRadius(dpf(16));
-        switchCard.setCardBackgroundColor(Palette.CARD);
-        switchCard.setCardElevation(dpf(2));
+        switchCard.setRadius(skin.dpf(Theme.R_CARD));
+        switchCard.setCardBackgroundColor(Color.TRANSPARENT);
+        switchCard.setCardElevation(0f);
+        switchCard.setBackground(skin.floatingCard());
         switchCard.setPreventCornerOverlap(false);
         switchCard.setUseCompatPadding(false);
         switchColumn = new LinearLayout(this);
@@ -630,6 +644,7 @@ public final class MainActivity extends Activity {
         switchRow.addView(makeTitle(this, "分享面板保存按钮", false, 15),
                 new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         masterSwitch = new Switch(this);
+        skin.tintSwitch(masterSwitch);
         masterSwitch.setChecked(isMasterEnabled());
         masterSwitch.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -640,7 +655,7 @@ public final class MainActivity extends Activity {
         switchColumn.addView(switchRow);
         switchDivider = new View(this); switchDivider.setBackground(dividerBackground());
         switchColumn.addView(switchDivider, dividerLp());
-        qualityText = makeBody(this, "", 13, Palette.ACCENT, null, false);
+        qualityText = makeBody(this, "", 13, Theme.ACCENT, null, false);
         qualityText.setClickable(true);
         qualityText.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -659,9 +674,10 @@ public final class MainActivity extends Activity {
 
         // 功能列表卡
         listCard = new CustomCardView(this);
-        listCard.setRadius(dpf(16));
-        listCard.setCardBackgroundColor(Palette.CARD);
-        listCard.setCardElevation(dpf(2));
+        listCard.setRadius(skin.dpf(Theme.R_CARD));
+        listCard.setCardBackgroundColor(Color.TRANSPARENT);
+        listCard.setCardElevation(0f);
+        listCard.setBackground(skin.floatingCard());
         listCard.setPreventCornerOverlap(false);
         listCard.setUseCompatPadding(false);
         listColumn = new LinearLayout(this);
@@ -684,11 +700,11 @@ public final class MainActivity extends Activity {
 
         listDivider = new View(this); listDivider.setBackground(dividerBackground());
         rootColumn.addView(listDivider, dividerLp());
-        versionText = makeBody(this, "", 12, Palette.TEXT_SUB, null, false);
+        versionText = makeBody(this, "", 12, skin.textSub(), null, false);
         rootColumn.addView(versionText);
         footerDivider = new View(this); footerDivider.setBackground(dividerBackground());
         rootColumn.addView(footerDivider, dividerLp());
-        footerText = makeBody(this, "", 12, Palette.TEXT_DIM, null, false);
+        footerText = makeBody(this, "", 12, skin.textDim(), null, false);
         rootColumn.addView(footerText);
 
         ScrollView scroll = new ScrollView(this);

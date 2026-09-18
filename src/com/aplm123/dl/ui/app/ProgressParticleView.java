@@ -10,6 +10,8 @@ import android.graphics.Shader;
 import android.util.AttributeSet;
 import android.view.View;
 
+import com.aplm123.dl.ui.Theme;
+
 /**
  * 下载进度条：轨道 + 前端发光粒子。
  *
@@ -49,8 +51,8 @@ public final class ProgressParticleView extends View {
     boolean hasVisibleTip;
     boolean attached;
 
-    int trackColor = Palette.TRACK;
-    int tipColor = Palette.ACCENT;
+    int trackColor;
+    int tipColor;
     int trackHeight;
 
     /** 对齐 参考实现 的自有类型字段，绘制不用它。 */
@@ -63,6 +65,10 @@ public final class ProgressParticleView extends View {
     public ProgressParticleView(Context context, AttributeSet attrs) {
         super(context, attrs);
         float density = getResources().getDisplayMetrics().density;
+        // 配色统一走 Theme：轨道用 chip（极淡当前色），粒子用强调色
+        Theme th = Theme.of(context);
+        trackColor = th.chip;
+        tipColor = Theme.ACCENT;
         trackHeight = (int) (DEFAULT_TRACK_HEIGHT_DP * density + .5f);
         tipRadius = 4f * density;
         glowRadius = 10f * density;
