@@ -120,6 +120,15 @@ public final class SharePanelHook {
         if (!isSharePanel(group)) return;
         Diag.panelMatched(group.getClass().getName());
 
+        // v1.83：记录面板打开时刻，供 AwemeHook.pickCurrent 做时间窗过滤。
+        // 放在这里（而非注入之后）：inspect 会跑两次，DONE 判定才是
+        // 「首次识别」的唯一时机，记早了会把窗口推到渲染之后。
+        synchronized (DONE) {
+            if (root == null || !DONE.containsKey(root)) {
+                AwemeHook.markPanelOpen();
+            }
+        }
+
         try {
             // v1.63 回到 v1.57 的结构：不注入下载格、不接管原生按钮 ——
             // 用户实测那版图片与视频都干净。这里只检测那一行在不在（写进诊断），
@@ -128,7 +137,18 @@ public final class SharePanelHook {
             Diag.nativeDownload = has ? "有（走原生，我们覆写）"
                     : "缺失（作者关了下载权限）";
 
-            addRow(group, createSaveRow(group));
+            View saveRow = createSaveRow(group);
+            addRow(group, saveRow);
+            // 面板销毁时清掉时间窗，避免它漂到面板关闭后的其他作品。
+            if (saveRow != null) {
+                saveRow.addOnAttachStateChangeListener(
+                        new View.OnAttachStateChangeListener() {
+                    @Override public void onViewAttachedToWindow(View v) { }
+                    @Override public void onViewDetachedFromWindow(View v) {
+                        AwemeHook.clearSnapshot();
+                    }
+                });
+            }
             synchronized (DONE) {
                 if (root != null) DONE.put(root, Boolean.TRUE);
             }

@@ -21,6 +21,7 @@ import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
 import de.robv.android.xposed.callbacks.XC_LoadPackage;
 
+import com.aplm123.dl.util.UrlUtil;
 import com.aplm123.dl.util.Media;
 import com.aplm123.dl.util.FloatBall;
 import com.aplm123.dl.util.Progress;
@@ -76,6 +77,19 @@ public class AwemeHook {
         });
     /** 播放器 hook 失败时的退路：最后见到的那条 */
     private static volatile Object lastSeen;
+
+    /**
+     * 分享面板打开时刻。
+     *
+     * 为什么记时刻而不是记对象：面板挂载那一刻宿主可能还没渲染当前
+     * 作品，取到的对象仍是预加载留下的下一条，冻结反而固化错误。
+     * 记时刻之后用「此后被触碰的作品」作候选 —— 当前作品的数据是
+     * 面板为渲染才读的，时刻必然晚于打开时刻；预加载的触碰在打开
+     * 之前，会被过滤掉。
+     */
+    private static volatile long PANEL_OPEN_AT;
+    /** 该时刻的有效期：面板可能被系统回收而不触发关闭回调。 */
+    private static final long PANEL_TTL_MS = 90000L;
     /**
      * lastSeen 的写入时刻，与 PlayerTracker.playingAt() 比较用。
      *
@@ -206,6 +220,15 @@ public class AwemeHook {
         Diag.getterCalls++;
         if (aweme == lastSeen) {
             lastSeenAt = now;
+            // v1.83：同对象也要刷新 TOUCH 时刻。
+            // 原实现直接 return，导致「当前作品恰好就是 lastSeen」时它的
+            // TOUCH 停在首次见到的时刻，面板时间窗会漏掉它。
+            // 这里从 ID_CACHE 取 id（命中即 O(1)），不重做反射，
+            // 保持 v1.41 的性能目标。
+            try {
+                String vid = ID_CACHE.get(aweme);
+                if (vid != null) TOUCH.put(vid, now);
+            } catch (Throwable ignored) { }
             return;
         }
         lastSeen = aweme;
@@ -244,29 +267,106 @@ public class AwemeHook {
      */
     private static final long GRACE_MS = 1500L;
 
+    /**
+     * 播放器 id 的新鲜度窗口。
+     *
+     * 刷视频时从看到画面到点下载通常几秒内完成；超过窗口说明 playingId
+     * 是更早的写入（预加载下一条留下的），不足以代表屏幕上那条。
+     * 取 12s：比正常操作慢一拍仍能命中，又不至于把预加载的残留算进来。
+     */
+    private static final long PLAY_FRESH_MS = 12000L;
+
     /** 给方案 A 用：当前作品的干净地址来源。 */
     static Object currentForSwap() {
         return pickCurrent();
     }
 
+
+    /** 分享面板打开时调用：只记时刻，不取对象。 */
+    public static void markPanelOpen() {
+        PANEL_OPEN_AT = System.currentTimeMillis();
+        Diag.pickReason = "已记录面板打开时刻";
+    }
+
+    /** 面板关闭时清理。 */
+    public static void clearSnapshot() {
+        PANEL_OPEN_AT = 0;
+    }
+
+    /**
+     * 取「面板打开后被触碰」的作品中，触碰时刻最新的一条。
+     *
+     * 为什么取最新：面板渲染当前作品时它的多个 getter 陆续被调，每条各自
+     * 更新时间戳。最新的一条即渲染焦点所在，也就是屏幕上那条。
+     *
+     * @return 命中对象；无面板时刻或无命中返回 null
+     */
+    private static Object pickByPanelWindow() {
+        long opened = PANEL_OPEN_AT;
+        if (opened <= 0) return null;
+        if (System.currentTimeMillis() - opened > PANEL_TTL_MS) {
+            PANEL_OPEN_AT = 0;
+            return null;
+        }
+
+        String bestKey = null;
+        long bestAt = 0;
+        synchronized (TOUCH) {
+            for (java.util.Map.Entry<String, Long> e : TOUCH.entrySet()) {
+                Long at = e.getValue();
+                if (at == null || at < opened) continue;
+                if (at > bestAt) {
+                    bestAt = at;
+                    bestKey = e.getKey();
+                }
+            }
+        }
+        if (bestKey == null) return null;
+        return CACHE.get(bestKey);
+    }
+
     private static Object pickCurrent() {
-        // v1.37：一律优先 lastSeen。
-        // ❌ 原逻辑视频优先 playingId —— 但值形状过滤 hook 了**所有**带 String
-        // 参的方法，预加载下一条时宿主也会调 setVideoID，playingId 因此常指向
-        // "下一条"。真机反馈：图片对（走 lastSeen）、视频错（走 playingId），
-        // 正好印证。lastSeen 是"最后被 getter 触碰的作品"，打开分享面板时
-        // 当前作品的 getter 必然刚跑过（面板要渲染它的数据），它才是屏幕上那条。
+        // v1.83：面板时间窗优先。
+        //
+        // 历史教训（真机日志验证）：
+        //   v1.37~v1.80 用 lastSeen —— 256 个探针 getter 全挂，预加载渲染
+        //     下一条时被刷走。日志里 12 条作品同时「触碰前 0s」。
+        //   v1.81 用 playingId + 12s 时效 —— 28 个 setter 全挂，预加载准备
+        //     时同样覆盖，且时刻很新，时限拦不住。日志显示「正在播 id」等于
+        //     缓存清单最后一条，证明它记的是「最近写入」而非「正在播」。
+        // 两条路落点一致偏向下一条，所以现象是 100% 而非偶发。
+        //
+        // 现方案：以分享面板打开时刻为界做时间窗过滤。当前作品的数据是
+        // 面板为渲染才读的，触碰时刻晚于打开时刻；预加载的触碰在打开之前，
+        // 被时间窗排除。
+        if (PANEL_OPEN_AT > 0) {
+            Object win = pickByPanelWindow();
+            if (win != null) {
+                Diag.pickReason = "面板时间窗命中";
+                return win;
+            }
+            Diag.pickReason = "面板时间窗内无触碰，退化";
+        }
+
         Object cur = lastSeen;
         if (cur != null) {
-            Diag.pickReason = "lastSeen（优先）";
+            Diag.pickReason = PANEL_OPEN_AT > 0 ? "lastSeen（时间窗落空）"
+                                                : "lastSeen（未开面板）";
             return cur;
         }
-        String playing = PlayerTracker.playingId();
-        Object hit = (playing == null) ? null : CACHE.get(playing);
-        Diag.pickReason = hit != null ? "lastSeen 为空 → playingId 兜底命中"
-                                      : "lastSeen 与 playingId 均无";
-        return hit;
+
+        Diag.pickReason = "无任何候选";
+        return null;
     }
+
+    /**
+     * 用播放器正在播的地址反查作品。
+     *
+     * 比对用「主机 + 路径」而非全等：CDN 地址带大量时效参数（bt / l / rc /
+     * x-expires），同一条视频在不同时刻拿到的完整串不同，全等比对永远失败。
+     *
+     * @return 命中的作品；无地址或无命中返回 null
+     */
 
     /**
      * CACHE 全量清单，给诊断用。
@@ -339,6 +439,15 @@ public class AwemeHook {
      * 开关关掉时主动 detach，不然已经贴上去的那个要等 Activity 重建才消失。
      * 整体包 try —— 诊断 UI 出任何问题都不得影响保存功能。
      */
+    /**
+     * 供设置面板在开关切换时立即调用 —— 面板是 Dialog，关它不会走宿主
+     * Activity 的 onPause→onResume，所以挂在 onResume 上的挂载/卸载
+     * 永远等不到，这正是「诊断悬浮球关不掉」的原因。
+     */
+    public static void mountDiagBallNow(Activity a) {
+        mountDiagBall(a);
+    }
+
     private static void mountDiagBall(final Activity a) {
         try {
             if (!Settings.diagBall(a)) {

@@ -169,4 +169,32 @@ public final class UrlUtil {
             return s;   // 解不开就用原串，至少不丢信息
         }
     }
+
+    /**
+     * 取 URL 的稳定比对键：主机 + 路径，丢掉 query。
+     *
+     * 为什么要丢 query：CDN 地址带大量时效参数（bt / l / rc / x-expires /
+     * btag 等），同一条视频在不同时刻取到的完整串不同，全等比对永远失败。
+     * 而主机与路径段在一次会话内稳定，足以判定「是不是同一个资源」。
+     *
+     * @return 形如 host/path 的键；入参不可用时返回 null
+     */
+    public static String pathKey(String url) {
+        if (url == null) return null;
+        String s = url.trim();
+        if (s.length() < 12) return null;
+
+        int q = s.indexOf('?');
+        if (q >= 0) s = s.substring(0, q);
+        int h = s.indexOf('#');
+        if (h >= 0) s = s.substring(0, h);
+
+        int scheme = s.indexOf("://");
+        if (scheme >= 0) s = s.substring(scheme + 3);
+
+        // 去掉末尾斜杠，避免同资源两种写法被当成两个
+        while (s.endsWith("/")) s = s.substring(0, s.length() - 1);
+        return s.length() < 8 ? null : s;
+    }
+
 }

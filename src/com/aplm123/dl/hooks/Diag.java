@@ -37,7 +37,7 @@ public final class Diag {
      * PackageInfo（Android 11+ 包可见性限制），只能编译期写死。
      * build.sh 会核对这里与 Manifest 是否一致，不一致直接拒绝出包。
      */
-    public static final String MODULE_VERSION = "1.78";
+    public static final String MODULE_VERSION = "1.85";
     public static final String MODULE_PACKAGE = "com.aplm123.dl";
 
     /** 模块被加载进宿主的时刻，用来判断"这份诊断是本次启动的吗"。 */
@@ -215,6 +215,21 @@ public final class Diag {
         section(b, "原生图标捕获（v1.34 质感复刻）", ni);
         section(b, "保存流程观测（v1.42 只探测未接线）", SaveFlowProbe.rows());
         section(b, "方案A 地址替换（okhttp 换无水印）", WatermarkSwap.rows());
+
+        // v1.78：原生下载的真实请求链路（NetProbe 只观测，不改写）
+        java.util.Map<String, String> np = new java.util.LinkedHashMap<String, String>();
+        np.put("钩子安装", NetProbe.probeInstall);
+        np.put("命中请求", count(NetProbe.probeRequests) + " 次");
+        np.put("最近地址", NetProbe.probeLastUrl);
+        np.put("最近调用链", NetProbe.probeLastStack);
+        synchronized (NetProbe.probeLog) {
+            int n = NetProbe.probeLog.size();
+            np.put("记录条数", n + " 条（上限 60）");
+            for (int i = 0; i < n; i++) {
+                np.put("请求 " + (i + 1), NetProbe.probeLog.get(i));
+            }
+        }
+        section(b, "下载链路探测（v1.78 只观测）", np);
         section(b, "配置", configRows(ctx));
         section(b, "存储", storageRows(ctx));
         section(b, "结果统计", resultRows(ctx));
@@ -337,6 +352,15 @@ section(b, "作品缓存清单（分辨照片是否入缓存）", cacheRows());
         r.put("图集取自", AwemeModel.imagesFrom);
         r.put("作品缓存", cacheSize + " 条");
         r.put("正在播 id", playingId == null ? "播放器未给出" : playingId);
+        // playingId 写入轨迹：判断预加载是否在污染"当前作品"的关键证据。
+        // 若轨迹里出现「短时间内连续写入多条」，说明宿主在批量准备后续作品，
+        // 那么以最后写入为准必然指向下一条。
+        try {
+            String tr = PlayerTracker.traceText();
+            r.put("playingId 写入轨迹", tr);
+        } catch (Throwable t) {
+            r.put("playingId 写入轨迹", "读取失败 " + t);
+        }
         try {
             String u = PlayerTracker.playingUrl();
             r.put("播放器地址", u == null ? "未给出" : clip(u, 200));

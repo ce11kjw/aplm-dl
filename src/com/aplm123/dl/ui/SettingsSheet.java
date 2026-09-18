@@ -3,8 +3,11 @@ package com.aplm123.dl.ui;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -12,23 +15,32 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.Switch;
 import android.widget.TextView;
 
 import com.aplm123.dl.hooks.AwemeHook;
+import com.aplm123.dl.util.FloatBall;
 import com.aplm123.dl.hooks.Diag;
 import com.aplm123.dl.hooks.Settings;
+import com.aplm123.dl.hooks.SysFix;
 import com.aplm123.dl.hooks.WatermarkSwap;
 
 /**
- * v1.77 设置面板(简化版): 只用 v1.57 hooks 接口。
+ * v1.80 设置面板（重制视觉）。
  *
- * 之前 v1.65+ 依赖的 Settings.overwrite/diagReport/swapDebug/PermCheck
- * 都已随 hooks 一起回滚,这里只保留两个 v1.57 时代就有的开关。
+ * 相比 v1.77 的三点改动：
+ *   1. 全部颜色/圆角/间距改走 Theme 设计令牌，不再硬编码色值 —— 深色模式下
+ *      原先写死的 0xff161823 正文色在深色面板上几乎不可读。
+ *   2. 开关从 Switch 控件改为自绘胶囊，避免宿主主题把 Switch 染成品牌色。
+ *   3. 新增「修复系统滑动卡顿」开关（system_server 通路，见 MiMemFix）。
+ *
+ * 面板仍是底部抽屉形态，高度 0.78 屏高，外层滚动。
  */
 public final class SettingsSheet {
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
+
+    /** 属性名与 SysFix 保持一致。 */
+    private static final String PROP_MIMEM = "persist.aplm.mimem_fix";
 
     private SettingsSheet() {}
 
@@ -43,77 +55,86 @@ public final class SettingsSheet {
     }
 
     private static void build(Activity act) {
-        float d = act.getResources().getDisplayMetrics().density;
-
+        Theme th = Theme.of(act);
         LinearLayout root = new LinearLayout(act);
         root.setOrientation(LinearLayout.VERTICAL);
-        int pad = (int) (20 * d);
-        root.setPadding(pad, (int) (18 * d), pad, pad);
+        root.setBackgroundColor(th.bg);
+        root.setPadding(Theme.dp(act, Theme.G_20), Theme.dp(act, Theme.G_16),
+                        Theme.dp(act, Theme.G_20), Theme.dp(act, Theme.G_24));
 
-        TextView title = new TextView(act);
-        title.setText("aplm-dl 设置");
-        title.setTextSize(20);
-        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        title.setTextColor(0xff161823);
+        // ---- 标题 ----
+        TextView title = Theme.text(act, "aplm-dl 设置", Theme.T_TITLE, th.text, true);
         root.addView(title);
 
-        TextView note = new TextView(act);
-        note.setText("v1.77 简化版;只保留省流画质 + 诊断悬浮球");
-        note.setTextSize(12);
-        note.setTextColor(0xff8a8b91);
-        note.setPadding(0, (int) (4 * d), 0, (int) (12 * d));
-        root.addView(note);
+        TextView sub = Theme.text(act, "v" + Diag.MODULE_VERSION
+                + " · " + safe(Diag.host), Theme.T_MICRO, th.text3, false);
+        sub.setPadding(0, Theme.dp(act, Theme.G_4), 0, Theme.dp(act, Theme.G_16));
+        root.addView(sub);
 
-        root.addView(switchRow(act, "省流画质",
-                "开=低码率地址(540p), 关=高清(1080p bytevc1)",
+        // ---- 卡片一：下载 ----
+        root.addView(groupLabel(act, th, "下载"));
+        LinearLayout card1 = card(act, th);
+        card1.addView(toggleRow(act, th, "省流画质",
+                "开 = 低码率 540p，关 = 高清 1080p",
                 Settings.preferSmall(act),
-                new Runnable() {
-                    @Override public void run() { Settings.togglePreferSmall(act); }
-                }, d));
-
-        root.addView(switchRow(act, "诊断悬浮球",
-                "切换界面后自动挂上;默认开",
+                new Runnable() { @Override public void run() { Settings.togglePreferSmall(act); } }));
+        card1.addView(hair(act, th));
+        card1.addView(toggleRow(act, th, "诊断悬浮球",
+                "开关立即生效",
                 Settings.diagBall(act),
                 new Runnable() {
-                    @Override public void run() { Settings.toggleDiagBall(act); }
-                }, d));
+                    @Override public void run() {
+                        // v1.85：改完开关立刻挂/拆，不等下一次 onResume。
+                        // 设置面板是 Dialog，关它不会走宿主 Activity 的
+                        // onPause→onResume，所以挂在 onResume 上的 detach
+                        // 永远等不到 —— 这就是「关不掉」的原因。
+                        boolean on = Settings.toggleDiagBall(act);
+                        try {
+                            if (on) {
+                                AwemeHook.mountDiagBallNow(act);
+                            } else {
+                                FloatBall.detach(act);
+                            }
+                        } catch (Throwable ignored) { }
+                    }
+                }));
+        root.addView(card1);
 
-        root.addView(divider(act, d));
-        TextView probe = new TextView(act);
-        probe.setText("覆写开关: " + WatermarkSwap.swOnText());
-        probe.setTextSize(13);
-        probe.setTextColor(0xff53545c);
-        probe.setPadding(0, (int) (6 * d), 0, 0);
-        root.addView(probe);
+        // ---- 卡片二：系统优化 ----
+        root.addView(groupLabel(act, th, "系统优化"));
+        LinearLayout card2 = card(act, th);
+        final boolean mimemOn = SysFix.enabled();
+        card2.addView(toggleRow(act, th, "修复滑动卡顿",
+                mimemOn ? "已屏蔽 MIUI 内存调度异常刷屏 · 改后需重启手机"
+                        : "已关闭 · 滑动时系统仍会抛异常刷日志",
+                mimemOn,
+                new Runnable() { @Override public void run() { toggleMiMem(act); } }));
+        root.addView(card2);
 
-        TextView clean = new TextView(act);
-        clean.setText("干净表: " + WatermarkSwap.candSrcText());
-        clean.setTextSize(13);
-        clean.setTextColor(0xff53545c);
-        root.addView(clean);
+        // ---- 卡片三：状态 ----
+        root.addView(groupLabel(act, th, "运行状态"));
+        LinearLayout card3 = card(act, th);
+        card3.addView(kvRow(act, th, "覆写开关", WatermarkSwap.swOnText()));
+        card3.addView(hair(act, th));
+        card3.addView(kvRow(act, th, "干净表", safe(WatermarkSwap.candSrcText())));
+        card3.addView(hair(act, th));
+        card3.addView(kvRow(act, th, "最近覆写", safe(WatermarkSwap.lastOkText())));
+        root.addView(card3);
 
-        TextView last = new TextView(act);
-        last.setText("最近覆写: " + WatermarkSwap.lastOkText());
-        last.setTextSize(13);
-        last.setTextColor(0xff53545c);
-        root.addView(last);
-
-        root.addView(divider(act, d));
-        TextView reportBtn = new TextView(act);
-        reportBtn.setText("完整诊断报告");
-        reportBtn.setTextSize(16);
-        reportBtn.setTextColor(0xfffe2c55);
-        reportBtn.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        reportBtn.setPadding(0, (int) (14 * d), 0, (int) (10 * d));
-        reportBtn.setClickable(true);
-        reportBtn.setOnClickListener(new View.OnClickListener() {
+        // ---- 诊断报告 ----
+        TextView report = Theme.text(act, "完整诊断报告", Theme.T_HEAD, Theme.ACCENT, true);
+        report.setGravity(Gravity.CENTER);
+        report.setPadding(0, Theme.dp(act, Theme.G_20), 0, Theme.dp(act, Theme.G_16));
+        report.setClickable(true);
+        report.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 try { DiagUi.copyReport(act); } catch (Throwable ignored) { }
             }
         });
-        root.addView(reportBtn);
+        root.addView(report);
 
         ScrollView scroll = new ScrollView(act);
+        scroll.setBackgroundColor(th.bg);
         scroll.addView(root);
 
         Dialog dlg = new Dialog(act);
@@ -121,66 +142,154 @@ public final class SettingsSheet {
         dlg.setContentView(scroll);
         Window w = dlg.getWindow();
         if (w != null) {
-            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x00000000));
+            w.setBackgroundDrawable(new GradientDrawable() {{
+                setColor(th.bg);
+                setCornerRadii(new float[]{
+                        Theme.dp(act, Theme.R_SHEET), Theme.dp(act, Theme.R_SHEET),
+                        Theme.dp(act, Theme.R_SHEET), Theme.dp(act, Theme.R_SHEET),
+                        0, 0, 0, 0});
+            }});
             w.setGravity(Gravity.BOTTOM);
             w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            w.setDimAmount(0.45f);
+            w.setDimAmount(0.5f);
             w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
                     (int) (act.getResources().getDisplayMetrics().heightPixels * 0.78f));
         }
         dlg.show();
     }
 
-    private static View switchRow(Activity act, String label, String sub,
-                                  boolean on, final Runnable toggle, float d) {
+    /** MIUI 修复开关：写系统属性，system_server 下次启动时读取。 */
+    private static void toggleMiMem(final Activity act) {
+        final boolean next = !SysFix.enabled();
+        SysFix.invalidate();
+        try {
+            // 需要 root：setprop persist.* 在 LSPosed 模块进程内通常无权限，
+            // 失败时退化为写标记文件（SysFix 会读）。
+            Runtime.getRuntime().exec(new String[]{
+                    "su", "-c", "setprop " + PROP_MIMEM + " " + (next ? "1" : "0")
+            });
+        } catch (Throwable ignored) { }
+        try {
+            Process p = Runtime.getRuntime().exec(new String[]{
+                    "su", "-c", "echo " + (next ? "1" : "0")
+                            + " > /data/adb/aplm_mimem_fix"
+            });
+            p.waitFor();
+        } catch (Throwable ignored) { }
+        DiagUi.toast(act, next ? "已开启，重启手机后生效" : "已关闭，重启手机后生效");
+    }
+
+    // ---------------- 组件 ----------------
+
+    private static TextView groupLabel(Activity act, Theme th, String s) {
+        TextView t = Theme.text(act, s, Theme.T_MICRO, th.text3, true);
+        t.setPadding(Theme.dp(act, Theme.G_4), Theme.dp(act, Theme.G_16),
+                     Theme.dp(act, Theme.G_4), Theme.dp(act, Theme.G_8));
+        return t;
+    }
+
+    private static LinearLayout card(Activity act, Theme th) {
+        LinearLayout c = new LinearLayout(act);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setBackground(Theme.card(th, act, Theme.R_CARD));
+        int p = Theme.dp(act, Theme.G_16);
+        c.setPadding(p, Theme.dp(act, Theme.G_4), p, Theme.dp(act, Theme.G_4));
+        return c;
+    }
+
+    private static View hair(Activity act, Theme th) {
+        View v = new View(act);
+        v.setBackgroundColor(th.hair);
+        v.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Theme.dp(act, 0.6f))));
+        return v;
+    }
+
+    /** 开关行：左侧标签 + 副标题，右侧自绘胶囊。 */
+    private static View toggleRow(Activity act, Theme th, String label, String subStr,
+                                  boolean on, final Runnable toggle) {
         LinearLayout row = new LinearLayout(act);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, (int) (12 * d), 0, (int) (12 * d));
+        row.setPadding(0, Theme.dp(act, Theme.G_12), 0, Theme.dp(act, Theme.G_12));
 
         LinearLayout col = new LinearLayout(act);
         col.setOrientation(LinearLayout.VERTICAL);
-        TextView t = new TextView(act);
-        t.setText(label);
-        t.setTextSize(16);
-        t.setTextColor(0xff161823);
-        col.addView(t);
-        if (sub != null && sub.length() > 0) {
-            TextView s = new TextView(act);
-            s.setText(sub);
-            s.setTextSize(12);
-            s.setTextColor(0xff8a8b91);
+        col.addView(Theme.text(act, label, Theme.T_BODY, th.text, false));
+        if (!TextUtils.isEmpty(subStr)) {
+            TextView s = Theme.text(act, subStr, Theme.T_MICRO, th.text3, false);
             s.setMaxLines(2);
-            s.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            s.setEllipsize(TextUtils.TruncateAt.END);
+            s.setPadding(0, Theme.dp(act, 2), 0, 0);
             col.addView(s);
         }
         row.addView(col, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        Switch sw = new Switch(act);
-        sw.setChecked(on);
-        sw.setClickable(false);
-        sw.setFocusable(false);
-        row.addView(sw);
+        final Pill pill = new Pill(act, th);
+        pill.setChecked(on);
+        row.addView(pill);
 
         row.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 try {
                     toggle.run();
-                    sw.setChecked(!sw.isChecked());
+                    pill.toggle();
                 } catch (Throwable ignored) { }
             }
         });
         return row;
     }
 
-    private static View divider(Activity act, float d) {
-        View v = new View(act);
-        v.setBackgroundColor(0x14000000);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 1);
-        lp.topMargin = (int) (16 * d);
-        v.setLayoutParams(lp);
-        return v;
+    /** 键值行：左标签右值，值右对齐。 */
+    private static View kvRow(Activity act, Theme th, String k, String v) {
+        LinearLayout row = new LinearLayout(act);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, Theme.dp(act, Theme.G_12), 0, Theme.dp(act, Theme.G_12));
+
+        row.addView(Theme.text(act, k, Theme.T_BODY, th.text2, false),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView val = Theme.text(act, v, Theme.T_CAP, th.text, false);
+        val.setMaxLines(1);
+        val.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        val.setGravity(Gravity.END);
+        row.addView(val, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1.4f));
+        return row;
+    }
+
+    /** 自绘胶囊开关：不依赖宿主主题，颜色完全由 Theme 决定。 */
+    private static final class Pill extends View {
+        private final Theme th;
+        private boolean on;
+
+        Pill(Context c, Theme t) {
+            super(c);
+            this.th = t;
+            setLayoutParams(new LinearLayout.LayoutParams(
+                    Theme.dp(c, 46), Theme.dp(c, 28)));
+        }
+
+        void setChecked(boolean v) { on = v; invalidate(); }
+
+        void toggle() { on = !on; invalidate(); }
+
+        @Override protected void onDraw(android.graphics.Canvas canvas) {
+            float w = getWidth(), h = getHeight(), r = h / 2f;
+            android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            p.setColor(on ? Theme.ACCENT : (th.dark ? 0xff3a3d46 : 0xffd9dade));
+            canvas.drawRoundRect(0, 0, w, h, r, r, p);
+
+            float kr = r - Theme.dp(getContext(), 2);
+            float cx = on ? (w - r) : r;
+            p.setColor(0xffffffff);
+            canvas.drawCircle(cx, h / 2f, kr, p);
+        }
+    }
+
+    private static String safe(String s) {
+        return s == null || s.length() == 0 ? "-" : s;
     }
 }

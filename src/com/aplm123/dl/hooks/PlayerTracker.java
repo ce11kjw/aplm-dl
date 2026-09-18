@@ -67,6 +67,10 @@ final class PlayerTracker {
     private static volatile List<String> playingCdnUrls = Collections.emptyList();
     /** dump 只做一次，否则每次注入都刷日志。 */
     private static volatile boolean dumped;
+    /** 上一次 playingId 写入的时刻，算间隔用。 */
+    private static volatile long lastWriteAt;
+    /** 最近 24 次 playingId 写入轨迹，诊断用。 */
+    private static final Trace PLAY_TRACE = new Trace();
 
     /** @return 是否成功装上 hook */
     static boolean install(ClassLoader cl) {
@@ -328,9 +332,7 @@ final class PlayerTracker {
             }
             String id = UrlUtil.mdlVideoId(arg);
             if (id != null) {
-                playingId = id;
-                playingAt = System.currentTimeMillis();
-                Diag.playingId = id;
+                setPlayingId(id, "mdl");
             }
             return;
         }
@@ -338,10 +340,20 @@ final class PlayerTracker {
         String id = arg.startsWith("http") ? UrlUtil.videoIdFrom(arg) : arg;
         if (arg.startsWith("http")) playingUrl = arg;
         if (id != null && !id.isEmpty()) {
-            playingId = id;
-            playingAt = System.currentTimeMillis();
-            Diag.playingId = id;
+            setPlayingId(id, arg.startsWith("http") ? "url" : "raw");
         }
+    }
+
+    /** 统一的 playingId 写入口，附轨迹。 */
+    private static void setPlayingId(String id, String src) {
+        long now = System.currentTimeMillis();
+        long gap = (playingAt == 0) ? -1 : (now - lastWriteAt);
+        lastWriteAt = now;
+        playingId = id;
+        playingAt = now;
+        Diag.playingId = id;
+        // 轨迹：保留最近 24 条，形如 "12:03:45.123 +820ms url abc123"
+        PLAY_TRACE.add(now, gap, src, id);
     }
 
     /** 正在播放的 videoId；拿不到返回 null。 */
@@ -368,4 +380,31 @@ final class PlayerTracker {
     static List<String> playingCdnUrls() {
         return playingCdnUrls;
     }
+
+    /** 环形轨迹：记录每次 playingId 写入的时刻、间隔、来源、值。 */
+    static final class Trace {
+        private static final int CAP = 24;
+        private final java.util.ArrayDeque<String> lines = new java.util.ArrayDeque<>();
+
+        synchronized void add(long now, long gap, String src, String id) {
+            String t = new java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.US)
+                    .format(new java.util.Date(now));
+            String g = gap < 0 ? "  first" : String.format(java.util.Locale.US, "%+6dms", gap);
+            lines.addLast(t + " " + g + " [" + src + "] " + id);
+            while (lines.size() > CAP) lines.removeFirst();
+        }
+
+        synchronized String dump() {
+            if (lines.isEmpty()) return "(无)";
+            StringBuilder b = new StringBuilder();
+            for (String s : lines) b.append(s).append('\n');
+            return b.toString().trim();
+        }
+    }
+
+    /** 给诊断报告用。 */
+    static String traceText() {
+        return PLAY_TRACE.dump();
+    }
+
 }

@@ -71,9 +71,12 @@ public final class Settings {
     /** 切换诊断悬浮球，返回切换后的值。 */
     public static boolean toggleDiagBall(Context ctx) {
         SharedPreferences p = of(ctx);
-        if (p == null) return true;
-        boolean next = !p.getBoolean(KEY_DIAG_BALL, true);
-        p.edit().putBoolean(KEY_DIAG_BALL, next).apply();
+        // v1.85：p 为空时原来直接 return true（既不写入也不翻转），
+        // 表现为「开关点不动」。这里改为仍返回翻转后的值，让 UI 至少
+        // 反映用户意图；写入失败的问题由 of() 的兜底路径解决。
+        boolean cur = (p == null) || p.getBoolean(KEY_DIAG_BALL, true);
+        boolean next = !cur;
+        if (p != null) p.edit().putBoolean(KEY_DIAG_BALL, next).apply();
         return next;
     }
 }

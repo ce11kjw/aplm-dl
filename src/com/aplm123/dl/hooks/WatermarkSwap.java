@@ -639,6 +639,11 @@ public final class WatermarkSwap {
     private static volatile int curImages;
     private static final StringBuilder SKIP_LOG = new StringBuilder();
 
+    /** 诊断计数：rebuild 被调用次数 / 因 cur 为空退出 / 因同对象提前返回。 */
+    static volatile int RB_CALLS, RB_NULL, RB_SAME, RB_DONE;
+    /** 最近一次 rebuild 拿到的 awemeId，用于对比 AwemeHook 侧。 */
+    static volatile String RB_LAST_ID = "-";
+
     private static synchronized void rebuildIfNeeded() { rebuild(false); }
 
     /**
@@ -651,9 +656,32 @@ public final class WatermarkSwap {
      * 现在：图集为空就保留上一批的地址表，只刷新视频地址。
      */
     private static synchronized void rebuild(boolean force) {
+        RB_CALLS++;
         Object cur = AwemeHook.currentForSwap();
-        if (cur == null) return;
-        if (!force && cleanOwner != null && cleanOwner.get() == cur) return;
+        if (cur == null) {
+            RB_NULL++;
+            return;
+        }
+        // v1.84：跳过判据加「地址表非空」条件。
+        //
+        // 原判据只看对象是否同一个。v1.83 之前 pickCurrent 返回的对象在刷
+        // 视频时频繁变化，所以这条跳过很少生效，掩盖了问题；v1.83 让返回值
+        // 稳定后，它变成永久跳过 —— 若首次重建没填成功（那一刻 TOUCH 表
+        // 尚未更新，解析出的对象取不到地址），之后每次都直接 return，
+        // 干净表永远是 0 项，覆写永不发生 = 水印回来。
+        //
+        // 表空时强制重建：保留「对象没变就不重做反射」的优化，
+        // 又不会卡在空表上。
+        boolean tableEmpty = (VIDEO_CLEAN == null) && CLEAN.isEmpty();
+        if (!force && !tableEmpty
+                && cleanOwner != null && cleanOwner.get() == cur) {
+            RB_SAME++;
+            return;
+        }
+        RB_DONE++;
+        try {
+            RB_LAST_ID = String.valueOf(AwemeModel.awemeId(cur));
+        } catch (Throwable ignored) { }
         cleanOwner = new WeakReference<>(cur);
         try {
             List<AwemeModel.Item> items = AwemeModel.images(cur);
@@ -703,6 +731,17 @@ public final class WatermarkSwap {
         r.put("跳过", skipped + " 次 · " + lastFail);
         r.put("跳过明细", SKIP_LOG.length() == 0 ? "（无）" : SKIP_LOG.toString());
         r.put("当前作品", curVid + " 图集 " + curImages + " 张");
+        // rebuild 诊断：分辨「从未调用 / cur 为空 / 同对象跳过」三种情况。
+        // v1.83 真机出现「干净表 0 项」但 AwemeHook 侧能正常取当前作品，
+        // 必须靠这三个计数区分是重建没跑，还是拿到了错对象。
+        r.put("rebuild 诊断", "调用 " + RB_CALLS + " / cur空 " + RB_NULL
+                + " / 同对象 " + RB_SAME + " / 实际重建 " + RB_DONE);
+        r.put("rebuild 最近 id", RB_LAST_ID);
+        try {
+            r.put("AwemeHook 侧 id", AwemeHook.currentAwemeId());
+        } catch (Throwable t) {
+            r.put("AwemeHook 侧 id", "读取失败");
+        }
         r.put("最近成功", lastOk);
         r.put("有序干净表", ORDERED.size() + " 项");
         r.put("匹配方式", lastMatch);

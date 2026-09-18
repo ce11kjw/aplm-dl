@@ -5,6 +5,9 @@ import com.aplm123.dl.hooks.SaveFlowProbe;
 import com.aplm123.dl.hooks.Diag;
 import com.aplm123.dl.hooks.HostVersions;
 import com.aplm123.dl.hooks.Hosts;
+import com.aplm123.dl.hooks.MiMemFix;
+import com.aplm123.dl.hooks.NetProbe;
+import com.aplm123.dl.hooks.SysFix;
 
 import de.robv.android.xposed.IXposedHookLoadPackage;
 import de.robv.android.xposed.IXposedHookZygoteInit;
@@ -18,6 +21,10 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
  * 宿主进程读不到模块的 assets（Android 11+ 包可见性 + 私有目录隔离），
  * createPackageContext 会抛异常。LSPosed 在 initZygote 时把模块 APK 的
  * 绝对路径交过来，直接当 zip 读才是可靠路径。
+ *
+ * v1.80 起多了一条 system_server 通路：MIUI 内存调度缺陷会在每次滑动时
+ * 抛异常刷屏（详见 MiMemFix），修它必须挂系统进程。两条通路互不影响：
+ * 宿主通路照旧，系统通路只在 system_server 且开关打开时生效。
  */
 public final class MainHook implements IXposedHookLoadPackage, IXposedHookZygoteInit {
     private static final String TAG = "aplm-dl";
@@ -33,6 +40,22 @@ public final class MainHook implements IXposedHookLoadPackage, IXposedHookZygote
 
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpp) {
+        // --- system_server 通路：与宿主无关，单独分发 ---
+        if ("android".equals(lpp.packageName)
+                && "android".equals(lpp.processName)) {
+            try {
+                if (SysFix.enabled()) {
+                    MiMemFix.install(lpp.classLoader);
+                } else {
+                    XposedBridge.log(TAG + "/mimem: 开关关闭，跳过");
+                }
+            } catch (Throwable t) {
+                XposedBridge.log(TAG + "/mimem: install failed " + t);
+            }
+            return;
+        }
+
+        // --- 宿主通路 ---
         if (!lpp.packageName.equals(lpp.processName)) return;
         if (!Hosts.supported(lpp.packageName)) return;
 
@@ -42,6 +65,7 @@ public final class MainHook implements IXposedHookLoadPackage, IXposedHookZygote
             AwemeHook.install(lpp);
             SaveFlowProbe.install(lpp);   // v1.42 只观测
             com.aplm123.dl.hooks.WatermarkSwap.loader = lpp.classLoader;   // v1.48 方案 A
+            NetProbe.install(lpp.classLoader);                            // v1.78 下载链路探测
             XposedBridge.log(TAG + ": ready " + lpp.packageName);
         } catch (Throwable t) {
             Diag.error("install", t);
