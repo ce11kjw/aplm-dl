@@ -191,7 +191,8 @@ public final class SettingsSheet {
     private static LinearLayout card(Activity act, Theme th) {
         LinearLayout c = new LinearLayout(act);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackground(Theme.card(th, act, Theme.R_CARD));
+        // v2.00：分组卡也带投影，与其它四张悬浮卡视觉一致。
+        c.setBackground(th.floatingCard(act, Theme.R_CARD));
         int p = Theme.dp(act, Theme.G_16);
         c.setPadding(p, Theme.dp(act, Theme.G_4), p, Theme.dp(act, Theme.G_4));
         return c;

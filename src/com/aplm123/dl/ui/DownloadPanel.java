@@ -88,10 +88,8 @@ public final class DownloadPanel {
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = (int) (18 * d);
         root.setPadding(pad, pad, pad, pad);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xf7ffffff);
-        bg.setCornerRadius(20 * d);
-        root.setBackground(bg);
+        // v2.00：带投影与内高光的悬浮卡底。
+        root.setBackground(Theme.floatingCard(th, act, th.surface, Theme.R_CARD));
 
         // ---- 标题栏 ----
         LinearLayout bar = new LinearLayout(act);

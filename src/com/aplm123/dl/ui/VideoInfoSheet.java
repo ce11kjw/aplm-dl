@@ -104,10 +104,8 @@ public final class VideoInfoSheet {
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = (int) (20 * d);
         root.setPadding((int) (14 * d), (int) (10 * d), (int) (14 * d), (int) (12 * d));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(sBg);
-        bg.setCornerRadius(20 * d);   // 悬浮卡四角全圆
-        root.setBackground(bg);
+        // v2.00：改用带投影与内高光的悬浮卡底（去掉原来的裸 GradientDrawable）
+        root.setBackground(Theme.floatingCard(th, act, sBg, Theme.R_CARD));
 
         LinearLayout header = new LinearLayout(act);
         header.setOrientation(LinearLayout.HORIZONTAL);

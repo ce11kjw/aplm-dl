@@ -81,10 +81,8 @@ public final class QualitySheet {
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = (int) (20 * d);
         root.setPadding(pad, (int) (18 * d), pad, pad);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(cBg);
-        bg.setCornerRadius(20 * d);
-        root.setBackground(bg);
+        // v2.00：带投影与内高光的悬浮卡底。
+        root.setBackground(Theme.floatingCard(th, act, cBg, Theme.R_CARD));
 
         TextView title = text(act, "画质诊断", 22, cTitle);
         title.setTypeface(Typeface.DEFAULT_BOLD);

@@ -99,10 +99,8 @@ public final class DiagUi {
         card.setOrientation(LinearLayout.VERTICAL);
         int pad = (int) (18 * d);
         card.setPadding(pad, (int) (16 * d), pad, pad);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(cBg);
-        bg.setCornerRadius(20 * d);
-        card.setBackground(bg);
+        // v2.00：带投影与内高光的悬浮卡底。
+        card.setBackground(Theme.floatingCard(Theme.forDark(dark), act, cBg, 20f));
 
         LinearLayout head = new LinearLayout(act);
         head.setOrientation(LinearLayout.HORIZONTAL);
