@@ -1018,8 +1018,11 @@ public class AwemeHook {
             } else {
                 ballMine = FloatBall.attachForProgress(actForBall, ballClick, null);
             }
-            byte[] data = Media.fetch(url, Hosts.current().referer, true);
-            Media.saveVideo(ctx, name, data);
+            // v1.90：改走流式 + 重试。
+            // 原来 Media.fetch 把整份读进 byte[]（上限 200MB），
+            // 再交给 saveVideo 写盘 —— 大视频驻留整份内存，且失败要手点重来。
+            // fetchToVideo 边读边写（恒定 32KB 缓冲），并对瞬时网络故障重试。
+            Media.fetchToVideo(ctx, url, Hosts.current().referer, name, true);
             Progress.finish("Movies/aplm-dl/" + name);
             // v1.88：下载完成自动关掉详细卡片（若开着）。
             // 放在 finish 之后、拆球之前：卡片先关，再收球，视觉上干净。

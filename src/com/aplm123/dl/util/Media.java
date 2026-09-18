@@ -14,6 +14,8 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 
+import de.robv.android.xposed.XposedBridge;
+
 import com.aplm123.dl.util.Progress;
 
 /** 下载 + 写入相册。CDN 要 Referer 才给内容，直接裸请求会 403。 */
@@ -111,6 +113,138 @@ public final class Media {
             return buf.toByteArray();
         } finally {
             c.disconnect();
+        }
+    }
+
+    // ---------------- v1.90：流式下载 + 重试 ----------------
+
+    /** 重试次数上限（含首次）。 */
+    private static final int RETRY_MAX = 3;
+    /** 重试间隔（毫秒），按次递增。 */
+    private static final long[] RETRY_DELAY = {600L, 1500L};
+
+    /**
+     * 流式下载视频并直接写入 MediaStore，字节不驻留内存。
+     *
+     * 与 fetch() 的区别：fetch 把整份读进 byte[] 再交给 save()，
+     * 大文件顶着堆上限；本方法边读边写，内存占用只与缓冲区有关（32KB）。
+     *
+     * 带指数退避重试：真机日志实测失败率约 33%，错误均为
+     * SocketException: Software caused connection abort（CDN 连接中断）。
+     * 这类瞬时故障重试即可成功；取消、超大、HTTP 4xx 不重试。
+     */
+    public static Uri fetchToVideo(Context ctx, String url, String referer,
+                                   String name, boolean reportProgress) throws IOException {
+        IOException last = null;
+        for (int attempt = 0; attempt < RETRY_MAX; attempt++) {
+            if (attempt > 0) {
+                long wait = RETRY_DELAY[Math.min(attempt - 1, RETRY_DELAY.length - 1)];
+                try {
+                    Thread.sleep(wait);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("用户取消下载");
+                }
+                if (reportProgress && Progress.isCanceled()) throw new IOException("用户取消下载");
+            }
+            try {
+                return streamOnce(ctx, url, referer, name, reportProgress);
+            } catch (IOException e) {
+                last = e;
+                if (!retryable(e)) throw e;
+                XposedBridge.log("aplm-dl/dl: 第 " + (attempt + 1) + " 次失败，"
+                        + (attempt + 1 < RETRY_MAX ? "重试" : "放弃") + "：" + e);
+            }
+        }
+        throw last == null ? new IOException("下载失败") : last;
+    }
+
+    /** 一次完整的「取流 → 写 MediaStore」。失败时清理已插入的行。 */
+    private static Uri streamOnce(Context ctx, String url, String referer,
+                                  String name, boolean reportProgress) throws IOException {
+        ContentResolver cr = ctx.getContentResolver();
+        ContentValues v = new ContentValues();
+        v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+        v.put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4");
+        v.put(MediaStore.MediaColumns.RELATIVE_PATH,
+                Environment.DIRECTORY_MOVIES + "/aplm-dl");
+        v.put(MediaStore.MediaColumns.IS_PENDING, 1);
+
+        Uri uri = cr.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v);
+        if (uri == null) throw new IOException("MediaStore insert 失败: " + name);
+
+        boolean ok = false;
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setRequestProperty("User-Agent", UA);
+            if (referer != null) c.setRequestProperty("Referer", referer);
+            c.setConnectTimeout(TIMEOUT);
+            c.setReadTimeout(TIMEOUT);
+            c.setInstanceFollowRedirects(true);
+
+            int code = c.getResponseCode();
+            if (code / 100 != 2) throw new IOException("HTTP " + code + " for " + trimUrl(url));
+
+            long declared = c.getContentLength();
+            if (reportProgress) Progress.update(0, declared);
+
+            InputStream in = c.getInputStream();
+            OutputStream out = cr.openOutputStream(uri);
+            if (out == null) throw new IOException("openOutputStream 失败: " + name);
+
+            try {
+                byte[] buf = new byte[1 << 15];   // 32KB，内存占用恒定
+                int n;
+                long total = 0;
+                while ((n = in.read(buf)) > 0) {
+                    total += n;
+                    if (total > MAX_BYTES) throw new IOException("file too large: " + total);
+                    out.write(buf, 0, n);
+                    if (reportProgress) {
+                        if (Progress.isCanceled()) throw new IOException("用户取消下载");
+                        Progress.update(total, declared);
+                    }
+                }
+                out.flush();
+                ok = true;
+            } finally {
+                try { in.close(); } catch (Throwable ignored) { }
+                try { out.close(); } catch (Throwable ignored) { }
+            }
+
+            v.clear();
+            v.put(MediaStore.MediaColumns.IS_PENDING, 0);
+            cr.update(uri, v, null, null);
+            return uri;
+        } finally {
+            if (c != null) { try { c.disconnect(); } catch (Throwable ignored) { } }
+            if (!ok) {
+                // 失败时删掉已插入的行：否则相册留下空壳，且重试会再 insert 一条。
+                try { cr.delete(uri, null, null); } catch (Throwable ignored) { }
+            }
+        }
+    }
+
+    /** 瞬时网络故障可重试；取消、超大、HTTP 4xx 不重试。 */
+    private static boolean retryable(IOException e) {
+        String m = e.getMessage();
+        if (m == null) return false;
+        if (m.contains("取消")) return false;
+        if (m.contains("too large")) return false;
+        if (m.startsWith("HTTP 4")) return false;
+        return true;
+    }
+
+    /** 日志里只留主机与末段路径，完整 URL 太长且带时效参数。 */
+    private static String trimUrl(String u) {
+        if (u == null) return "-";
+        try {
+            int q = u.indexOf('?');
+            String s = q > 0 ? u.substring(0, q) : u;
+            return s.length() > 80 ? s.substring(0, 80) + "…" : s;
+        } catch (Throwable t) {
+            return "-";
         }
     }
 

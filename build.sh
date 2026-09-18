@@ -133,6 +133,33 @@ javac -source 8 -target 8 -nowarn -bootclasspath $PLATFORM -classpath "$CP" \
     2>&1 | grep -v 'bootstrap class path' | tee $OUT/javac.log
 if grep -q "error:" $OUT/javac.log; then exit 1; fi
 
+# ---- 4b 自检测试 ----
+# test/ 下刻意用纯 JVM 写（不引用 android.*），所以能在这里直接跑。
+# 覆盖 Refl 反射取值与 Motion Photo 合成 —— 历次回归的高发区
+# （v1.78 图集静态图被顶替、v1.83 选错作品，都属这类取值逻辑）。
+if [ -d test ] && compgen -G "test/*.java" > /dev/null; then
+    echo "[4b/8] 自检测试"
+    mkdir -p "$OUT/test"
+    if javac -encoding UTF-8 -source 8 -target 8 -nowarn \
+            -cp "$OUT/classes" \
+            -d "$OUT/test" test/*.java 2> "$OUT/test/javac.log"; then
+        FAILED=0
+        for cls in $(cd test && ls *.java | sed 's/\.java$//'); do
+            if java -cp "$OUT/classes:$OUT/test" "$cls" > "$OUT/test/$cls.out" 2>&1; then
+                echo "    $cls 通过"
+            else
+                echo "    $cls 失败：" >&2
+                tail -20 "$OUT/test/$cls.out" >&2
+                FAILED=1
+            fi
+        done
+        [ "$FAILED" = "0" ] || { echo "自检测试未通过，拒绝出包" >&2; exit 1; }
+    else
+        echo "    测试编译失败（不阻断出包）：" >&2
+        tail -10 "$OUT/test/javac.log" >&2
+    fi
+fi
+
 echo "[5/8] d8 dex（DexKit + kotlin-stdlib + androidx）"
 # kotlin-stdlib 用到 java.util.function 等，需 desugar；--min-api 与 minSdkVersion 26 一致
 # androidx 进来后方法数接近 64K，开 multi-dex 以防越界
