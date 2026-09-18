@@ -873,6 +873,16 @@ public class AwemeHook {
     public static volatile View ballAnchor;
 
     /**
+     * 分享面板的窗口根。
+     *
+     * 用于点**原生**保存按钮时也能把进度球挂到面板所在窗口 ——
+     * 原生按钮不经过我们注入格子的 onClick，ballAnchor 恒为 null，
+     * 只能靠 SharePanelHook 识别面板时预先记下。
+     * 挂 DecorView 会被面板窗口压住（v1.36 与 v1.88 各踩过一次）。
+     */
+    public static volatile java.lang.ref.WeakReference<View> panelAnchor;
+
+    /**
      * v1.36 统一下载入口（我们加的按钮 + 接管的原生按钮都走这里）。
      *
      * 多图作品先弹「选择照片」——原生下载图片也是先选再存，
@@ -986,10 +996,28 @@ public class AwemeHook {
             //（用户参照图：球上红弧 + 百分比）。
             String name = Hosts.current().filePrefix + id + ".mp4";
             Progress.begin(name, "Movies/aplm-dl/" + name);
+            // v1.89：锚点优先级 —— 注入格子的 v > 面板窗口根 > 退化到 Activity。
+            //
+            // 原生保存按钮不经过我们的 onClick，ballAnchor 恒为 null；
+            // 此时若退化到 Activity 的 DecorView，球会被分享面板窗口压住
+            // 而看不见。panelAnchor 由 SharePanelHook 识别面板时记下，
+            // 正是这个场景的解。
             View anchor = ballAnchor;
             ballAnchor = null;
-            ballMine = anchor != null ? FloatBall.attachProgress(anchor)
-                                      : FloatBall.attachForProgress(activityOf(ctx));
+            java.lang.ref.WeakReference<View> pa = panelAnchor;
+            View panelView = pa == null ? null : pa.get();
+            final Activity actForBall = activityOf(ctx);
+            final Runnable ballClick = (actForBall == null) ? null : new Runnable() {
+                @Override public void run() { DownloadPanel.show(actForBall); }
+            };
+            if (anchor != null) {
+                ballMine = FloatBall.attachProgress(anchor);
+            } else if (panelView != null
+                    && panelView.getRootView() instanceof android.view.ViewGroup) {
+                ballMine = FloatBall.attachProgress(panelView);
+            } else {
+                ballMine = FloatBall.attachForProgress(actForBall, ballClick, null);
+            }
             byte[] data = Media.fetch(url, Hosts.current().referer, true);
             Media.saveVideo(ctx, name, data);
             Progress.finish("Movies/aplm-dl/" + name);

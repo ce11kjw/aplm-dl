@@ -120,6 +120,17 @@ public final class SharePanelHook {
         if (!isSharePanel(group)) return;
         Diag.panelMatched(group.getClass().getName());
 
+        // v1.89：记下面板窗口根，供原生下载路径挂进度球。
+        // 原生保存按钮不经过注入格子的 onClick，拿不到 ballAnchor，
+        // 只能在这里预先记下；否则球会挂到被面板压住的 DecorView 上。
+        try {
+            View pr = group.getRootView();
+            if (pr != null) {
+                AwemeHook.panelAnchor =
+                        new java.lang.ref.WeakReference<View>(pr);
+            }
+        } catch (Throwable ignored) { }
+
         // v1.83：记录面板打开时刻，供 AwemeHook.pickCurrent 做时间窗过滤。
         // 放在这里（而非注入之后）：inspect 会跑两次，DONE 判定才是
         // 「首次识别」的唯一时机，记早了会把窗口推到渲染之后。

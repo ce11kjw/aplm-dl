@@ -128,13 +128,27 @@ public final class FloatBall {
      * 调用方据此决定下载结束后拆不拆（诊断球开着时不能拆）。
      */
     public static boolean attachForProgress(Activity act) {
+        return attachForProgress(act, null, null);
+    }
+
+    /**
+     * v1.89：接受点击回调。
+     *
+     * 原来固定传 noop，于是这个球点不动 —— 用户点它既开不了进度卡片，
+     * 也没有任何反馈。现在由调用方决定点球做什么。
+     *
+     * @param onClick     单击回调，null 表示单击无动作
+     * @param onLongClick 长按回调，null 表示长按无动作
+     */
+    public static boolean attachForProgress(Activity act, Runnable onClick, Runnable onLongClick) {
         ViewGroup root = decor(act);
         if (root == null) return false;
         if (root.findViewWithTag(TAG_KEY) != null) return false;   // 球已在
         final Runnable noop = new Runnable() {
             @Override public void run() { }
         };
-        attach(act, noop, noop);
+        attach(act, onClick != null ? onClick : noop,
+                     onLongClick != null ? onLongClick : noop);
         return true;
     }
 
