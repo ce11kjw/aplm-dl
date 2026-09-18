@@ -103,27 +103,29 @@ public final class SharePanelHook {
         installed = true;
         XposedBridge.hookAllMethods(View.class, "onAttachedToWindow", new XC_MethodHook() {
             @Override protected void afterHookedMethod(MethodHookParam param) {
-                // v1.92：三层同步过滤，把绝大多数 View 挡在投递之前。
+                // v1.94：修正 v1.92 的过滤层级 —— 回归修复。
                 //
-                // 原来只有 L1，等于没过滤 —— 列表滚动时每个挂载的 ViewGroup
-                // 都会投递 2 条主线程消息（立即 + 180ms），刷视频时消息队列
-                // 被刷爆。这些判断必须在回调内同步完成；放进 inspect() 无效，
-                // 那时消息已投递、主线程已白跑一趟。
+                // v1.92 把尺寸与可见性判断也提到 hook 回调里，结果分享面板
+                // 再也不被识别（真机日志：检测 811 次、命中 0 次）。
+                // 原因：onAttachedToWindow 触发时 View 刚挂载、尚未测量布局，
+                // getWidth()/getHeight() 必为 0、isShown() 常为 false，
+                // 于是所有候选（含真正的面板）都被挡掉。
+                //
+                // 这三条判断在 v1.92 之前本来就在 inspect() 里 —— 那里是
+                // post 之后、布局已完成，所以是对的。我前移时忽略了时序。
+                //
+                // 现在只保留可安全同步判断的两层：
+                //   L1 类型       —— 与布局无关
+                //   L2 已注入过   —— 与布局无关
+                // 尺寸/可见性/子视图数量移回 inspect()（它原本就在那里）。
 
                 // L1 类型：只关心容器
                 if (!(param.thisObject instanceof ViewGroup)) return;
                 final ViewGroup group = (ViewGroup) param.thisObject;
 
-                // L2 尺寸与结构：0 尺寸 / 不可见 / 子视图不足 2 个直接丢
-                try {
-                    if (!group.isShown()) return;
-                    if (group.getWidth() == 0 || group.getHeight() == 0) return;
-                    if (group.getChildCount() < 2) return;
-                } catch (Throwable ignored) {
-                    return;
-                }
-
-                // L3 已注入过的窗口根直接丢（用 INJECTED，不能用 DONE）
+                // L2 已注入过的窗口根直接丢（用 INJECTED，不能用 DONE：
+                // DONE 在注入成功后才有值，hook 阶段查它永远为空，
+                // 会把首次挂载也挡掉）
                 try {
                     View r = group.getRootView();
                     if (r != null && INJECTED.contains(r)) return;
@@ -131,7 +133,6 @@ public final class SharePanelHook {
 
                 // 面板内容常常是异步填充的，attach 当时子树还是空的，
                 // 所以立刻查一次 + 延迟再查一次。
-                // 经三层过滤后走到这里的是极少数候选，投递成本可接受。
                 MAIN.post(new Runnable() {
                     @Override public void run() { inspect(group); }
                 });
