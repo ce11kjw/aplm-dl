@@ -435,10 +435,22 @@ public final class MainActivity extends Activity {
         }
     }
 
+    /** 上次显示的插眼条数，-1 表示尚未查询。 */
+    private int lastWardCount = -1;
+
     public void refreshWard() {
-        int n = 0;
-        try { n = Ward.dao(this).count(); } catch (Throwable ignored) {}
-        if (wardCountText != null) wardCountText.setText("插眼记录 " + n + " 条");
+        int n;
+        try {
+            n = Ward.dao(this).count();
+        } catch (Throwable t) {
+            return;                          // 查库失败保留上次显示，不要清零
+        }
+        if (n == lastWardCount) return;      // 值没变就不碰 UI，省掉重排
+        lastWardCount = n;
+
+        if (wardCountText != null) {
+            wardCountText.setText("插眼记录 " + n + " 条");
+        }
         if (wardProgress != null) {
             wardProgress.setProgress(n == 0 ? 0f : Math.min(1f, n / 50f), true);
         }
@@ -477,18 +489,32 @@ public final class MainActivity extends Activity {
         refreshList();
     }
 
+    /** 主线程 Handler 复用。原来每轮 new 一个带 Looper 的实例，没必要。 */
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+
+    /** 刷新计次，用来给低频项降频。 */
+    private int tickCount;
+
+    /** 单次投递的刷新任务：合并 refreshWard + refreshStatus，减少消息往返。 */
+    private final Runnable refreshTick = new Runnable() {
+        @Override public void run() {
+            if (!attached) return;
+            tickCount++;
+            // 插眼条数变化极低频（用户手动插眼才变），每 10 秒查一次库足够。
+            if (tickCount % 4 == 1) refreshWard();
+            refreshStatus();
+        }
+    };
+
     public void startRefresh() {
         if (refreshing) return;
         refreshing = true;
         refreshThread = new Thread(new Runnable() {
             @Override public void run() {
                 while (refreshing && attached) {
-                    new Handler(Looper.getMainLooper()).post(new Runnable() {
-                        @Override public void run() {
-                            if (attached) { refreshWard(); refreshStatus(); }
-                        }
-                    });
-                    try { Thread.sleep(3000L); } catch (InterruptedException e) { return; }
+                    mainHandler.removeCallbacks(refreshTick);
+                    mainHandler.post(refreshTick);
+                    try { Thread.sleep(2500L); } catch (InterruptedException e) { return; }
                 }
             }
         }, "aplm-dl-ui-refresh");

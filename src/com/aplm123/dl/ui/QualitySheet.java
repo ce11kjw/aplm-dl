@@ -63,12 +63,19 @@ public final class QualitySheet {
             return;
         }
         float d = act.getResources().getDisplayMetrics().density;
+        // v1.86：色值改走 Theme，不再各写一套。
+        // 深浅判据仍用 PanelKit.isDark（它读宿主 DecorView，
+        // 在宿主强制主题时比 Configuration 更准），但取 Theme 的对应表。
         boolean dark = PanelKit.isDark(act.getWindow().getDecorView());
-        int cBg    = dark ? 0xff1f1f24 : 0xffffffff;
-        int cTitle = dark ? 0xffe8e8ec : 0xff161823;
-        int cValue = dark ? 0xffb9bac2 : 0xff53545c;
-        int cLabel = dark ? 0xff9a9aa2 : 0xff8a8b91;
-        int cDiv   = dark ? 0x1fffffff : 0x14000000;
+        Theme thDark = Theme.of(act);
+        // Theme.of 按 Configuration 判深浅；若与 PanelKit 结论不一致，
+        // 用同值构造一个符合宿主观感的主题对象。
+        Theme th = (thDark.dark == dark) ? thDark : Theme.forDark(dark);
+        int cBg    = th.bg;
+        int cTitle = th.text;
+        int cValue = th.text2;
+        int cLabel = th.text3;
+        int cDiv   = th.hair;
 
         LinearLayout root = new LinearLayout(act);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -187,7 +194,7 @@ public final class QualitySheet {
         btn.setGravity(Gravity.CENTER);
         btn.setPadding(0, (int) (12 * d), 0, (int) (12 * d));
         GradientDrawable bbg = new GradientDrawable();
-        bbg.setColor(0xfffe2c55);
+        bbg.setColor(Theme.ACCENT);
         bbg.setCornerRadius(14 * d);
         btn.setBackground(bbg);
         btn.setClickable(true);

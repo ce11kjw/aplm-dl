@@ -53,6 +53,8 @@ public final class VideoInfoSheet {
     // 一次 build 的调色板。helpers 是 static 的，传参要一路穿过四层 ——
     // 收进字段省得签名全改。UI 单线程，这里没有并发问题。
     private static int sBg, sTitle, sValue, sLabel, sDiv;
+    /** 深浅标志，供行底色判断。原来拿 sBg 与纯白比较，脆弱。 */
+    private static boolean sDark;
 
     private VideoInfoSheet() {}
 
@@ -87,12 +89,16 @@ public final class VideoInfoSheet {
         // ❌ 原来是贴底 BottomSheet 样式（白底、只有上两角圆、顶部拖拽条）。
         // 用户要的是**居中悬浮卡**（参照图：四角圆角 + 周围留空 + 背景压暗），
         // 贴底样式在深色 TikTok 里还刺眼 —— 白卡是从宿主深色界面上突然弹出的。
+        // v1.86：色值改走 Theme（深浅判据仍用 PanelKit，贴近宿主观感）。
         boolean dark = PanelKit.isDark(act.getWindow().getDecorView());
-        sBg     = dark ? 0xff1f1f24 : 0xffffffff;
-        sTitle  = dark ? 0xffe8e8ec : 0xff161823;
-        sValue  = dark ? 0xffb9bac2 : 0xff53545c;
-        sLabel  = dark ? 0xff9a9aa2 : 0xff8a8b91;
-        sDiv    = dark ? 0x1fffffff : 0x14000000;
+        Theme thDark = Theme.of(act);
+        Theme th = (thDark.dark == dark) ? thDark : Theme.forDark(dark);
+        sBg     = th.surface;
+        sTitle  = th.text;
+        sValue  = th.text2;
+        sLabel  = th.text3;
+        sDiv    = th.hair;
+        sDark   = dark;
 
         LinearLayout root = new LinearLayout(act);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -278,7 +284,7 @@ public final class VideoInfoSheet {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding((int) (12 * d), (int) (10 * d), (int) (10 * d), (int) (10 * d));
         GradientDrawable rowBg = new GradientDrawable();
-        rowBg.setColor(sBg == 0xffffffff ? 0xfff6f6f7 : 0xff29292f);
+        rowBg.setColor(sDark ? 0xff29292f : 0xfff6f6f7);
         rowBg.setCornerRadius(12 * d);
         rowBg.setStroke(1, sDiv);
         row.setBackground(rowBg);

@@ -38,6 +38,17 @@ public final class Theme {
         this.chip       = dark ? 0x14ffffff : 0x0a000000;
     }
 
+    /**
+     * 按指定的深浅构造主题，不读 Configuration。
+     *
+     * 用于「宿主观感优先」的场景：宿主 DecorView 的实际底色可能与
+     * Configuration 的夜间标志不一致（用户给宿主单独设了主题），
+     * 此时各弹层应跟随宿主，而不是跟随系统。
+     */
+    public static Theme forDark(boolean dark) {
+        return new Theme(dark);
+    }
+
     public static Theme of(View v) { return of(v == null ? null : v.getContext()); }
 
     public static Theme of(Context c) {
@@ -86,4 +97,44 @@ public final class Theme {
         if (bold) t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         return t;
     }
+
+    // ---- v1.86 语义别名：给各 Sheet 统一入口，避免同一色值散落多处 ----
+
+    /** 卡片底（与 surface 同，语义更明确）。 */
+    public int cardColor() { return surface; }
+    /** 次级卡片底。 */
+    public int cardAltColor() { return surfaceAlt; }
+    /** 卡片上的主文字。 */
+    public int onCard() { return text; }
+    /** 卡片上的次级文字。 */
+    public int onCardSecond() { return text2; }
+    /** 卡片上的弱化文字。 */
+    public int onCardThird() { return text3; }
+    /** 分隔线。 */
+    public int hairColor() { return hair; }
+
+    /**
+     * 弹层背景：底部抽屉样式，上方两角圆角、下方直角。
+     *
+     * 各 Sheet 原先各自 new GradientDrawable 手写圆角，半径与颜色不一致；
+     * 统一到这里后改一处即全局生效。
+     */
+    public GradientDrawable sheetBackground(Context c) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(bg);
+        float r = dp(c, R_SHEET);
+        g.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
+        return g;
+    }
+
+    /**
+     * 卡片背景（全圆角 + hairline 描边）。
+     * 与静态 card() 等价，但作为实例方法调用更顺手。
+     */
+    public GradientDrawable cardBackground(Context c) {
+        return card(this, c, R_CARD);
+    }
+
+    /** 强调色文字用的画笔色（保持与 ACCENT 同源）。 */
+    public int accentColor() { return ACCENT; }
 }
