@@ -1,0 +1,325 @@
+package com.aplm123.dl.ui.app;
+
+import android.app.Activity;
+import android.content.ComponentName;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.graphics.Typeface;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+/**
+ * 单 Activity 三栏主视图（v3.0 骨架）。
+ *
+ * 旧版：首页 5 张卡，点一张 startActivity 打开一个独立页面（5 个页面）。
+ * 新版：一个 Activity，底部三栏切换，切栏是同一 Activity 内换 view。
+ *
+ *   FrameLayout root
+ *     |-- 背景层
+ *     `-- LinearLayout 竖向
+ *         |-- TopBar       滚动淡出的标题栏
+ *         |-- ScrollView
+ *         |   `-- ContentHost   当前栏的内容（换栏只换这里）
+ *         |-- FilterBar    仅「全部」栏显示，切换 下载/媒体
+ *         `-- BottomTabs   全部 / 插眼 / 设置
+ */
+public final class PanelActivity extends Activity {
+
+    private AppSkin skin;
+    private UiData data;
+
+    private LinearLayout topBar;
+    private TextView titleView;
+    private TextView subView;
+    private ScrollView scroller;
+    private FrameLayout host;
+    private LinearLayout filterBar;
+    private LinearLayout tabsBar;
+
+    private int viewIndex = 0;
+    private int filterIndex = 0;
+    private View currentContent;
+    private final TextView[] tabLabels = new TextView[3];
+
+    private static final String[] TAB_NAMES = { "全部", "插眼", "设置" };
+    private static final String[] FILTER_NAMES = { "下载", "媒体" };
+
+    @Override
+    protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        try { requestWindowFeature(Window.FEATURE_NO_TITLE); } catch (Throwable ignored) { }
+        skin = new AppSkin(this);
+        data = UiData.load(this);
+        setContentView(build());
+        showView(0, false);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // 回到前台重新取数：切完主题、改完开关，回来必须是新的
+        data = UiData.load(this);
+        showView(viewIndex, false);
+    }
+
+    // ================= 骨架 =================
+
+    private View build() {
+        FrameLayout root = new FrameLayout(this);
+
+        View bg = skin.backgroundLayer();
+        root.addView(bg, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setBackgroundColor(0x00000000);
+        root.addView(column, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
+        column.addView(buildTopBar());
+
+        scroller = new ScrollView(this);
+        scroller.setFillViewport(true);
+        scroller.setClipToPadding(false);
+        scroller.setBackgroundColor(0x00000000);
+        scroller.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        scroller.setVerticalScrollBarEnabled(false);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        column.addView(scroller, slp);
+
+        host = new FrameLayout(this);
+        host.setBackgroundColor(0x00000000);
+        scroller.addView(host, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        filterBar = buildFilterBar();
+        column.addView(filterBar);
+
+        tabsBar = buildTabs();
+        column.addView(tabsBar);
+
+        return root;
+    }
+
+    /**
+     * TopBar：大标题 + 副标题。
+     * 滚动时淡出并轻微上移——HIG 的 scroll edge effect，
+     * 内容滚到栏下用渐变淡出，而不是给栏铺一块实色背景。
+     */
+    private View buildTopBar() {
+        topBar = new LinearLayout(this);
+        topBar.setOrientation(LinearLayout.VERTICAL);
+        topBar.setBackgroundColor(0x00000000);
+        topBar.setPadding(skin.dp(20), skin.dp(30), skin.dp(20), skin.dp(12));
+
+        titleView = new TextView(this);
+        titleView.setTextSize(AppSkin.T_LARGE);
+        titleView.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        titleView.setTextColor(skin.text());
+        topBar.addView(titleView);
+
+        subView = new TextView(this);
+        subView.setTextSize(AppSkin.T_SUB);
+        subView.setTextColor(skin.textSub());
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.topMargin = skin.dp(5);
+        topBar.addView(subView, slp);
+
+        // 滚一点就把标题压下去，给内容让出高度；回顶再淡回来。
+        // 用透明度和位移而不是 visibility，滚动手感才连续。
+        scroller.setOnScrollChangeListener(new View.OnScrollChangeListener() {
+            @Override public void onScrollChange(View v, int x, int y, int ox, int oy) {
+                float k = y / (float) skin.dp(64);
+                if (k > 1f) k = 1f;
+                titleView.setAlpha(1f - k * 0.55f);
+                subView.setAlpha(1f - k * 0.85f);
+                float rise = -k * skin.dpf(6f);
+                titleView.setTranslationY(rise);
+                subView.setTranslationY(rise);
+            }
+        });
+        return topBar;
+    }
+
+    /** FilterBar：仅「全部」栏显示，在两个数据源之间切换。 */
+    private LinearLayout buildFilterBar() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setBackgroundColor(0x00000000);
+        bar.setPadding(skin.dp(20), skin.dp(4), skin.dp(20), skin.dp(4));
+        bar.setVisibility(View.GONE);
+        return bar;
+    }
+
+    private void renderFilterBar() {
+        if (filterBar == null) return;
+        filterBar.removeAllViews();
+        if (viewIndex != 0) {
+            filterBar.setVisibility(View.GONE);
+            return;
+        }
+        filterBar.setVisibility(View.VISIBLE);
+        for (int i = 0; i < FILTER_NAMES.length; i++) {
+            final int idx = i;
+            final boolean active = (i == filterIndex);
+            TextView chip = new TextView(this);
+            chip.setText(FILTER_NAMES[i]);
+            chip.setTextSize(AppSkin.T_LABEL);
+            chip.setGravity(Gravity.CENTER);
+            chip.setTypeface(Typeface.DEFAULT, active ? Typeface.BOLD : Typeface.NORMAL);
+            chip.setTextColor(active ? skin.accent() : skin.textSub());
+            chip.setPadding(skin.dp(16), skin.dp(8), skin.dp(16), skin.dp(8));
+            chip.setBackground(active
+                    ? skin.pillBackground()
+                    : skin.rounded(0x00000000, 999f));
+            chip.setClickable(true);
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (idx == filterIndex) return;
+                    filterIndex = idx;
+                    Motion.press(v, false);
+                    renderFilterBar();
+                    renderContent(true);
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.rightMargin = skin.dp(8);
+            filterBar.addView(chip, lp);
+        }
+    }
+
+    /**
+     * BottomTabs：三栏切换。
+     *
+     * 切栏是同一 Activity 内换 view，不再 startActivity。
+     * 独立页面之间切会整页重建（背景闪一下、滚动位置丢失），
+     * 三栏共享一个窗口后，切换只在 ContentHost 里换内容。
+     */
+    private LinearLayout buildTabs() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setBackground(skin.groupBackground());
+        bar.setPadding(skin.dp(6), skin.dp(6), skin.dp(6), skin.dp(6));
+
+        for (int i = 0; i < TAB_NAMES.length; i++) {
+            final int idx = i;
+            TextView t = new TextView(this);
+            t.setText(TAB_NAMES[i]);
+            t.setTextSize(AppSkin.T_LABEL);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(0, skin.dp(11), 0, skin.dp(11));
+            t.setClickable(true);
+            t.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (idx == viewIndex) return;
+                    showView(idx, true);
+                }
+            });
+            tabLabels[i] = t;
+            bar.addView(t, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        return bar;
+    }
+
+    /** 渲染 tab 的激活态。只改颜色与底，不重建子 View。 */
+    private void renderTabs() {
+        for (int i = 0; i < tabLabels.length; i++) {
+            TextView t = tabLabels[i];
+            if (t == null) continue;
+            boolean active = (i == viewIndex);
+            t.setTextColor(active ? skin.accent() : skin.textSub());
+            t.setTypeface(Typeface.DEFAULT, active ? Typeface.BOLD : Typeface.NORMAL);
+            t.setBackground(active ? skin.pillBackground() : null);
+        }
+    }
+
+    // ================= 切换 =================
+
+    private void showView(int index, boolean animate) {
+        viewIndex = index;
+        titleView.setText(TAB_NAMES[index]);
+        subView.setText(viewSubtitle(index));
+        renderTabs();
+        renderFilterBar();
+        renderContent(animate);
+    }
+
+    private String viewSubtitle(int index) {
+        if (index == 0) {
+            return data.wardTotal + " 条插眼  ·  " + data.hostsInstalled + " 个宿主";
+        }
+        if (index == 1) {
+            return data.wardVideos + " 个作品  ·  " + data.wardAuthors + " 位作者";
+        }
+        return data.hostReady() ? "模块已就绪" : "未检测到宿主";
+    }
+
+    /** 换栏只换 ContentHost 的内容，顶部与底部栏原地不动。 */
+    private void renderContent(boolean animate) {
+        View next;
+        if (viewIndex == 0)      next = ViewAll.build(this, skin, data, filterIndex);
+        else if (viewIndex == 1) next = ViewWard.build(this, skin, data);
+        else                     next = ViewSettings.build(this, skin, data);
+
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+
+        if (animate) {
+            final View old = currentContent;
+            if (old != null) {
+                // 旧内容当场淡出并从布局摘掉：留在树上会和新的叠在一起，
+                // 又因为外层是 FrameLayout(wrap) 把高度撑成两者之和。
+                old.animate().alpha(0f).setDuration(Motion.STATE)
+                        .setInterpolator(Motion.easeOut()).start();
+                host.removeView(old);
+            }
+            host.addView(next, lp);
+            currentContent = next;
+            // 换数据源时给一点水平位移，建立「在一列里移动」的空间模型
+            float dir = (viewIndex == 0) ? -1f : 1f;
+            Motion.slideIn(next, dir * 12f, Motion.VIEW);
+        } else {
+            host.removeAllViews();
+            host.addView(next, lp);
+            currentContent = next;
+            Motion.enter(next, 0L, Motion.RISE_PANEL, Motion.ENTER_PANEL);
+        }
+        scroller.scrollTo(0, 0);
+    }
+
+    // ================= 保留的公开方法（旧调用方依赖） =================
+
+    public SharedPreferences prefs() {
+        return skin.prefs();
+    }
+
+    public String listMode() {
+        return prefs().getString(AppSkin.KEY_LIST_MODE, AppSkin.MODE_CAROUSEL);
+    }
+
+    public boolean isLauncherIconShowing() {
+        try {
+            ComponentName alias = new ComponentName(this, getPackageName() + ".Launcher");
+            int state = getPackageManager().getComponentEnabledSetting(alias);
+            return state != PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+}

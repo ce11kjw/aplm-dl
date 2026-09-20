@@ -3,39 +3,84 @@ package com.aplm123.dl.ui.app;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.content.SharedPreferences;
+import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Shader;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.view.Gravity;
+import android.view.View;
 import android.widget.Switch;
 import android.widget.TextView;
 
 /**
- * 独立 APP 视觉层（v2.14 重写）。
+ * 独立 APP 视觉层（v2.19：iOS 语义色 + 工具效率）。
  *
- * 与 v2.06 版本的区别：
- *   - 不再依赖 ui.Theme（宿主内浮层的配色源），改用自带 AppPalette
- *   - 不再有 card() 返回纯白的问题：cardTop/cardBottom 都是带 alpha 的
- *     半透明色，玻璃感来自"透出背景"而不是"画一个白框"
- *   - floatingCard() 不再用 ui.CardBg（那是宿主的径向聚光），
- *     改用本包的 GlassCard
+ * ═══ 尺寸体系的来源 ═══
+ * 全部对齐 iOS 的实测值，不再自创：
+ *   行高 44dp     —— iOS 列表行标准（够点，看得清，不浪费）
+ *   外边距 16dp   —— iOS 分组列表左右边距
+ *   分组内距 16dp
+ *   分组间距 32dp —— iOS 分组之间的呼吸
+ *   卡片圆角 16dp —— iOS 的连续圆角观感（24dp 太"气球"）
+ *   面板圆角 12dp
  *
- * 说明：本类只管"取色 + 造常用背景"，具体卡片交给 GlassCard。
+ * ═══ 字体（按 HIG 的字阶，全部上提一档）═══
+ *   34sp Large Title    页面大标题
+ *   17sp Body           列表项主文（iOS 基准，HIG 默认值）
+ *   15sp Subheadline    列表项副文
+ *   13sp Footnote       分组小标题 / 辅助标签（HIG 底线是 11pt）
+ *   28sp Title 2        数据数值
+ *
+ * ═══ 两个"看不见但要命"的细节 ═══
+ *   1. 分隔线**左缩进**：HIG / Material 都要求，相关内容用 inset divider，
+ *      全宽分隔线是"内容块边界"的语言，用在同类行之间太重。
+ *   2. 滚动边缘淡出（scroll edge effect）：内容滚到栏下柔和淡出，
+ *      而不是给工具栏铺实色背景 —— 这是 HIG 现在的明确建议。
  */
 final class AppSkin {
 
-    static final float R_CARD = 22f;
+    // ---- 圆角（收窄，24dp 太软）----
+    static final float R_CARD  = 16f;
+    static final float R_GROUP = 16f;
+    static final float R_ROW   = 12f;
+    static final float R_ICON  = 7f;
 
-    /** 独立 APP 自己的 SharedPreferences（原 Palette.PREFS 迁移至此）。 */
+    // ---- 间距（iOS 实测）----
+    static final int MARGIN      = 16;
+    static final int GROUP_PAD   = 16;
+    static final int GROUP_GAP   = 32;
+    static final int ROW_H       = 44;
+    static final int ICON_SIZE   = 28;
+
+    // ---- 字阶 ----
+    static final float T_LARGE   = 34f;
+    static final float T_METRIC  = 28f;
+    static final float T_ROW     = 17f;
+    static final float T_SUB     = 15f;
+    static final float T_LABEL   = 13f;
+
     static final String PREFS = "aplm_app";
     static final String KEY_LIST_MODE = "list_mode";
     static final String MODE_CAROUSEL = "carousel";
+    static final String KEY_THEME = "theme_mode";
 
     private final Context ctx;
     private final AppPalette p;
 
     AppSkin(Context ctx) {
         this.ctx = ctx;
-        this.p = AppPalette.of(ctx);
+        this.p = AppPalette.of(ctx, themePref(ctx));
+    }
+
+    private static int themePref(Context ctx) {
+        try {
+            return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .getInt(KEY_THEME, 0);
+        } catch (Throwable t) {
+            return 0;
+        }
     }
 
     AppPalette palette() { return p; }
@@ -43,22 +88,25 @@ final class AppSkin {
 
     // ================= 色 =================
 
-    /** 背景基色（纯色兜底，正常走 GlassBg）。 */
-    int bg()      { return p.bgBase(); }
-    int card()    { return p.card; }
-    int accent()  { return p.accent(); }
-    int text()    { return p.text; }
-    int textSub() { return p.text2; }
-    int textDim() { return p.text3; }
-    int divider() { return p.hair; }
-    int track()   { return p.chip; }
-    int warn()    { return p.warn(); }
-    int danger()  { return p.danger(); }
+    int bg()        { return p.bg; }
+    int paper()     { return p.paper; }
+    int paperAlt()  { return p.paperAlt; }
+    int accent()    { return p.accent(); }
+    int text()      { return p.text; }
+    int textSub()   { return p.text2; }
+    int textDim()   { return p.text3; }
+    int textFaint() { return p.text4; }
+    int divider()   { return p.hair; }
+    int dividerSoft() { return p.hairSoft; }
+    int track()     { return p.chip; }
+    int warn()      { return p.warn(); }
+    int danger()    { return p.danger(); }
+    int ok()        { return p.ok(); }
 
     // ================= 背景 =================
 
-    /** 背景层（要交给 Blur 模糊的那层）。 */
-    GlassBg backgroundLayer() { return new GlassBg(ctx, p); }
+    /** 背景层：实色 + 极淡纵向过渡。整个页面唯一的"装饰"。 */
+    View backgroundLayer() { return new PaperBg(ctx, p); }
 
     // ================= Drawable =================
 
@@ -69,36 +117,44 @@ final class AppSkin {
         return g;
     }
 
-    GradientDrawable rounded(int color, float radiusDp, Integer stroke, int strokePx) {
-        GradientDrawable g = rounded(color, radiusDp);
-        if (stroke != null) g.setStroke(strokePx, stroke.intValue());
-        return g;
+    /** 卡片面（纯白 / 深灰）。 */
+    GradientDrawable cardBackground() {
+        return rounded(p.paper, R_CARD);
     }
 
-    /** 列表行底：半透明，透出背景。 */
+    /** 列表行（不单独成面，直接贴分组容器）。 */
     GradientDrawable rowBackground() {
-        return rounded(p.dark ? 0xcc1c1c30 : 0xd0ffffff, 16f);
+        return rounded(p.paper, R_ROW);
+    }
+
+    /** 分组容器：iOS 分组列表的核心元素（白面 + 16dp 圆角）。 */
+    GradientDrawable groupBackground() {
+        return rounded(p.paper, R_GROUP);
     }
 
     /** 强调胶囊。 */
     GradientDrawable pillBackground() {
-        return rounded(AppPalette.alpha(p.accent(), 0.16f), 999f);
+        return rounded(AppPalette.alpha(p.accent(), 0.12f), 999f);
+    }
+
+    /** 图标底（iOS 设置风格：纯色圆角方块）。 */
+    GradientDrawable iconBackground(int color) {
+        return rounded(color, R_ICON);
     }
 
     GradientDrawable dividerBackground() { return rounded(p.hair, 1f); }
 
-    GradientDrawable barBackground(int color) { return rounded(color, 3f); }
-
-    /** 状态点等小圆点。 */
+    /** 指示点：iOS 页控件（不活跃是暗圆点，活跃是强调色圆点）。 */
     GradientDrawable dotBackground(boolean active) {
         return rounded(active ? p.accent()
-                : (p.dark ? 0x40ffffff : 0x33000000), 999f);
+                : (p.dark ? 0x3dffffff : 0x33000000), 999f);
     }
 
     StateListDrawable pressable() {
         StateListDrawable s = new StateListDrawable();
+        // iOS 列表行按下：面色轻微下沉（向主色偏一点点）
         GradientDrawable pressed = rounded(
-                AppPalette.mix(p.card, p.accent(), p.dark ? 0.22f : 0.10f), 16f);
+                AppPalette.mix(p.paper, p.accent(), p.dark ? 0.16f : 0.05f), R_ROW);
         s.addState(new int[]{android.R.attr.state_pressed}, pressed);
         s.addState(new int[]{}, rowBackground());
         return s;
@@ -117,18 +173,22 @@ final class AppSkin {
         return v;
     }
 
+    /**
+     * iOS 风格行：左图标色块 + 主文 + 可选副文 + 右值 + chevron。
+     * 行高 44dp，分隔线左缩进到内容起点。
+     */
     void tintSwitch(Switch sw) {
         if (sw == null) return;
         try {
             int on = p.accent();
-            int onTrack = AppPalette.mix(p.accent(), 0xffffffff, 0.5f);
-            int offThumb = AppPalette.mix(p.chip, 0xffffffff, 0.4f);
+            int offThumb = p.dark ? 0xff8e8e93 : 0xffffffff;
+            int offTrack = p.dark ? 0xff39393d : 0xffe9e9ea;
             sw.setThumbTintList(new ColorStateList(
                     new int[][]{ {android.R.attr.state_checked}, {} },
-                    new int[]{ on, offThumb }));
+                    new int[]{ 0xffffffff, offThumb }));
             sw.setTrackTintList(new ColorStateList(
                     new int[][]{ {android.R.attr.state_checked}, {} },
-                    new int[]{ AppPalette.alpha(onTrack, 0.7f), p.chip }));
+                    new int[]{ on, offTrack }));
         } catch (Throwable ignored) { }
     }
 
@@ -142,9 +202,52 @@ final class AppSkin {
         return v * ctx.getResources().getDisplayMetrics().density;
     }
 
-    // ================= 存储 =================
+    int screenWidth() {
+        return ctx.getResources().getDisplayMetrics().widthPixels;
+    }
+
+    // ================= 主题 =================
+
+    void setThemeMode(int mode) {
+        try {
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .edit().putInt(KEY_THEME, mode).apply();
+        } catch (Throwable ignored) { }
+    }
+
+    int themeMode() { return themePref(ctx); }
 
     SharedPreferences prefs() {
         return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    // ================= 背景绘制 =================
+
+    /**
+     * 页面底：实色 + 极淡纵向过渡。
+     * 幅度控制在 3% 以内，肉眼不该"看出渐变"，只该感到不透气。
+     */
+    static final class PaperBg extends View {
+        private final AppPalette p;
+        private final Paint paint = new Paint();
+
+        PaperBg(Context ctx, AppPalette palette) {
+            super(ctx);
+            this.p = palette;
+            setClickable(false);
+            setFocusable(false);
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            paint.setShader(new LinearGradient(
+                    0f, 0f, 0f, h,
+                    p.bgTop(), p.bgBottom(),
+                    Shader.TileMode.CLAMP));
+            c.drawRect(0f, 0f, w, h, paint);
+            paint.setShader(null);
+        }
     }
 }
