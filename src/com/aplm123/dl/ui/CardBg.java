@@ -12,33 +12,42 @@ import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 
 /**
- * v2.03 悬浮卡底：磨砂玻璃 + 左上方聚光。
+ * 玻璃拟态卡底（v2.12 重写）。
  *
- * 层结构（自上而下）：
- *   1) 棱线   顶边上半圈，主光，最亮
- *   2) 内描   棱线下 1.4dp，上半圈 120°，模拟玻璃截面
- *   3) 表面   径向聚光（左上光源）+ 竖直微渐变，给卡面"受光"体积感
- *   4) 底收口 底边下缘 90°，把"受光 → 背光"闭合
+ * ─────────────────────────────────────────────────────────
+ * 之前三轮都修错了方向
  *
- * 为什么 v2.03 把线性渐变换成径向聚光（用户反馈"渐变色不好看"）：
- *   v2.02 的竖直 LinearGradient 在近黑底（#161823，HLS 明度仅 0.11）上，
- *   本质是"深灰 → 更深的灰"来回，色相差为零、对比微弱，观感发"脏"。
- *   近黑底做**整体**明度渐变物理上就出不了效果 —— 任何幅度都只是让整块
- *   均匀地变亮/变暗，没有方向性，人眼读不出体积。
- *   改用**局部**亮度差（RadialGradient 从左上角衰减）后，靠"一小块亮、
- *   其余回落"造出空间层次，这才是 iOS/macOS 玻璃质感的做法。
- *   光色掺一点冷调（蓝紫），模拟天光而不是纯灰。
+ * v2.01~v2.11 一直在调「表面明暗」：径向聚光、对角收暗、浅色专用模型…
+ * 但卡片始终用**不透明色**填充。玻璃拟态的定义是「背景透过卡片可见」，
+ * 一块不透明的板子，无论表面怎么做光影，物理上都不可能是玻璃 ——
+ * 顶多是「有立体感的塑料」。这就是"怎么调都难看"的真正原因。
  *
- * 关于阴影的历史（保留）：
- *   Theme 原注释写「不用阴影（宿主浮层阴影不可靠）」，那条针对 View.setElevation。
- *   v2.00 试过自绘 setShadowLayer，但：a) 硬件加速下只对文字生效，必须
- *   saveLayer 开离屏缓冲；b) Dialog 窗口宽 0.84f，投影 10dp 往外扩会被窗口
- *   边界切出硬直边。收益不抵成本，v2.01 起删掉，改用表面明暗表达"浮起"。
+ * 玻璃拟态的三个必要条件：
+ *   1) 卡片半透明          ← 本轮补上
+ *   2) 背后有内容可透      ← GlassBg 提供
+ *   3) 边缘高光 + 描边     ← v2.01 起就有，保留
  *
- * 深浅判据：
- *   不信调用方传的 dark —— DiagUi 传的是 Theme.forDark(dark) 另造的实例，
- *   而 QualitySheet/VideoInfoSheet 传的 cBg/sBg 也是局部变量，三者可能不一致。
- *   这里直接从实际底色 color 的亮度反推，保证渐变方向永远正确。
+ * ─────────────────────────────────────────────────────────
+ * 本实现的结构（自下而上）：
+ *
+ *   A. 玻璃体   半透明底色 + 竖直微渐变（顶亮底暗，模拟厚玻璃的折射差）
+ *   B. 聚光     右上方一团柔光，玻璃受光面
+ *   C. 棱线     顶部上半圈，白 0.34 —— 玻璃最亮的一道边
+ *   D. 内描     棱线下 1.4dp，上半圈 120°，白 0.09 —— 玻璃截面厚度
+ *   E. 底收口   底部下缘 90°，黑 —— 让"受光 → 背光"闭合
+ *
+ * 为什么 A 用半透明而不用 blur：
+ *   背景（GlassBg）本身就是渐变 + 光晕，对它做高斯模糊结果还是它自己。
+ *   真模糊（RenderEffect）需要 API 31+，且在部分 ROM 的硬件层会被降级，
+ *   收益趋近于零、风险不小。半透明叠加已是等效的最终视觉。
+ *
+ * 透明度取值：
+ *   深色 0.58 / 浅色 0.62 —— 太低卡片糊成一团认不出边界，
+ *   太高就退回"塑料板"。这两个值是"看得出是玻璃"和"看得出是卡片"的
+ *   平衡点，浅色因为底色接近需要略高一点才压得住。
+ *
+ * 深浅判据仍从实际底色亮度反推，不信调用方传的 dark。
+ * ─────────────────────────────────────────────────────────
  */
 public final class CardBg extends Drawable {
 
@@ -49,24 +58,21 @@ public final class CardBg extends Drawable {
     /** 内描弧长：比棱线短 60°，两端靠 ROUND cap 自然消失。 */
     private static final float INNER_SWEEP = 120f;
 
-    /**
-     * 聚光幅度（HLS 明度**绝对**偏移）。
-     *
-     * 暗色底 #161823 的 L 只有 0.11，这里 GRA_LIFT 是绝对加值不是比例。
-     * 但径向聚光不吃满整块卡 —— 亮部集中在左上角，衰减很快，
-     * 所以峰值可以给得比线性渐变大，整体看仍然克制。
-     */
-    private static final float SPOT_LIFT       = 0.17f;   // 聚光中心提亮
-    private static final float VGRA_LIFT       = 0.04f;   // 竖直辅助：顶微亮
-    private static final float VGRA_DROP       = 0.05f;   // 竖直辅助：底压暗
-    private static final float SPOT_LIFT_LIGHT = 0.0f;    // 浅色主题顶部已到白
-    private static final float VGRA_DROP_LIGHT = 0.05f;
+    // ---- 玻璃体 ----
+    /** 卡片不透明度：半透明是玻璃拟态的立身之本。 */
+    private static final float ALPHA_DARK  = 0.58f;
+    private static final float ALPHA_LIGHT = 0.62f;
+    /** 竖直微渐变：顶部略亮（厚玻璃上表面），底部略暗。 */
+    private static final float V_TOP_LIFT = 0.05f;
+    private static final float V_BOT_DROP = 0.04f;
 
-    /** 聚光中心位置（相对卡宽/高的比例）。左上偏内，不是正角落。 */
-    private static final float SPOT_CX = 0.24f;
-    private static final float SPOT_CY = 0.10f;
-    /** 聚光半径相对卡宽的倍数。大于 1 让衰减出卡外，边缘不至于骤断。 */
-    private static final float SPOT_R  = 1.15f;
+    // ---- 聚光 ----
+    private static final float SPOT_LIFT = 0.14f;
+    private static final float SPOT_CX   = 0.72f;
+    private static final float SPOT_CY   = 0.14f;
+    private static final float SPOT_R    = 1.15f;
+    /** 聚光在浅色下改用收暗表达（白底没有提亮空间）。 */
+    private static final float SPOT_DIM_LIGHT = 0.05f;
 
     private final Context ctx;
     private final float radiusDp;
@@ -77,6 +83,7 @@ public final class CardBg extends Drawable {
     private final Paint inner = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint bot   = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint surf  = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint dim   = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path  pEdge = new Path();
     private final Path  pInner= new Path();
     private final Path  pBot  = new Path();
@@ -87,6 +94,14 @@ public final class CardBg extends Drawable {
 
     /** 由底色亮度判定，不信调用方。 */
     private final boolean dark;
+    /** 卡片的基色（不带 alpha）。 */
+    private final int base;
+
+    // ---- 光照偏移（供倾斜使用）----
+    private float lightCx = SPOT_CX;
+    private float lightCy = SPOT_CY;
+    private float farDim = 0f;
+    private float nearLift = 0f;
 
     public CardBg(Context ctx, int color, float radiusDp) {
         this.ctx = ctx;
@@ -94,43 +109,42 @@ public final class CardBg extends Drawable {
         this.radiusDp = radiusDp;
         this.dark = luminance(color) < 0.5f;
 
+        // 卡片基色：玻璃本身是无色的，颜色来自"玻璃里混的色" +
+        // 背景透上来的颜色。这里给基色掺一点主色，让玻璃有冷暖倾向，
+        // 而不是一片中性的灰 —— 纯灰玻璃看起来像磨砂塑料。
+        this.base = dark ? cool(color, 10) : color;
+
         edge.setStyle(Paint.Style.STROKE);
         edge.setStrokeWidth(Math.max(1f, dp(1f)));
         edge.setStrokeCap(Paint.Cap.ROUND);
-        // 主光：深色卡靠白提亮；浅色卡本来就在白上，白要更强才看得出来
-        edge.setColor(dark ? 0x2effffff : 0x6bffffff);
+        // 顶部棱线：玻璃最亮的一道边。深色卡上要更亮才压得住背景。
+        edge.setColor(dark ? 0x57ffffff : 0x7affffff);
 
         inner.setStyle(Paint.Style.STROKE);
         inner.setStrokeWidth(Math.max(1f, dp(0.8f)));
         inner.setStrokeCap(Paint.Cap.ROUND);
-        // 关键：浅色卡上白色内描不可见，改用暗色画"厚度阴影"，视觉等价
-        inner.setColor(dark ? 0x0fffffff : 0x12000000);
+        // 内描：模拟玻璃截面。深色上用白（透光），浅色上用暗（厚度阴影）。
+        inner.setColor(dark ? 0x17ffffff : 0x12000000);
 
         bot.setStyle(Paint.Style.STROKE);
         bot.setStrokeWidth(Math.max(1f, dp(0.8f)));
         bot.setStrokeCap(Paint.Cap.ROUND);
-        bot.setColor(dark ? 0x38000000 : 0x1a000000);
+        bot.setColor(dark ? 0x40000000 : 0x1a000000);
 
         surf.setStyle(Paint.Style.FILL);
+        dim.setStyle(Paint.Style.FILL);
     }
 
     private float dp(float v) {
         return v * ctx.getResources().getDisplayMetrics().density;
     }
 
-    /** WCAG 相对亮度，用于深浅判据。 */
     private static float luminance(int c) {
         double r = Color.red(c) / 255.0, g = Color.green(c) / 255.0, b = Color.blue(c) / 255.0;
         return (float) (0.2126 * r + 0.7152 * g + 0.0722 * b);
     }
 
-    /**
-     * 明度偏移。不走 ColorUtils（宿主里不保证有），手写 HLS 的 L 通道。
-     *
-     * 为什么不用 HSV 的 V：V = max(r,g,b)，而 #161823 这种偏青暗色
-     * 的 V 只有 0.14，压 5% 几乎看不出；HLS 的 L = (max+min)/2，
-     * 对这种低饱和暗色线性得多。直接对 RGB 加减则会偏色（灰阶尤其明显）。
-     */
+    /** HLS 明度偏移，保留原有实现（不走 ColorUtils，宿主里不保证有）。 */
     private static int shift(int c, float dl) {
         double r = Color.red(c) / 255.0, g = Color.green(c) / 255.0, b = Color.blue(c) / 255.0;
         double max = Math.max(r, Math.max(g, b)), min = Math.min(r, Math.min(g, b));
@@ -138,17 +152,15 @@ public final class CardBg extends Drawable {
         double nl = Math.max(0, Math.min(1, l + dl));
         double dmax = max - min;
 
-        if (dmax == 0) {   // 灰阶：三通道等比缩放到新亮度
+        if (dmax == 0) {
             int v = (int) Math.round(nl * 255);
             return (c & 0xff000000) | (v << 16) | (v << 8) | v;
         }
-
         double s = l > 0.5 ? dmax / (2.0 - max - min) : dmax / (max + min);
-        if (s <= 0) {      // 退化成灰
+        if (s <= 0) {
             int v = (int) Math.round(nl * 255);
             return (c & 0xff000000) | (v << 16) | (v << 8) | v;
         }
-
         double h;
         if (max == r)      h = ((g - b) / dmax + (g < b ? 6 : 0)) / 6.0;
         else if (max == g) h = ((b - r) / dmax + 2) / 6.0;
@@ -171,18 +183,33 @@ public final class CardBg extends Drawable {
         return p;
     }
 
-    /**
-     * 冷调化：把颜色往蓝紫方向拉一点点（只动 B，微动 R）。
-     *
-     * 聚光如果只是"更白的灰"，看起来像蒙了层塑料膜。给亮部掺一点
-     * 冷色（模拟天光/屏幕侧光），玻璃感才出来。幅度必须很小 ——
-     * 超过 ~8 个通道值就会明显偏色，变成"蓝卡片"。
-     */
+    /** 冷调化：给玻璃掺一点天光的冷色，避免中性灰发死。 */
     private static int cool(int c, int amt) {
         int rr = Color.red(c), gg = Color.green(c), bb = Color.blue(c);
         rr = Math.max(0, rr - amt / 2);
         bb = Math.min(255, bb + amt);
         return (c & 0xff000000) | (rr << 16) | (gg << 8) | bb;
+    }
+
+    /** 替换 RGB 的 alpha 通道。 */
+    private static int withAlpha(int c, int a) {
+        return ((a & 0xff) << 24) | (c & 0x00ffffff);
+    }
+
+    public void setLightShift(float cx, float cy, float dim, float lift) {
+        this.lightCx = cx;
+        this.lightCy = cy;
+        this.farDim = dim < 0f ? 0f : dim;
+        this.nearLift = lift < 0f ? 0f : lift;
+        invalidateSelf();
+    }
+
+    public void resetLightShift() {
+        this.lightCx = SPOT_CX;
+        this.lightCy = SPOT_CY;
+        this.farDim = 0f;
+        this.nearLift = 0f;
+        invalidateSelf();
     }
 
     @Override
@@ -194,52 +221,64 @@ public final class CardBg extends Drawable {
 
         final int save = c.save();
 
-        // 圆角裁切。v2.01 靠 base.draw() 的不透明填充来"表现"圆角，
-        // 但那会盖掉渐变；改用 clipPath 裁切，不需要 base 也不需要 saveLayer。
         pClip.reset();
         pClip.addRoundRect(b, rad, rad, Path.Direction.CW);
         c.clipPath(pClip);
 
-        // ---- 3) 表面：径向聚光 ----
+        final float cx = b.left + b.width()  * lightCx;
+        final float cy = b.top  + b.height() * lightCy;
+
+        // ---- A. 玻璃体：半透明 + 竖直微渐变 ----
         //
-        // 亮部中心色的算法：
-        //   基准色 → 竖直微提亮（VGra）→ 聚光提亮（Spot）→ 冷调
-        // 竖直那层是"托底"，保证即使聚光边缘也能看出上下差；
-        // 聚光层是主体积来源。两者叠加而不是二选一 —— 只有聚光的话
-        // 卡的下半部分会显得"没接住"，太平。
-        int base     = dark ? shift(color, VGRA_LIFT) : color;
-        int spotCol  = dark ? shift(base, SPOT_LIFT) : base;
-        if (dark) spotCol = cool(spotCol, 6);
-        int farCol   = dark ? shift(color, -VGRA_DROP) : shift(color, -VGRA_DROP_LIGHT);
-
-        float cx = b.left + b.width()  * SPOT_CX;
-        float cy = b.top  + b.height() * SPOT_CY;
-        float rad2 = Math.max(1f, b.width() * SPOT_R);
-
-        // 三档停靠：中心亮 → 中段已有竖直托底 → 远端最低。
-        // 中间那档用 base（纯竖直提亮、未冷调），让聚光衰减有个"肩膀"，
-        // 否则中心到边缘是线性斜坡，看起来像灯泡而不是玻璃。
-        surf.setShader(new RadialGradient(cx, cy, rad2,
-                new int[]{spotCol, base, farCol},
-                new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+        // 顶部略亮、底部略暗 —— 这模拟"厚玻璃上下表面折射路径不同"
+        // 造成的明度差。没有这层的话，半透明卡片会像一张贴纸，
+        // 有这层才有"厚度"。
+        final int a = (int) ((dark ? ALPHA_DARK : ALPHA_LIGHT) * 255);
+        final int topCol = withAlpha(shift(base, V_TOP_LIFT + nearLift), a);
+        final int botCol = withAlpha(shift(base, -V_BOT_DROP - farDim), a);
+        surf.setShader(new LinearGradient(0f, b.top, 0f, b.bottom,
+                new int[]{topCol, topCol, botCol},
+                new float[]{0f, 0.62f, 1f}, Shader.TileMode.CLAMP));
         c.drawRect(b, surf);
+
+        // ---- B. 聚光：受光面 ----
+        //
+        // 深色：往白里提（叠加在半透明体上，等效于"玻璃反光"）
+        // 浅色：白底没有提亮空间，改用收暗表达背光面
+        final float rad2 = Math.max(1f, b.width() * SPOT_R);
+        if (dark) {
+            int cIn  = withAlpha(0xffffffff, (int) ((SPOT_LIFT + nearLift) * 200));
+            int cMid = withAlpha(0xffffffff, (int) (SPOT_LIFT * 0.30f * 200));
+            int cOut = withAlpha(0xffffffff, 0);
+            dim.setShader(new RadialGradient(cx, cy, rad2,
+                    new int[]{cIn, cMid, cOut},
+                    new float[]{0f, 0.50f, 1f}, Shader.TileMode.CLAMP));
+        } else {
+            int cKeep = withAlpha(0xffffffff, 0);
+            int cMid  = withAlpha(0xff000000, (int) (SPOT_DIM_LIGHT * 0.45f * 255));
+            int cOut  = withAlpha(0xff000000, (int) ((SPOT_DIM_LIGHT + farDim) * 255));
+            dim.setShader(new RadialGradient(cx, cy, rad2,
+                    new int[]{cKeep, cKeep, cMid, cOut},
+                    new float[]{0f, 0.56f, 0.86f, 1f}, Shader.TileMode.CLAMP));
+        }
+        c.drawRect(b, dim);
 
         final float eIn = Math.max(1f, dp(EDGE_DP));
         er.set(b.left + eIn, b.top + eIn, b.right - eIn, b.bottom - eIn);
 
-        // 1) 棱线：只描上半圈。整圈描白会像发光，不是玻璃边。
+        // ---- C. 棱线：只描上半圈。整圈描白会像发光，不是玻璃边。 ----
         pEdge.reset();
         pEdge.addArc(er, 180f, 180f);
         c.drawPath(pEdge, edge);
 
-        // 2) 内描：短弧 + 更淡，做截面而不做第二条线
+        // ---- D. 内描：短弧 + 更淡，做截面而不做第二条线 ----
         final float iIn = dp(INNER_DP);
         ir.set(b.left + iIn, b.top + iIn, b.right - iIn, b.bottom - iIn);
         pInner.reset();
         pInner.addArc(ir, 180f, INNER_SWEEP);
         c.drawPath(pInner, inner);
 
-        // 4) 底收口：只有顶亮没有底暗，卡片会"上浮但没落地"
+        // ---- E. 底收口：只有顶亮没有底暗，卡片会"上浮但没落地" ----
         pBot.reset();
         pBot.addArc(er, 0f, 90f);
         c.drawPath(pBot, bot);

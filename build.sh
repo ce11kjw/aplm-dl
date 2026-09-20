@@ -197,6 +197,28 @@ done < $OUT/refs.txt
 [ "$unresolved" -eq 0 ] || { echo "存在未解析引用，拒绝出包" >&2; exit 1; }
 echo "    反向核查: $(wc -l < $OUT/refs.txt) 个被引用的 androidx 类全部可解析"
 
+# v2.09 新增：传递依赖闭包核查。
+# 反向核查只看「本项目直接引用」的 androidx 类；androidx 内部之间的引用
+# （例如 RecyclerView -> PoolingContainer）不在其中，正是这次漏检的原因。
+# 这里把 dex 内**所有** androidx 类之间的引用也扫一遍。
+echo "    [5c/8] 传递依赖闭包核查"
+javap -p -c $(find $OUT/classes -name '*.class') 2>/dev/null \
+    | grep -oE 'androidx/[a-zA-Z0-9/$]+' | sed 's/\$.*//' | sort -u > $OUT/refs_all.txt
+inner_missing=0
+while read -r c; do
+    [ -n "$c" ] || continue
+    # 已经在 dex 里的不算问题（大多数是本项目自己的 androidx 引用）
+    grep -q "'L$c;'" $OUT/dexclasses.txt && continue
+    # dex 里没有的，报出来
+    echo "    传递依赖缺类: $c" >&2
+    inner_missing=1
+done < $OUT/refs_all.txt
+if [ "$inner_missing" -ne 0 ]; then
+    echo "androidx 传递依赖不完整（构建期拦截，避免运行时 NoClassDefFoundError）" >&2
+    exit 1
+fi
+echo "    传递闭包: $(wc -l < $OUT/refs_all.txt) 个 androidx 引用全部可解析"
+
 echo "[6/8] native 库"
 # libdexkit.so 必须在 APK 的 lib/<abi>/ 下，System.loadLibrary 才找得到
 rm -rf $OUT/lib && mkdir -p $OUT/lib
