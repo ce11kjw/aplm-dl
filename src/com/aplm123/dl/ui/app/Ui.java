@@ -152,12 +152,18 @@ final class Ui {
         numLine.setOrientation(LinearLayout.HORIZONTAL);
         numLine.setGravity(Gravity.BOTTOM);
 
+        // 大数字必须留在自己的行里，且不能关 includeFontPadding。
+        //
+        // v2.19 那个"卡片空数值 = 一根红横线"的真正原因就在这里：
+        // 48sp 的字在 WRAP_CONTENT 的横向 LinearLayout 里做 BOTTOM 对齐，
+        // 父级给的高度按"不含字体上下留白"算，数字的基线被裁到只剩一横。
+        // 关掉 padding 会让它更容易被裁（看起来就是一条横线 + 单位）。
+        // 所以：保留 padding，并让数字独占一行。
         TextView val = new TextView(ctx);
         val.setText(value);
         val.setTextSize(48f);
         val.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         val.setTextColor(skin.accent());
-        val.setIncludeFontPadding(false);
         numLine.addView(val);
 
         if (unit != null && unit.length() > 0) {

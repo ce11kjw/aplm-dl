@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.aplm123.dl"
-    android:versionCode="135" android:versionName="3.0">
+    android:versionCode="136" android:versionName="3.01">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34"/>
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
@@ -22,7 +22,7 @@
         <activity android:name=".ui.app.PanelActivity" android:exported="false" android:label="@string/app_name"/>
         <!-- isLauncherIconShowing() 靠这个 alias 的启用态判断图标可见性 -->
         <activity-alias android:name=".Launcher"
-            android:targetActivity=".ui.app.MainActivity"
+            android:targetActivity=".ui.app.PanelActivity"
             android:exported="true" android:label="@string/app_name">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
