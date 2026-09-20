@@ -11,6 +11,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -57,9 +58,53 @@ public final class PanelActivity extends Activity {
         super.onCreate(saved);
         try { requestWindowFeature(Window.FEATURE_NO_TITLE); } catch (Throwable ignored) { }
         skin = new AppSkin(this);
+        applySystemBars();
         data = UiData.load(this);
         setContentView(build());
         showView(0, false);
+    }
+
+    /**
+     * 状态栏：铺到页面底下，不再留一条黑边。
+     *
+     * 之前完全没处理 —— 顶部那块黑是系统默认状态栏，压在页面之上，
+     * 所以页面顶部永远断一条。
+     *
+     * 做法分三件（缺一不可）：
+     *   1. 状态栏本身透明，让页面背景透上去
+     *   2. 图标文字按当前深浅切色（浅色底用深色图标，反之亦然）
+     *   3. 内容顶部补一圈 padding = 状态栏高度
+     *      否则标题会被状态栏盖住 —— 这是沉浸式最常见的翻车点
+     *
+     * 注意 3 要放在 build() 之后、拿到 topBar 再补，
+     * 所以这里只做 1 和 2，padding 在 build() 里补。
+     */
+    private void applySystemBars() {
+        try {
+            Window w = getWindow();
+            w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+            w.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS);
+            w.setStatusBarColor(0x00000000);
+
+            // 图标明暗：浅色背景要深色图标，反之浅色图标。
+            // 这里用 skin 判断，保证跟页面底色一致（用户可能强制了深浅）。
+            int flags = w.getDecorView().getSystemUiVisibility();
+            if (skin.isDark()) {
+                flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            } else {
+                flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            }
+            w.getDecorView().setSystemUiVisibility(flags);
+        } catch (Throwable ignored) { }
+    }
+
+    /** 状态栏高度（px）。取不到时给一个保守值，别让标题贴顶。 */
+    private int statusBarHeight() {
+        try {
+            int id = getResources().getIdentifier("status_bar_height", "dimen", "android");
+            if (id > 0) return getResources().getDimensionPixelSize(id);
+        } catch (Throwable ignored) { }
+        return skin.dp(24);
     }
 
     @Override
@@ -126,7 +171,10 @@ public final class PanelActivity extends Activity {
         topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.VERTICAL);
         topBar.setBackgroundColor(0x00000000);
-        topBar.setPadding(skin.dp(20), skin.dp(30), skin.dp(20), skin.dp(12));
+        // 顶部多留一圈状态栏高度：状态栏透明后页面会铺到它底下，
+        // 不补的话标题会被时间和信号图标压住。
+        topBar.setPadding(skin.dp(20), statusBarHeight() + skin.dp(18),
+                skin.dp(20), skin.dp(12));
 
         titleView = new TextView(this);
         titleView.setTextSize(AppSkin.T_LARGE);

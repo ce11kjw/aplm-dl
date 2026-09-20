@@ -140,22 +140,22 @@ final class Ui {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(skin.cardBackground());
         card.setClipToOutline(true);
-        card.setPadding(skin.dp(20), skin.dp(20), skin.dp(20), skin.dp(20));
+        card.setPadding(skin.dp(18), skin.dp(16), skin.dp(18), skin.dp(18));
 
-        // 顶边渐变细条：1dp，从强调色淡出到透明。
+        // 顶边渐变细条：卡片的"浮起"记号。
         //
-        // 这是宿主浮层"玻璃棱线"（CardBg 里那道只描上半圈的顶边）
-        // 在实色卡上的等价物：卡片的"浮起"靠这一笔，不靠阴影。
-        // 第三次被否就是因为投影画成了灰框——这里彻底不用阴影。
+        // v3.4 截图暴露的问题：满宽 + 高不透明度的红线，
+        // 看起来像一条分隔条压在卡片顶上，不像棱线。
+        // 现在收到 40% 宽、从 55% 透明度起淡出，只做"一笔"的暗示。
         View edge = new View(ctx);
         edge.setBackground(new android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[] { AppPalette.alpha(skin.accent(), 0.9f),
-                            AppPalette.alpha(skin.accent(), 0.18f),
+                new int[] { AppPalette.alpha(skin.accent(), 0.55f),
                             0x00000000 }));
         LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, (int) skin.dpf(1f)));
-        elp.bottomMargin = skin.dp(16);
+                0, Math.max(1, (int) skin.dpf(1f)));
+        elp.width = (int) (ctx.getResources().getDisplayMetrics().widthPixels * 0.4f);
+        elp.bottomMargin = skin.dp(14);
         card.addView(edge, elp);
 
         TextView l = new TextView(ctx);

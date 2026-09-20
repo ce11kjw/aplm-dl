@@ -129,11 +129,19 @@ public final class AppSkin {
      * （v2.18 就是死在投影上）。
      */
     GradientDrawable cardBackground() {
-        GradientDrawable g = rounded(p.paper, R_CARD);
-        if (!p.dark) {
-            // 上亮下暗：用一层透明到极淡暖灰的渐变描边替代阴影
-            g.setStroke(Math.max(1, dp(1)), 0x14b9ae9d);
-        }
+        // "微微透"：卡片不是一块死白，是一层半透明的纸。
+        //
+        // 做法是把面色降到 96% 不透明 —— 底下那层暖底会透上来一点点。
+        // 4% 听起来微不足道，但白卡压暖底，这 4% 正好让卡面
+        // 从"纯白"变成"白里带一丝底色的暖"，就是那点通透感。
+        // 再高就变成"灰卡"，卡片边界会散。
+        int face = p.dark ? p.paper : AppPalette.alpha(p.paper, 0.96f);
+        GradientDrawable g = rounded(face, R_CARD);
+
+        // 顶边亮棱线：模拟纸卡受光的上边缘。
+        // 这是"知道它是个卡片"的关键——比起描一圈灰边，
+        // 只有顶边亮一道，才像一张有厚度的纸压在桌面上。
+        g.setStroke(Math.max(1, dp(1)), p.dark ? 0x1fffffff : 0x2effffff);
         return g;
     }
 
@@ -148,8 +156,16 @@ public final class AppSkin {
     }
 
     /** 强调胶囊。 */
+    /**
+     * 激活胶囊底。
+     *
+     * 原来是把品牌红兑到 12% 透明度 —— 在冷白底上还行，
+     * 落到暖白底就变成一块土粉，显脏。
+     * 改成不带色相的暖灰：激活态靠文字颜色（brand red）表达，
+     * 底色只负责"托一下"，不参与配色。
+     */
     GradientDrawable pillBackground() {
-        return rounded(AppPalette.alpha(p.accent(), 0.12f), 999f);
+        return rounded(p.dark ? 0x1fffffff : 0x0f3d3830, 999f);
     }
 
     /** 图标底（iOS 设置风格：纯色圆角方块）。 */
