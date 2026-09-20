@@ -140,22 +140,25 @@ final class Ui {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(skin.cardBackground());
         card.setClipToOutline(true);
-        card.setPadding(skin.dp(18), skin.dp(16), skin.dp(18), skin.dp(18));
+        card.setPadding(skin.dp(18), skin.dp(14), skin.dp(18), skin.dp(16));
 
-        // 顶边渐变细条：卡片的"浮起"记号。
+        // 顶边细条：整卡宽，从强调色淡出到透明。
         //
-        // v3.4 截图暴露的问题：满宽 + 高不透明度的红线，
-        // 看起来像一条分隔条压在卡片顶上，不像棱线。
-        // 现在收到 40% 宽、从 55% 透明度起淡出，只做"一笔"的暗示。
+        // 迭代过程（每次都是用户截图打回来的）：
+        //   v3.3 满宽 0.9 不透明 -> 像一条分隔条压在卡顶上
+        //   v3.4 收到 40% 宽 0.55 -> 像一根没画完的短横线
+        //   v3.6 回到满宽，但只 0.35 起手（几乎察觉不到）
+        //
+        // 结论：这条线要么做满，要么不做。做一半最难看。
         View edge = new View(ctx);
         edge.setBackground(new android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[] { AppPalette.alpha(skin.accent(), 0.55f),
+                new int[] { AppPalette.alpha(skin.accent(), 0.35f),
+                            AppPalette.alpha(skin.accent(), 0.10f),
                             0x00000000 }));
         LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(
-                0, Math.max(1, (int) skin.dpf(1f)));
-        elp.width = (int) (ctx.getResources().getDisplayMetrics().widthPixels * 0.4f);
-        elp.bottomMargin = skin.dp(14);
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, (int) skin.dpf(1.5f)));
+        elp.bottomMargin = skin.dp(12);
         card.addView(edge, elp);
 
         TextView l = new TextView(ctx);
@@ -226,13 +229,42 @@ final class Ui {
     static LinearLayout smallCard(Context ctx, AppSkin skin,
                                   String title, String sub, String value,
                                   View.OnClickListener click) {
+        return smallCard(ctx, skin, null, title, sub, value, null, click);
+    }
+
+    /**
+     * 独立小卡（带图标 + 状态着色）。
+     *
+     * icon 为 null 时不占位。stateTint 非 null 时右值着色 ——
+     * 这是"效率工具"的关键：开关状态必须一眼能扫出来，
+     * 全部用灰字等于没有状态。
+     */
+    static LinearLayout smallCard(Context ctx, AppSkin skin,
+                                  String icon, String title, String sub,
+                                  String value, Integer stateTint,
+                                  View.OnClickListener click) {
         LinearLayout card = new LinearLayout(ctx);
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setBackground(skin.glassFace(AppSkin.R_CARD_SM));
         card.setClipToOutline(true);
-        card.setPadding(skin.dp(16), skin.dp(14), skin.dp(16), skin.dp(14));
+        card.setPadding(skin.dp(14), skin.dp(13), skin.dp(16), skin.dp(13));
         card.setMinimumHeight(skin.dp(56));
+
+        // 图标位：28dp 圆角色块。扫读时靠形状分类，比读字快。
+        if (icon != null && icon.length() > 0) {
+            TextView ic = new TextView(ctx);
+            ic.setText(icon);
+            ic.setTextSize(14f);
+            ic.setGravity(Gravity.CENTER);
+            ic.setTextColor(skin.accent());
+            ic.setBackground(skin.iconBackground(
+                    AppPalette.alpha(skin.accent(), skin.isDark() ? 0.18f : 0.10f)));
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                    skin.dp(AppSkin.ICON_SIZE), skin.dp(AppSkin.ICON_SIZE));
+            ilp.rightMargin = skin.dp(12);
+            card.addView(ic, ilp);
+        }
 
         LinearLayout col = new LinearLayout(ctx);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -261,7 +293,8 @@ final class Ui {
             TextView v = new TextView(ctx);
             v.setText(value);
             v.setTextSize(AppSkin.T_LABEL);
-            v.setTextColor(skin.textSub());
+            v.setTextColor(stateTint == null ? skin.textSub() : stateTint.intValue());
+            if (stateTint != null) v.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
             card.addView(v);
         }
 

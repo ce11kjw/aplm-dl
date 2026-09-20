@@ -86,7 +86,7 @@ public final class AppSkin {
     }
 
     AppPalette palette() { return p; }
-    boolean isDark() { return p.dark; }
+    public boolean isDark() { return p.dark; }
 
     // ================= 色 =================
 
@@ -188,7 +188,7 @@ public final class AppSkin {
     }
 
     /** 图标底（iOS 设置风格：纯色圆角方块）。 */
-    GradientDrawable iconBackground(int color) {
+    public GradientDrawable iconBackground(int color) {
         return rounded(color, R_ICON);
     }
 

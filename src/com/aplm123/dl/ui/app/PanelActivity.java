@@ -153,8 +153,10 @@ public final class PanelActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        // 筛选胶囊不再挂在底部：它跟 tab 栏叠在一起会成两块板。
+        // 现在由各视图自己在内容顶部画（见 ViewAll），这里只留一个占位。
         filterBar = buildFilterBar();
-        column.addView(filterBar);
+        filterBar.setVisibility(View.GONE);
 
         tabsBar = buildTabs();
         column.addView(tabsBar);
@@ -173,8 +175,11 @@ public final class PanelActivity extends Activity {
         topBar.setBackgroundColor(0x00000000);
         // 顶部多留一圈状态栏高度：状态栏透明后页面会铺到它底下，
         // 不补的话标题会被时间和信号图标压住。
-        topBar.setPadding(skin.dp(20), statusBarHeight() + skin.dp(18),
-                skin.dp(20), skin.dp(12));
+        // 标题区收紧（v3.6）：原来 statusBar +18 / bottom 12，
+        // 加上 sectionLabel 的 top 18，标题到第一张卡之间有近 90dp 空白，
+        // 那是"没排好"不是"留白"。这里把底部收到 2。
+        topBar.setPadding(skin.dp(20), statusBarHeight() + skin.dp(14),
+                skin.dp(20), skin.dp(2));
 
         titleView = new TextView(this);
         titleView.setTextSize(AppSkin.T_LARGE);
@@ -396,6 +401,14 @@ public final class PanelActivity extends Activity {
     }
 
     // ================= 保留的公开方法（旧调用方依赖） =================
+
+    /** 供内容区切换数据源（下载 / 媒体）。筛选 UI 现在画在内容顶部。 */
+    void setFilter(int index) {
+        if (index == filterIndex) return;
+        filterIndex = index;
+        renderFilterBar();
+        renderContent(true);
+    }
 
     public SharedPreferences prefs() {
         return skin.prefs();
