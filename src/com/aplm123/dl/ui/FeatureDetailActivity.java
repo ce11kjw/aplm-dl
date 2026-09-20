@@ -13,23 +13,31 @@ import com.aplm123.dl.FeatureRegistry;
 import com.aplm123.dl.FeatureRegistry.Feature;
 import com.aplm123.dl.PlatformRegistry;
 import com.aplm123.dl.hooks.Hosts;
+import com.aplm123.dl.ui.app.AppSkin;
 
 /** 一个功能在各宿主上的适配状态。状态口径见 FeatureRegistry.stateOf 的注释。 */
 public final class FeatureDetailActivity extends Activity {
+
+    // 色值全部走 AppSkin，跟独立 APP 的 Theme 同一套。
+    // 这里原本是一批写死的深蓝（0xff0d1622 / 0xff45d6a8 …），
+    // 换主题时这一页不会跟着变，看起来像另一个 App 的页面。
+    private AppSkin skin;
+
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        skin = new AppSkin(this);
         setContentView(build());
     }
 
     private View build() {
         Feature f = FeatureRegistry.byId(getIntent().getStringExtra("id"));
         LinearLayout root = col();
-        root.setBackgroundColor(0xff0d1622);
+        root.setBackgroundColor(skin.bg());
         root.setPadding(dp(20), dp(28), dp(20), dp(20));
-        root.addView(text(f == null ? "功能" : f.name, 26, Color.WHITE, true));
+        root.addView(text(f == null ? "功能" : f.name, 26, skin.text(), true));
         if (f != null) {
-            root.addView(text(f.group, 14, 0xff9fb0c4, false));
-            root.addView(text(f.summary, 14, 0xffe5edf5, false));
+            root.addView(text(f.group, 14, skin.textDim(), false));
+            root.addView(text(f.summary, 14, skin.text(), false));
         }
 
         for (Hosts.Profile p : Hosts.all()) {
@@ -38,7 +46,7 @@ public final class FeatureDetailActivity extends Activity {
             root.addView(row(p, state, installed));
         }
 
-        root.addView(text("状态来自代码内已验证记录，不代表实时探测结果。", 12, 0xff6f8298, false));
+        root.addView(text("状态来自代码内已验证记录，不代表实时探测结果。", 12, skin.textFaint(), false));
         ScrollView s = new ScrollView(this);
         s.addView(root);
         return s;
@@ -46,25 +54,25 @@ public final class FeatureDetailActivity extends Activity {
 
     private View row(Hosts.Profile p, String state, boolean installed) {
         LinearLayout r = col();
-        r.setBackgroundColor(0xff18283a);
+        r.setBackgroundColor(skin.paper());
         r.setPadding(dp(14), dp(11), dp(14), dp(11));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = dp(6);
         r.setLayoutParams(lp);
         r.addView(text(p.name, 16, Color.WHITE, true));
-        r.addView(text(p.pkg, 11, 0xff8fa5b8, false));
+        r.addView(text(p.pkg, 11, skin.textDim(), false));
         String ver = installed ? PlatformRegistry.version(this, p.pkg) : null;
         r.addView(text(installed ? ("已安装 " + (ver == null ? "" : ver)) : "未安装",
-                12, installed ? 0xff45d6a8 : 0xff8998aa, false));
+                12, installed ? skin.ok() : skin.textSub(), false));
         r.addView(text(state, 13, color(state), true));
         return r;
     }
 
     private int color(String s) {
-        if (s.startsWith(FeatureRegistry.OK)) return 0xff45d6a8;
-        if (s.startsWith(FeatureRegistry.PARTIAL)) return 0xffffb454;
-        if (s.startsWith(FeatureRegistry.UNKNOWN)) return 0xffb8c7d6;
-        return 0xff8998aa;
+        if (s.startsWith(FeatureRegistry.OK)) return skin.ok();
+        if (s.startsWith(FeatureRegistry.PARTIAL)) return skin.warn();
+        if (s.startsWith(FeatureRegistry.UNKNOWN)) return skin.textSub();
+        return skin.textDim();
     }
 
     private LinearLayout col() {

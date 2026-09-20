@@ -142,6 +142,18 @@ final class Ui {
         card.setClipToOutline(true);
         card.setPadding(skin.dp(20), skin.dp(20), skin.dp(20), skin.dp(20));
 
+        // 顶边渐变细条：2dp 高，从强调色淡出到透明。
+        // 它替代了投影——卡片"浮起"靠这一笔，不靠阴影灰框。
+        View edge = new View(ctx);
+        edge.setBackground(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[] { skin.accent(), AppPalette.alpha(skin.glow2(), 0.25f),
+                            0x00000000 }));
+        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(2, (int) skin.dpf(2f)));
+        elp.bottomMargin = skin.dp(16);
+        card.addView(edge, elp);
+
         TextView l = new TextView(ctx);
         l.setText(label);
         l.setTextSize(AppSkin.T_LABEL);
@@ -163,7 +175,8 @@ final class Ui {
         val.setText(value);
         val.setTextSize(48f);
         val.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        val.setTextColor(skin.accent());
+        val.setTextColor(skin.accent());   // 渐变未就绪前的兜底色
+        skin.gradientText(val);            // 布局完成后刷成渐变
         numLine.addView(val);
 
         if (unit != null && unit.length() > 0) {

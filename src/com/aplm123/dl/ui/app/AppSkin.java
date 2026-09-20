@@ -6,6 +6,7 @@ import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.RadialGradient;
 import android.graphics.Shader;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
@@ -39,7 +40,7 @@ import android.widget.TextView;
  *   2. 滚动边缘淡出（scroll edge effect）：内容滚到栏下柔和淡出，
  *      而不是给工具栏铺实色背景 —— 这是 HIG 现在的明确建议。
  */
-final class AppSkin {
+public final class AppSkin {
 
     // ---- 圆角（收窄，24dp 太软）----
     static final float R_CARD  = 16f;
@@ -69,7 +70,7 @@ final class AppSkin {
     private final Context ctx;
     private final AppPalette p;
 
-    AppSkin(Context ctx) {
+    public AppSkin(Context ctx) {
         this.ctx = ctx;
         this.p = AppPalette.of(ctx, themePref(ctx));
     }
@@ -88,20 +89,22 @@ final class AppSkin {
 
     // ================= 色 =================
 
-    int bg()        { return p.bg; }
-    int paper()     { return p.paper; }
+    public int bg()        { return p.bg; }
+    public int paper()     { return p.paper; }
     int paperAlt()  { return p.paperAlt; }
-    int accent()    { return p.accent(); }
-    int text()      { return p.text; }
-    int textSub()   { return p.text2; }
-    int textDim()   { return p.text3; }
-    int textFaint() { return p.text4; }
+    public int accent()    { return p.accent(); }
+    public int glow2()     { return p.glow2(); }
+    public int numTop()    { return p.numTop(); }
+    public int text()      { return p.text; }
+    public int textSub()   { return p.text2; }
+    public int textDim()   { return p.text3; }
+    public int textFaint() { return p.text4; }
     int divider()   { return p.hair; }
     int dividerSoft() { return p.hairSoft; }
     int track()     { return p.chip; }
-    int warn()      { return p.warn(); }
+    public int warn()      { return p.warn(); }
     int danger()    { return p.danger(); }
-    int ok()        { return p.ok(); }
+    public int ok()        { return p.ok(); }
 
     // ================= 背景 =================
 
@@ -192,6 +195,32 @@ final class AppSkin {
         } catch (Throwable ignored) { }
     }
 
+    /**
+     * 把文字刷成渐变（横向：numTop -> accent -> glow2）。
+     *
+     * 只在总览卡的大数字上用。这是全页唯一的"彩色"，
+     * 别处用会让强调失效 —— 一页里到处都是重点，就等于没有重点。
+     *
+     * 用 LinearGradient 做 shader 刷到 Paint 上，而不是逐字上色：
+     * 前者颜色在整行数字上连续过渡，后者每个字一块纯色，
+     * 放大到 48sp 一眼就能看出断带。
+     */
+    void gradientText(final android.widget.TextView v) {
+        v.post(new Runnable() {
+            @Override public void run() {
+                int w = v.getWidth();
+                if (w <= 0) return;
+                android.graphics.LinearGradient g = new android.graphics.LinearGradient(
+                        0f, 0f, w, 0f,
+                        new int[] { p.numTop(), p.accent(), p.glow2() },
+                        new float[] { 0f, 0.55f, 1f },
+                        android.graphics.Shader.TileMode.CLAMP);
+                v.getPaint().setShader(g);
+                v.invalidate();
+            }
+        });
+    }
+
     // ================= 尺寸 =================
 
     int dp(int v) {
@@ -227,6 +256,18 @@ final class AppSkin {
      * 页面底：实色 + 极淡纵向过渡。
      * 幅度控制在 3% 以内，肉眼不该"看出渐变"，只该感到不透气。
      */
+    /**
+     * 高级感背景（v3.1）。
+     *
+     * 三层叠加，全部极低对比度 —— 这是"高级"和"廉价"的分水岭：
+     *   1. 纵向主渐变：底色两级明度，给整页一个方向
+     *   2. 顶部品牌色径向光晕：极淡（约 6%），只在顶端 40% 高度内，
+     *      让页面上方"有光"，不是死平的一块色
+     *   3. 纵深：越往下越暗一点，把视线压向内容
+     *
+     * 关键在克制。光晕的不透明度一旦超过 10%，就会从"质感"变成"彩色"，
+     * 那正是前三轮被否的路子（玻璃拟态那版就是颜色太多）。
+     */
     static final class PaperBg extends View {
         private final AppPalette p;
         private final Paint paint = new Paint();
@@ -242,11 +283,31 @@ final class AppSkin {
         protected void onDraw(Canvas c) {
             float w = getWidth(), h = getHeight();
             if (w <= 0 || h <= 0) return;
+
+            // 1) 纵向主渐变
             paint.setShader(new LinearGradient(
                     0f, 0f, 0f, h,
                     p.bgTop(), p.bgBottom(),
                     Shader.TileMode.CLAMP));
             c.drawRect(0f, 0f, w, h, paint);
+
+            // 2) 顶部径向光晕：从顶边中点散开，超过 42% 高度就消失
+            float radius = h * 0.62f;
+            paint.setShader(new RadialGradient(
+                    w * 0.5f, 0f, radius,
+                    AppPalette.alpha(p.accent(), p.dark ? 0.075f : 0.045f),
+                    0x00000000,
+                    Shader.TileMode.CLAMP));
+            c.drawRect(0f, 0f, w, h * 0.42f, paint);
+
+            // 3) 品牌冷调补光：右上角一点点，避免顶部光晕显得居中呆板
+            paint.setShader(new RadialGradient(
+                    w * 0.92f, h * 0.06f, h * 0.34f,
+                    AppPalette.alpha(p.glow2(), p.dark ? 0.06f : 0.04f),
+                    0x00000000,
+                    Shader.TileMode.CLAMP));
+            c.drawRect(0f, 0f, w, h * 0.34f, paint);
+
             paint.setShader(null);
         }
     }

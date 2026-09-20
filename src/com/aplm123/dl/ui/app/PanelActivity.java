@@ -7,6 +7,7 @@ import android.content.pm.PackageManager;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -86,14 +87,17 @@ public final class PanelActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
-        column.addView(buildTopBar());
-
+        // 顺序要紧：buildTopBar() 内部要往 scroller 上挂滚动监听，
+        // 先把 scroller 建出来，否则字段还是 null，onCreate 直接 NPE。
         scroller = new ScrollView(this);
         scroller.setFillViewport(true);
         scroller.setClipToPadding(false);
         scroller.setBackgroundColor(0x00000000);
         scroller.setOverScrollMode(View.OVER_SCROLL_NEVER);
         scroller.setVerticalScrollBarEnabled(false);
+
+        column.addView(buildTopBar());
+
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         column.addView(scroller, slp);
@@ -186,6 +190,16 @@ public final class PanelActivity extends Activity {
                     ? skin.pillBackground()
                     : skin.rounded(0x00000000, 999f));
             chip.setClickable(true);
+            chip.setOnTouchListener(new View.OnTouchListener() {
+                @Override public boolean onTouch(View v, MotionEvent e) {
+                    if (e.getAction() == MotionEvent.ACTION_DOWN) Motion.press(v, true);
+                    else if (e.getAction() == MotionEvent.ACTION_UP
+                            || e.getAction() == MotionEvent.ACTION_CANCEL) {
+                        Motion.press(v, false);
+                    }
+                    return false;
+                }
+            });
             chip.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     if (idx == filterIndex) return;
@@ -223,6 +237,17 @@ public final class PanelActivity extends Activity {
             t.setGravity(Gravity.CENTER);
             t.setPadding(0, skin.dp(11), 0, skin.dp(11));
             t.setClickable(true);
+            // 按压反馈：所有可点元素都该有，这是"界面听到了你"最便宜的表达
+            t.setOnTouchListener(new View.OnTouchListener() {
+                @Override public boolean onTouch(View v, MotionEvent e) {
+                    if (e.getAction() == MotionEvent.ACTION_DOWN) Motion.press(v, true);
+                    else if (e.getAction() == MotionEvent.ACTION_UP
+                            || e.getAction() == MotionEvent.ACTION_CANCEL) {
+                        Motion.press(v, false);
+                    }
+                    return false;
+                }
+            });
             t.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     if (idx == viewIndex) return;
@@ -244,7 +269,21 @@ public final class PanelActivity extends Activity {
             boolean active = (i == viewIndex);
             t.setTextColor(active ? skin.accent() : skin.textSub());
             t.setTypeface(Typeface.DEFAULT, active ? Typeface.BOLD : Typeface.NORMAL);
-            t.setBackground(active ? skin.pillBackground() : null);
+            if (active) {
+                t.setBackground(skin.pillBackground());
+                // 激活态淡入 + 微微"胀"一下，切换时有落点感
+                t.setAlpha(0.6f);
+                t.setScaleX(0.96f);
+                t.setScaleY(0.96f);
+                t.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                        .setDuration(Motion.STATE)
+                        .setInterpolator(Motion.easeOut()).start();
+            } else {
+                t.setBackground(null);
+                t.setAlpha(1f);
+                t.setScaleX(1f);
+                t.setScaleY(1f);
+            }
         }
     }
 

@@ -4,73 +4,57 @@ import android.content.Context;
 import android.content.res.Configuration;
 
 /**
- * 独立 APP 色板（v2.19：iOS 语义色 + 工具效率）。
+ * 独立 APP 色板（v3.1：iOS 语义色 + 冷调渐变层）。
  *
- * ═══ 第三次方向重定 ═══
- * v2.14~v2.17 玻璃拟态 → 用户否决（"什么玻璃就不要了"）
- * v2.18 印刷质感 → 仍然不对，投影画成灰框、层级挤在一起
- * v2.19 定为：**iOS 的轻盈 + 工具的效率**
+ * ═══ 方向沿革（重要，不要再走回头路）═══
+ * v2.14~2.17 玻璃拟态      → 否决（"什么玻璃就不要了"）
+ * v2.18     印刷质感        → 否决（投影画成灰框）
+ * v2.19     iOS 语义色      → 否决（要求整体重写）
+ * v3.x      深色仪表盘 + 冷调渐变 → 当前
  *
- * 参考对象不是 Instagram，是 iOS 自带的「设置」和「文件」App ——
- * 系统里最"工具"的那几个，恰恰是 iOS 视觉语言的原点。
- *
- * ═══ 从 Apple HIG 直接落地的四条 ═══
- *   1. 视觉层级靠"对齐 + 缩进"，不靠阴影。
- *      HIG 原文：对齐的元素被感知为同级，缩进的元素被感知为从属。
- *   2. 正文最小 11pt、默认 17pt，禁用 Light 字重（可读性底线）。
- *   3. 控制项与内容分开：内容滚到栏下用渐变淡出（scroll edge effect），
- *      而不是给工具栏铺一块实色背景。
- *   4. 不透明背景不要压在控制项下面。
- *
- * ═══ iOS 高级感真正的来源 ═══
- * 不是阴影，是**底色与卡片的微差**：
- *   窗口底 #f2f2f7（浅灰） vs 卡片 #ffffff（纯白）
- * 卡片靠这点明度差"浮"起来，再配 16dp 圆角和 44dp 行高，
- * 就得到了 iOS 分组列表那种干净。阴影在这套里是多余的。
- *
- * 深色不是把浅色反相，是独立的第二套：
- *   浅色 = 系统分组灰，深色 = 真黑底 + 逐级提亮的面。
- * ══════════════════════════════════════════
+ * 三次被否的共同原因：**都在改外观，没动骨架**。
+ * 现在骨架已经换掉，配色恢复克制路线：
+ *   - 色相数量压到最少：品牌红 + 一个冷调辅助色
+ *   - 渐变只出现在背景和数字上，卡片面永远是实色
+ *   - 强调色只用于数字、激活态，别处一律不抢
+ * ══════════════════════════════════════
  */
 final class AppPalette {
 
     final boolean dark;
 
-    // ---- 基色（对照 iOS 系统语义色）----
-    final int bg;        // 窗口底 systemGroupedBackground
-    final int paper;     // 卡片/分组 secondarySystemGroupedBackground
-    final int paperAlt;  // 分组内次级 tertiarySystemGroupedBackground
-    final int hair;      // 分隔线 separator
-    final int hairSoft;  // 更弱的分隔
-    final int text, text2, text3, text4;   // label / secondary / tertiary / quaternary
-    final int chip;      // 控件轨道 fill
+    final int bg;
+    final int paper;
+    final int paperAlt;
+    final int hair;
+    final int hairSoft;
+    final int text, text2, text3, text4;
+    final int chip;
 
     private AppPalette(boolean dark) {
         this.dark = dark;
         if (dark) {
-            // 深色 = 真黑底（iOS 深色分组列表就是纯黑）
-            bg       = 0xff000000;
-            paper    = 0xff1c1c1e;
-            paperAlt = 0xff2c2c2e;
-            hair     = 0x5c545458;   // iOS separator dark
-            hairSoft = 0x2e545458;
-            text     = 0xffffffff;
-            text2    = 0x99ebebf5;   // iOS secondaryLabel dark 60%
-            text3    = 0x4debebf5;   // iOS tertiaryLabel dark 30%
-            text4    = 0x29ebebf5;   // quaternary 16%
-            chip     = 0x1fffffff;   // fill
+            bg       = 0xff0a0a0c;
+            paper    = 0xff16161a;
+            paperAlt = 0xff22222a;
+            hair     = 0x1fffffff;
+            hairSoft = 0x0fffffff;
+            text     = 0xfff5f5f7;
+            text2    = 0x99f5f5f7;
+            text3    = 0x5cf5f5f7;
+            text4    = 0x33f5f5f7;
+            chip     = 0x1fffffff;
         } else {
-            // 浅色 = 系统分组灰底 + 纯白卡片（iOS 的标志性组合）
-            bg       = 0xfff2f2f7;
+            bg       = 0xfff7f7fa;
             paper    = 0xffffffff;
-            paperAlt = 0xfff2f2f7;
-            hair     = 0x1f3c3c43;   // iOS separator light
-            hairSoft = 0x0f3c3c43;
-            text     = 0xff000000;
-            text2    = 0x993c3c43;   // iOS secondaryLabel light 60%
-            text3    = 0x4d3c3c43;   // tertiary 30%
-            text4    = 0x293c3c43;   // quaternary 16%
-            chip     = 0x0f767680;   // fill
+            paperAlt = 0xfff0f0f5;
+            hair     = 0x1f000000;
+            hairSoft = 0x0f000000;
+            text     = 0xff0a0a0c;
+            text2    = 0x990a0a0c;
+            text3    = 0x5c0a0a0c;
+            text4    = 0x330a0a0c;
+            chip     = 0x0f000000;
         }
     }
 
@@ -86,7 +70,6 @@ final class AppPalette {
         return new AppPalette(dark);
     }
 
-    /** 允许设置页强制深浅。0 跟随 / 1 强制深 / 2 强制浅。 */
     static AppPalette of(Context ctx, int force) {
         if (force == 1) return new AppPalette(true);
         if (force == 2) return new AppPalette(false);
@@ -96,20 +79,29 @@ final class AppPalette {
     // ================= 派生 =================
 
     /** 品牌红。深浅各调一档，保证在对应底色上都够亮够稳。 */
-    int accent() { return dark ? 0xffff375f : 0xfffe2c55; }
+    int accent() { return dark ? 0xffff4d6d : 0xffe11d48; }
+
+    /**
+     * 冷调辅助色（渐变用）。
+     * 深色下用偏青的蓝紫，浅色下压暗一档。整页只有这两个色相。
+     */
+    int glow2()  { return dark ? 0xff4d7cff : 0xff3b5bdb; }
+
+    /**
+     * 数字渐变的上端色。比 accent 略偏暖，
+     * 与 glow2 拉开色相距离，渐变才有"光"的感觉而不是一团同色。
+     */
+    int numTop() { return dark ? 0xffff8a5c : 0xffd94a2b; }
+
     int warn()   { return dark ? 0xffff9f0a : 0xffb25000; }
     int danger() { return dark ? 0xffff453a : 0xffd70015; }
     int ok()     { return dark ? 0xff30d158 : 0xff248a3d; }
 
-    /** 页面底的受光渐变端点。极淡（≤3%），只为避免大色块"死板"。 */
-    int bgTop()    { return dark ? 0xff0a0a0c : 0xfff7f7fa; }
-    int bgBottom() { return dark ? 0xff000000 : 0xffeeeff3; }
+    /** 页面底主渐变的两个端点。 */
+    int bgTop()    { return dark ? 0xff131320 : 0xfffbfbfe; }
+    int bgBottom() { return dark ? 0xff07070a : 0xffeef0f6; }
 
-    /**
-     * 阴影色。iOS 分组列表**几乎不用卡片阴影**——层次来自明度差。
-     * 这里保留一个极淡的值，只给少量真正需要"浮起"的元素（如卡片流）。
-     */
-    int shadow() { return dark ? 0x4d000000 : 0x14000000; }
+    int shadow() { return dark ? 0x4d000000 : 0x0f000000; }
 
     // ================= 工具 =================
 
