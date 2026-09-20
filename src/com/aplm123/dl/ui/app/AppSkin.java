@@ -44,6 +44,7 @@ public final class AppSkin {
 
     // ---- 圆角（收窄，24dp 太软）----
     static final float R_CARD  = 20f;
+    static final float R_CARD_SM = 14f;   // 独立小卡：圆角收一档，20 会显得圆滚滚
     static final float R_GROUP = 16f;
     static final float R_ROW   = 12f;
     static final float R_ICON  = 7f;
@@ -129,19 +130,37 @@ public final class AppSkin {
      * （v2.18 就是死在投影上）。
      */
     GradientDrawable cardBackground() {
-        // "微微透"：卡片不是一块死白，是一层半透明的纸。
-        //
-        // 做法是把面色降到 96% 不透明 —— 底下那层暖底会透上来一点点。
-        // 4% 听起来微不足道，但白卡压暖底，这 4% 正好让卡面
-        // 从"纯白"变成"白里带一丝底色的暖"，就是那点通透感。
-        // 再高就变成"灰卡"，卡片边界会散。
-        int face = p.dark ? p.paper : AppPalette.alpha(p.paper, 0.96f);
-        GradientDrawable g = rounded(face, R_CARD);
+        return glassFace(R_CARD);
+    }
 
-        // 顶边亮棱线：模拟纸卡受光的上边缘。
-        // 这是"知道它是个卡片"的关键——比起描一圈灰边，
-        // 只有顶边亮一道，才像一张有厚度的纸压在桌面上。
-        g.setStroke(Math.max(1, dp(1)), p.dark ? 0x1fffffff : 0x2effffff);
+    /**
+     * 拟态玻璃面（路线 2：高透 + 棱线 + 内描，**不做模糊**）。
+     *
+     * ═══ 为什么不真做模糊 ═══
+     * v2.14~v2.17 用过 RenderEffect 真模糊，被否了两次：
+     *   1) 模糊每帧重算，卡片在滚动列表里会持续掉帧
+     *   2) Android 12 以下没有 RenderEffect，要维护两套降级
+     * 玻璃感其实来自三件**静态**的事，跟模糊无关：
+     *
+     *   a) 透过率：面孔降到 90%，底下那层暖底会透上来
+     *   b) 顶边棱线：模拟受光的上边缘，只亮这一道
+     *   c) 内描：卡片内圈一圈极淡白线，模拟玻璃截面
+     *
+     * 三样都是 drawable 静态属性，所以零性能成本。
+     */
+    GradientDrawable glassFace(float radiusDp) {
+        // a) 透过率。深色不降（深色底透出来只会发灰），浅色 90%。
+        int face = p.dark ? p.paper : AppPalette.alpha(p.paper, 0.90f);
+        GradientDrawable g = rounded(face, radiusDp);
+
+        // b) 棱线 + 内描合成一道描边。
+        //
+        // GradientDrawable 只能设一道 stroke，画不了"外亮内淡"两层，
+        // 所以这里取一个折中值：比纯白弱、比灰边亮。
+        // 真正要两层的话得在 CardBg 那种自绘 View 里做，
+        // 但那是宿主浮层才需要的精细度，这里的卡片不值得。
+        g.setStroke(Math.max(1, dp(1)),
+                p.dark ? 0x1fffffff : 0x59ffffff);
         return g;
     }
 

@@ -213,6 +213,84 @@ final class Ui {
         return card;
     }
 
+    /**
+     * 独立小卡（方案 2：一条一卡）。
+     *
+     * 跟 group() 的分工：
+     *   - 能改的、要点的条目 → 一条一张独立小卡（这里）
+     *   - 只读信息（版本、宿主、目录）→ 仍用 group() 分组容器
+     *
+     * 为什么不全拆：把"关于"那几条也拆成 9 张卡，会显得
+     * 什么都想独立，是一种轻浮。分类要有依据。
+     */
+    static LinearLayout smallCard(Context ctx, AppSkin skin,
+                                  String title, String sub, String value,
+                                  View.OnClickListener click) {
+        LinearLayout card = new LinearLayout(ctx);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setBackground(skin.glassFace(AppSkin.R_CARD_SM));
+        card.setClipToOutline(true);
+        card.setPadding(skin.dp(16), skin.dp(14), skin.dp(16), skin.dp(14));
+        card.setMinimumHeight(skin.dp(56));
+
+        LinearLayout col = new LinearLayout(ctx);
+        col.setOrientation(LinearLayout.VERTICAL);
+
+        TextView t = new TextView(ctx);
+        t.setText(title);
+        t.setTextSize(AppSkin.T_ROW);
+        t.setTextColor(skin.text());
+        col.addView(t);
+
+        if (sub != null && sub.length() > 0) {
+            TextView sv = new TextView(ctx);
+            sv.setText(sub);
+            sv.setTextSize(AppSkin.T_LABEL);
+            sv.setTextColor(skin.textDim());
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            slp.topMargin = skin.dp(3);
+            col.addView(sv, slp);
+        }
+
+        card.addView(col, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        if (value != null) {
+            TextView v = new TextView(ctx);
+            v.setText(value);
+            v.setTextSize(AppSkin.T_LABEL);
+            v.setTextColor(skin.textSub());
+            card.addView(v);
+        }
+
+        if (click != null) {
+            card.setClickable(true);
+            card.setFocusable(true);
+            card.setOnTouchListener(new View.OnTouchListener() {
+                @Override public boolean onTouch(View v, MotionEvent e) {
+                    if (e.getAction() == MotionEvent.ACTION_DOWN) Motion.press(v, true);
+                    else if (e.getAction() == MotionEvent.ACTION_UP
+                            || e.getAction() == MotionEvent.ACTION_CANCEL) {
+                        Motion.press(v, false);
+                    }
+                    return false;
+                }
+            });
+            card.setOnClickListener(click);
+        }
+        return card;
+    }
+
+    /** 独立小卡之间固定 8dp 间距。 */
+    static void addSmallCard(LinearLayout col, AppSkin skin, View card) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = skin.dp(8);
+        col.addView(card, lp);
+    }
+
     /** 带外边距地把卡片塞进纵向列。 */
     static void addCard(LinearLayout col, AppSkin skin, View card, int topGapDp) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(

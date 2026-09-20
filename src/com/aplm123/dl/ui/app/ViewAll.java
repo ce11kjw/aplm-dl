@@ -51,22 +51,19 @@ final class ViewAll {
                                        UiData data, LinearLayout col) {
         col.addView(Ui.sectionLabel(act, skin, "保存"));
 
-        LinearLayout g = Ui.group(act, skin);
-        g.addView(Ui.row(act, skin, "视频",
-                data.videoOn ? "已开启" : "已关闭", null));
-        g.addView(Ui.divider(act, skin, 16));
-        g.addView(Ui.row(act, skin, "图片",
-                data.imageOn ? "已开启" : "已关闭", null));
-        g.addView(Ui.divider(act, skin, 16));
-        g.addView(Ui.row(act, skin, "音频",
-                data.musicOn ? "已开启" : "已关闭", null));
-        g.addView(Ui.divider(act, skin, 16));
-        g.addView(Ui.row(act, skin, "画质",
-                data.qualitySmall ? "省流 540p" : "高清 1080p", null));
-        g.addView(Ui.divider(act, skin, 16));
-        g.addView(Ui.row(act, skin, "去水印",
-                data.dewatermarkOn ? "已开启" : "已关闭", null));
-        Ui.addCard(col, skin, g, 0);
+        // 方案 2：能改的、要看状态的条目，一条一张独立小卡。
+        // 这些是高频扫视对象，"视频 / 图片 / 音频"三条并排比
+        // 挤在一个容器里更容易一眼看完。
+        Ui.addSmallCard(col, skin, Ui.smallCard(act, skin, "视频",
+                null, data.videoOn ? "已开启" : "已关闭", null));
+        Ui.addSmallCard(col, skin, Ui.smallCard(act, skin, "图片",
+                null, data.imageOn ? "已开启" : "已关闭", null));
+        Ui.addSmallCard(col, skin, Ui.smallCard(act, skin, "音频",
+                null, data.musicOn ? "已开启" : "已关闭", null));
+        Ui.addSmallCard(col, skin, Ui.smallCard(act, skin, "画质",
+                null, data.qualitySmall ? "省流 540p" : "高清 1080p", null));
+        Ui.addSmallCard(col, skin, Ui.smallCard(act, skin, "去水印",
+                null, data.dewatermarkOn ? "已开启" : "已关闭", null));
 
         col.addView(Ui.sectionLabel(act, skin, "记录"));
         col.addView(Ui.emptyState(act, skin, "下载历史还没有建立",
