@@ -37,8 +37,8 @@ final class AppPalette {
             // 与宿主内嵌浮层同源（ui/Theme.java 的 surface #161823 家族）。
             // 这里不是随手挑的深灰：宿主浮层用的就是这套带蓝调的灰，
             // 独立 App 跟它保持一致，两边的卡片看起来才像同一个产品。
-            bg       = 0xff0e0f16;   // 比 surface 再沉一档，给卡片留出明度差
-            paper    = 0xff161823;   // = Theme.surface
+            bg       = 0xff0b0c11;   // 沉一档，和卡片拉开明度差（v3.2 两者太近，卡片糊在底上）
+            paper    = 0xff191b26;   // 比 Theme.surface 略亮半档，让卡片明确浮起来
             paperAlt = 0xff1f2229;   // = Theme.surfaceAlt
             hair     = 0x1affffff;   // = Theme.hair(dark)
             hairSoft = 0x0fffffff;
@@ -88,13 +88,13 @@ final class AppPalette {
      * 冷调辅助色（渐变用）。
      * 深色下用偏青的蓝紫，浅色下压暗一档。整页只有这两个色相。
      */
-    int glow2()  { return dark ? 0xff2f3a52 : 0xffc9ccd6; }
+    int glow2()  { return dark ? 0xff8a6b78 : 0xffc9ccd6; }
 
     /**
      * 数字渐变的上端色。比 accent 略偏暖，
      * 与 glow2 拉开色相距离，渐变才有"光"的感觉而不是一团同色。
      */
-    int numTop() { return dark ? 0xffff7a90 : 0xffd81f45; }
+    int numTop() { return dark ? 0xffff6b8a : 0xffd81f45; }
 
     int warn()   { return dark ? 0xffff9f0a : 0xffb25000; }
     int danger() { return dark ? 0xffff453a : 0xffd70015; }
@@ -107,8 +107,8 @@ final class AppPalette {
      * 纯黑底配深灰卡，卡片会"浮"得过头，像贴在黑洞上；
      * 底色本身有一点亮度，卡片那点明度差才显得克制。
      */
-    int bgTop()    { return dark ? 0xff141824 : 0xfffbfbfe; }
-    int bgBottom() { return dark ? 0xff0b0c12 : 0xffeef0f6; }
+    int bgTop()    { return dark ? 0xff101219 : 0xfffbfbfe; }
+    int bgBottom() { return dark ? 0xff08090d : 0xffeef0f6; }
 
     int shadow() { return dark ? 0x4d000000 : 0x0f000000; }
 

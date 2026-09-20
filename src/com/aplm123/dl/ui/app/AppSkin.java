@@ -257,27 +257,23 @@ public final class AppSkin {
      * 幅度控制在 3% 以内，肉眼不该"看出渐变"，只该感到不透气。
      */
     /**
-     * 背景（v3.2：与宿主浮层同源）。
+     * 背景（v3.3：去掉光晕，改为纯粹的层深）。
      *
-     * 手法直接对齐 ui/CardBg.java 那套 —— 宿主里的悬浮卡之所以有"厚度"，
-     * 靠的不是阴影，是两件事：
+     * v3.2 我照搬了 ui/CardBg.java 的"左上径向聚光"，结果在整屏尺度上
+     * 糊成一块灰白斑，还盖住了标题——那套参数是给**卡片**用的
+     * （半径 1.15 倍卡宽），放大到全屏就变成漏光。
      *
-     *   1. 竖直微渐变：顶部略亮、底部略暗。
-     *      模拟厚玻璃上下表面折射路径不同造成的明度差。
-     *      没有这层，半透明面会像一张贴纸。
+     * 教训：背景是承托，不该有"光源"。它只需要做一件事——
+     * 把页面分成上下两段，让视线上重下轻。
      *
-     *   2. 左上径向聚光：光从左上打过来，受光面提亮。
-     *
-     * 页面上用同样的手法，且强度只有卡片的几分之一 ——
-     * 背景是承托，不是主角。
+     * 现在只剩一层竖直渐变：
+     *   顶部比卡片面略亮一点（衬托卡片边界）
+     *   底部收到最深（把视线压回内容）
+     * 全屏对比度约 12%，只在边缘可见，中间近乎察觉不到。
      */
     static final class PaperBg extends View {
         private final AppPalette p;
         private final Paint paint = new Paint();
-
-        /** 竖直落差：顶亮 / 底暗。比卡片（5%/4%）更轻。 */
-        private static final float V_TOP_LIFT = 0.030f;
-        private static final float V_BOT_DROP = 0.020f;
 
         PaperBg(Context ctx, AppPalette palette) {
             super(ctx);
@@ -291,36 +287,13 @@ public final class AppSkin {
             float w = getWidth(), h = getHeight();
             if (w <= 0 || h <= 0) return;
 
-            int top = AppPalette.shift(p.bgTop(), V_TOP_LIFT);
-            int bot = AppPalette.shift(p.bgBottom(), -V_BOT_DROP);
-
-            // 1) 竖直微渐变（0 -> 62% -> 100%，与 CardBg 同节奏）
+            // 单层竖直渐变。顶 -> 底走完全程，中间不给停顿点，
+            // 避免出现 v3.2 那种"上半块明显亮"的断带。
             paint.setShader(new LinearGradient(
                     0f, 0f, 0f, h,
-                    new int[] { top, top, bot },
-                    new float[] { 0f, 0.62f, 1f },
+                    p.bgTop(), p.bgBottom(),
                     Shader.TileMode.CLAMP));
             c.drawRect(0f, 0f, w, h, paint);
-
-            // 2) 左上聚光。半径取屏宽 0.78，从左上角散开
-            paint.setShader(new RadialGradient(
-                    w * 0.22f, h * 0.04f, Math.max(1f, w * 0.78f),
-                    new int[] {
-                            AppPalette.alpha(0xffffffff, p.dark ? 14 : 0),
-                            AppPalette.alpha(0xffffffff, p.dark ? 4 : 0),
-                            0x00000000 },
-                    new float[] { 0f, 0.5f, 1f },
-                    Shader.TileMode.CLAMP));
-            c.drawRect(0f, 0f, w, h * 0.55f, paint);
-
-            // 3) 底部收口：越往下越沉，把视线压回内容
-            paint.setShader(new LinearGradient(
-                    0f, h * 0.6f, 0f, h,
-                    0x00000000,
-                    AppPalette.alpha(0xff000000, p.dark ? 0.22f : 0.03f),
-                    Shader.TileMode.CLAMP));
-            c.drawRect(0f, h * 0.6f, w, h, paint);
-
             paint.setShader(null);
         }
     }

@@ -137,6 +137,8 @@ public final class PanelActivity extends Activity {
         subView = new TextView(this);
         subView.setTextSize(AppSkin.T_SUB);
         subView.setTextColor(skin.textSub());
+        // 副标题给足行高，避免和下方卡片挤在一起
+        subView.setLineSpacing(skin.dpf(2f), 1f);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         slp.topMargin = skin.dp(5);
@@ -228,6 +230,9 @@ public final class PanelActivity extends Activity {
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setBackground(skin.groupBackground());
         bar.setPadding(skin.dp(6), skin.dp(6), skin.dp(6), skin.dp(6));
+        // 顶部一条极细边线：底栏与内容区之间的分界。
+        // 深色下不能靠明度差分层（差太大会像两块板），靠一条线更干净。
+        bar.setElevation(skin.dpf(0.5f));
 
         for (int i = 0; i < TAB_NAMES.length; i++) {
             final int idx = i;
