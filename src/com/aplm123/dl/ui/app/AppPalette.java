@@ -34,16 +34,19 @@ final class AppPalette {
     private AppPalette(boolean dark) {
         this.dark = dark;
         if (dark) {
-            bg       = 0xff0a0a0c;
-            paper    = 0xff16161a;
-            paperAlt = 0xff22222a;
-            hair     = 0x1fffffff;
+            // 与宿主内嵌浮层同源（ui/Theme.java 的 surface #161823 家族）。
+            // 这里不是随手挑的深灰：宿主浮层用的就是这套带蓝调的灰，
+            // 独立 App 跟它保持一致，两边的卡片看起来才像同一个产品。
+            bg       = 0xff0e0f16;   // 比 surface 再沉一档，给卡片留出明度差
+            paper    = 0xff161823;   // = Theme.surface
+            paperAlt = 0xff1f2229;   // = Theme.surfaceAlt
+            hair     = 0x1affffff;   // = Theme.hair(dark)
             hairSoft = 0x0fffffff;
-            text     = 0xfff5f5f7;
-            text2    = 0x99f5f5f7;
-            text3    = 0x5cf5f5f7;
-            text4    = 0x33f5f5f7;
-            chip     = 0x1fffffff;
+            text     = 0xfff4f4f6;   // = Theme.text(dark)
+            text2    = 0xffb9bac2;   // = Theme.text2(dark)
+            text3    = 0xff7f7f88;   // = Theme.text3(dark)
+            text4    = 0x66a0a1aa;
+            chip     = 0x14ffffff;   // = Theme.chip(dark)
         } else {
             bg       = 0xfff7f7fa;
             paper    = 0xffffffff;
@@ -79,27 +82,33 @@ final class AppPalette {
     // ================= 派生 =================
 
     /** 品牌红。深浅各调一档，保证在对应底色上都够亮够稳。 */
-    int accent() { return dark ? 0xffff4d6d : 0xffe11d48; }
+    int accent() { return 0xfffe2c55; }   // = Theme.ACCENT，与宿主同源
 
     /**
      * 冷调辅助色（渐变用）。
      * 深色下用偏青的蓝紫，浅色下压暗一档。整页只有这两个色相。
      */
-    int glow2()  { return dark ? 0xff4d7cff : 0xff3b5bdb; }
+    int glow2()  { return dark ? 0xff2f3a52 : 0xffc9ccd6; }
 
     /**
      * 数字渐变的上端色。比 accent 略偏暖，
      * 与 glow2 拉开色相距离，渐变才有"光"的感觉而不是一团同色。
      */
-    int numTop() { return dark ? 0xffff8a5c : 0xffd94a2b; }
+    int numTop() { return dark ? 0xffff7a90 : 0xffd81f45; }
 
     int warn()   { return dark ? 0xffff9f0a : 0xffb25000; }
     int danger() { return dark ? 0xffff453a : 0xffd70015; }
     int ok()     { return dark ? 0xff30d158 : 0xff248a3d; }
 
-    /** 页面底主渐变的两个端点。 */
-    int bgTop()    { return dark ? 0xff131320 : 0xfffbfbfe; }
-    int bgBottom() { return dark ? 0xff07070a : 0xffeef0f6; }
+    /**
+     * 页面底主渐变的两个端点。
+     *
+     * 深色端跟着 surface 家族走（微带蓝调），不用纯黑：
+     * 纯黑底配深灰卡，卡片会"浮"得过头，像贴在黑洞上；
+     * 底色本身有一点亮度，卡片那点明度差才显得克制。
+     */
+    int bgTop()    { return dark ? 0xff141824 : 0xfffbfbfe; }
+    int bgBottom() { return dark ? 0xff0b0c12 : 0xffeef0f6; }
 
     int shadow() { return dark ? 0x4d000000 : 0x0f000000; }
 
@@ -113,6 +122,20 @@ final class AppPalette {
         int g = (int) (ag + (bg2 - ag) * f);
         int bl = (int) (ab + (bb - ab) * f);
         return (a & 0xff000000) | (r << 16) | (g << 8) | bl;
+    }
+
+    /**
+     * 按比例提亮 / 收暗一个颜色（k 为正提亮，为负收暗）。
+     *
+     * 与 ui/CardBg.java 的 shift() 同一套算法：
+     * 往 0xffffff 或 0x000000 插值，而不是改亮度值 ——
+     * 后者会把带蓝调的灰洗成中性灰，色相就跑了。
+     */
+    static int shift(int color, float k) {
+        int target = k >= 0f ? 0xffffffff : 0xff000000;
+        float f = Math.abs(k);
+        if (f > 1f) f = 1f;
+        return mix(color, (color & 0xff000000) | (target & 0x00ffffff), f);
     }
 
     static int alpha(int color, float a) {

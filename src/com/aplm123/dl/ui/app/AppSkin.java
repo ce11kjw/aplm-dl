@@ -257,20 +257,27 @@ public final class AppSkin {
      * 幅度控制在 3% 以内，肉眼不该"看出渐变"，只该感到不透气。
      */
     /**
-     * 高级感背景（v3.1）。
+     * 背景（v3.2：与宿主浮层同源）。
      *
-     * 三层叠加，全部极低对比度 —— 这是"高级"和"廉价"的分水岭：
-     *   1. 纵向主渐变：底色两级明度，给整页一个方向
-     *   2. 顶部品牌色径向光晕：极淡（约 6%），只在顶端 40% 高度内，
-     *      让页面上方"有光"，不是死平的一块色
-     *   3. 纵深：越往下越暗一点，把视线压向内容
+     * 手法直接对齐 ui/CardBg.java 那套 —— 宿主里的悬浮卡之所以有"厚度"，
+     * 靠的不是阴影，是两件事：
      *
-     * 关键在克制。光晕的不透明度一旦超过 10%，就会从"质感"变成"彩色"，
-     * 那正是前三轮被否的路子（玻璃拟态那版就是颜色太多）。
+     *   1. 竖直微渐变：顶部略亮、底部略暗。
+     *      模拟厚玻璃上下表面折射路径不同造成的明度差。
+     *      没有这层，半透明面会像一张贴纸。
+     *
+     *   2. 左上径向聚光：光从左上打过来，受光面提亮。
+     *
+     * 页面上用同样的手法，且强度只有卡片的几分之一 ——
+     * 背景是承托，不是主角。
      */
     static final class PaperBg extends View {
         private final AppPalette p;
         private final Paint paint = new Paint();
+
+        /** 竖直落差：顶亮 / 底暗。比卡片（5%/4%）更轻。 */
+        private static final float V_TOP_LIFT = 0.030f;
+        private static final float V_BOT_DROP = 0.020f;
 
         PaperBg(Context ctx, AppPalette palette) {
             super(ctx);
@@ -284,29 +291,35 @@ public final class AppSkin {
             float w = getWidth(), h = getHeight();
             if (w <= 0 || h <= 0) return;
 
-            // 1) 纵向主渐变
+            int top = AppPalette.shift(p.bgTop(), V_TOP_LIFT);
+            int bot = AppPalette.shift(p.bgBottom(), -V_BOT_DROP);
+
+            // 1) 竖直微渐变（0 -> 62% -> 100%，与 CardBg 同节奏）
             paint.setShader(new LinearGradient(
                     0f, 0f, 0f, h,
-                    p.bgTop(), p.bgBottom(),
+                    new int[] { top, top, bot },
+                    new float[] { 0f, 0.62f, 1f },
                     Shader.TileMode.CLAMP));
             c.drawRect(0f, 0f, w, h, paint);
 
-            // 2) 顶部径向光晕：从顶边中点散开，超过 42% 高度就消失
-            float radius = h * 0.62f;
+            // 2) 左上聚光。半径取屏宽 0.78，从左上角散开
             paint.setShader(new RadialGradient(
-                    w * 0.5f, 0f, radius,
-                    AppPalette.alpha(p.accent(), p.dark ? 0.075f : 0.045f),
-                    0x00000000,
+                    w * 0.22f, h * 0.04f, Math.max(1f, w * 0.78f),
+                    new int[] {
+                            AppPalette.alpha(0xffffffff, p.dark ? 14 : 0),
+                            AppPalette.alpha(0xffffffff, p.dark ? 4 : 0),
+                            0x00000000 },
+                    new float[] { 0f, 0.5f, 1f },
                     Shader.TileMode.CLAMP));
-            c.drawRect(0f, 0f, w, h * 0.42f, paint);
+            c.drawRect(0f, 0f, w, h * 0.55f, paint);
 
-            // 3) 品牌冷调补光：右上角一点点，避免顶部光晕显得居中呆板
-            paint.setShader(new RadialGradient(
-                    w * 0.92f, h * 0.06f, h * 0.34f,
-                    AppPalette.alpha(p.glow2(), p.dark ? 0.06f : 0.04f),
+            // 3) 底部收口：越往下越沉，把视线压回内容
+            paint.setShader(new LinearGradient(
+                    0f, h * 0.6f, 0f, h,
                     0x00000000,
+                    AppPalette.alpha(0xff000000, p.dark ? 0.22f : 0.03f),
                     Shader.TileMode.CLAMP));
-            c.drawRect(0f, 0f, w, h * 0.34f, paint);
+            c.drawRect(0f, h * 0.6f, w, h, paint);
 
             paint.setShader(null);
         }

@@ -142,15 +142,19 @@ final class Ui {
         card.setClipToOutline(true);
         card.setPadding(skin.dp(20), skin.dp(20), skin.dp(20), skin.dp(20));
 
-        // 顶边渐变细条：2dp 高，从强调色淡出到透明。
-        // 它替代了投影——卡片"浮起"靠这一笔，不靠阴影灰框。
+        // 顶边渐变细条：1dp，从强调色淡出到透明。
+        //
+        // 这是宿主浮层"玻璃棱线"（CardBg 里那道只描上半圈的顶边）
+        // 在实色卡上的等价物：卡片的"浮起"靠这一笔，不靠阴影。
+        // 第三次被否就是因为投影画成了灰框——这里彻底不用阴影。
         View edge = new View(ctx);
         edge.setBackground(new android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[] { skin.accent(), AppPalette.alpha(skin.glow2(), 0.25f),
+                new int[] { AppPalette.alpha(skin.accent(), 0.9f),
+                            AppPalette.alpha(skin.accent(), 0.18f),
                             0x00000000 }));
         LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(2, (int) skin.dpf(2f)));
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, (int) skin.dpf(1f)));
         elp.bottomMargin = skin.dp(16);
         card.addView(edge, elp);
 
