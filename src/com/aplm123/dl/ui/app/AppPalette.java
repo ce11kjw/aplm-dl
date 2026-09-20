@@ -48,16 +48,21 @@ final class AppPalette {
             text4    = 0x66a0a1aa;
             chip     = 0x14ffffff;   // = Theme.chip(dark)
         } else {
-            bg       = 0xfff7f7fa;
-            paper    = 0xffffffff;
-            paperAlt = 0xfff0f0f5;
-            hair     = 0x1f000000;
-            hairSoft = 0x0f000000;
-            text     = 0xff0a0a0c;
-            text2    = 0x990a0a0c;
-            text3    = 0x5c0a0a0c;
-            text4    = 0x330a0a0c;
-            chip     = 0x0f000000;
+            // ---- 方案 A：暖白纸感（浅色的性格是"暖"，与深色的"冷"对照）----
+            //
+            // 不用中性灰 #f7f7fa：那是系统设置页的灰，中性、无性格。
+            // 换成带暖黄的纸色，卡片纯白往上一贴，"浮起"是自然发生的，
+            // 不需要阴影。
+            bg       = 0xfffaf8f5;   // 纸面（偏暖）
+            paper    = 0xffffffff;   // 卡片纯白
+            paperAlt = 0xfff2efe9;   // 次级面（暖灰）
+            hair     = 0x1a3d3830;   // 暖调分隔线，不用纯黑（黑线在暖底上发脏）
+            hairSoft = 0x0d3d3830;
+            text     = 0xff1c1917;   // 暖黑，比纯黑柔和
+            text2    = 0x991c1917;
+            text3    = 0x5c1c1917;
+            text4    = 0x331c1917;
+            chip     = 0x0f3d3830;
         }
     }
 
@@ -88,13 +93,13 @@ final class AppPalette {
      * 冷调辅助色（渐变用）。
      * 深色下用偏青的蓝紫，浅色下压暗一档。整页只有这两个色相。
      */
-    int glow2()  { return dark ? 0xff8a6b78 : 0xffc9ccd6; }
+    int glow2()  { return dark ? 0xff8a6b78 : 0xffb08d6a; }   // 浅色下用暖砂色，与纸底同族
 
     /**
      * 数字渐变的上端色。比 accent 略偏暖，
      * 与 glow2 拉开色相距离，渐变才有"光"的感觉而不是一团同色。
      */
-    int numTop() { return dark ? 0xffff6b8a : 0xffd81f45; }
+    int numTop() { return dark ? 0xffff6b8a : 0xffe11d48; }   // 玫红起手
 
     int warn()   { return dark ? 0xffff9f0a : 0xffb25000; }
     int danger() { return dark ? 0xffff453a : 0xffd70015; }
@@ -107,8 +112,8 @@ final class AppPalette {
      * 纯黑底配深灰卡，卡片会"浮"得过头，像贴在黑洞上；
      * 底色本身有一点亮度，卡片那点明度差才显得克制。
      */
-    int bgTop()    { return dark ? 0xff101219 : 0xfffbfbfe; }
-    int bgBottom() { return dark ? 0xff08090d : 0xffeef0f6; }
+    int bgTop()    { return dark ? 0xff101219 : 0xfffdfcfa; }   // 顶部更亮（受光）
+    int bgBottom() { return dark ? 0xff08090d : 0xfff2efe9; }   // 底部收到纸灰
 
     int shadow() { return dark ? 0x4d000000 : 0x0f000000; }
 

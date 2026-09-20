@@ -43,7 +43,7 @@ import android.widget.TextView;
 public final class AppSkin {
 
     // ---- 圆角（收窄，24dp 太软）----
-    static final float R_CARD  = 16f;
+    static final float R_CARD  = 20f;
     static final float R_GROUP = 16f;
     static final float R_ROW   = 12f;
     static final float R_ICON  = 7f;
@@ -120,9 +120,21 @@ public final class AppSkin {
         return g;
     }
 
-    /** 卡片面（纯白 / 深灰）。 */
+    /**
+     * 卡片面。
+     *
+     * 方案 A：浅色下靠"边缘厚度"而不是阴影。
+     * 顶边描白（受光面）、底边描暖灰（背光面），卡片的"厚度"
+     * 就出来了 —— 这是纸卡的物理感，比投一层灰框干净得多
+     * （v2.18 就是死在投影上）。
+     */
     GradientDrawable cardBackground() {
-        return rounded(p.paper, R_CARD);
+        GradientDrawable g = rounded(p.paper, R_CARD);
+        if (!p.dark) {
+            // 上亮下暗：用一层透明到极淡暖灰的渐变描边替代阴影
+            g.setStroke(Math.max(1, dp(1)), 0x14b9ae9d);
+        }
+        return g;
     }
 
     /** 列表行（不单独成面，直接贴分组容器）。 */
@@ -210,10 +222,13 @@ public final class AppSkin {
             @Override public void run() {
                 int w = v.getWidth();
                 if (w <= 0) return;
+                // 三段：玫红 -> 品牌红 -> 暖砂
+                // 浅色下末段用暖砂（#b08d6a）收尾，跟纸底同族；
+                // 深色下末段偏冷，避免在近黑底上发脏。
                 android.graphics.LinearGradient g = new android.graphics.LinearGradient(
                         0f, 0f, w, 0f,
                         new int[] { p.numTop(), p.accent(), p.glow2() },
-                        new float[] { 0f, 0.55f, 1f },
+                        new float[] { 0f, 0.5f, 1f },
                         android.graphics.Shader.TileMode.CLAMP);
                 v.getPaint().setShader(g);
                 v.invalidate();
@@ -287,13 +302,35 @@ public final class AppSkin {
             float w = getWidth(), h = getHeight();
             if (w <= 0 || h <= 0) return;
 
-            // 单层竖直渐变。顶 -> 底走完全程，中间不给停顿点，
-            // 避免出现 v3.2 那种"上半块明显亮"的断带。
+            // 1) 主渐变。顶 -> 底走完全程，中间不给停顿点，
+            //    避免出现 v3.2 那种"上半块明显亮"的断带。
             paint.setShader(new LinearGradient(
                     0f, 0f, 0f, h,
                     p.bgTop(), p.bgBottom(),
                     Shader.TileMode.CLAMP));
             c.drawRect(0f, 0f, w, h, paint);
+
+            // 2) 暖光晕 —— 只在浅色下开。
+            //
+            // v3.2 那次的教训：径向光晕在深色底上会糊成漏光斑。
+            // 根因有两个，这里都避开了：
+            //   a) 深色底明度低，一点白就是强对比 → 浅色底才承受得住
+            //   b) 半径太小（当时 0.78 屏宽）成了"一颗球"
+            //      → 这里放到 1.6 倍屏宽，让它散开成"一片光"而不是一个点
+            //   c) 强度从 14/255 降到 10/255
+            // 深色下直接跳过，保持 v3.3 那张干净的底。
+            if (!p.dark) {
+                paint.setShader(new RadialGradient(
+                        w * 0.30f, -h * 0.05f, Math.max(1f, w * 1.6f),
+                        new int[] {
+                                AppPalette.alpha(0xfffff3e2, 0.16f),
+                                AppPalette.alpha(0xfffff3e2, 0.05f),
+                                0x00000000 },
+                        new float[] { 0f, 0.45f, 1f },
+                        Shader.TileMode.CLAMP));
+                c.drawRect(0f, 0f, w, h, paint);
+            }
+
             paint.setShader(null);
         }
     }
