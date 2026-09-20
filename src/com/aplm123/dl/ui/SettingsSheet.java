@@ -59,8 +59,9 @@ public final class SettingsSheet {
         LinearLayout root = new LinearLayout(act);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(th.bg);
-        root.setPadding(Theme.dp(act, Theme.G_20), Theme.dp(act, Theme.G_16),
-                        Theme.dp(act, Theme.G_20), Theme.dp(act, Theme.G_24));
+        // 居中卡比贴底 sheet 窄，左右各留 18dp 即可（原来 20）
+        root.setPadding(Theme.dp(act, 18), Theme.dp(act, Theme.G_16),
+                        Theme.dp(act, 18), Theme.dp(act, Theme.G_20));
 
         // ---- 标题 ----
         TextView title = Theme.text(act, "aplm-dl 设置", Theme.T_TITLE, th.text, true);
@@ -143,24 +144,43 @@ public final class SettingsSheet {
         dlg.setContentView(scroll);
         Window w = dlg.getWindow();
         if (w != null) {
+            // v4.2：从贴底 sheet 改为居中卡片。
+            //
+            // 原来是 BOTTOM 对齐 + 四角只有上方圆角 + 高 78% 屏，
+            // 观感是个"抽屉"。但这一页的内容（三组开关 + 状态）
+            // 是**独立的一屏内容**，不是"从底部拉出来的附属面板"，
+            // 贴底会让人以为还能往下拉。
+            //
+            // 改成四角全圆 + 居中 + 高度随内容（上限 78% 屏），
+            // 跟作品信息浮层同一形态。
+            final int radius = Theme.dp(act, Theme.R_CARD);
             w.setBackgroundDrawable(new GradientDrawable() {{
                 setColor(th.bg);
                 setCornerRadii(new float[]{
-                        Theme.dp(act, Theme.R_SHEET), Theme.dp(act, Theme.R_SHEET),
-                        Theme.dp(act, Theme.R_SHEET), Theme.dp(act, Theme.R_SHEET),
-                        0, 0, 0, 0});
+                        radius, radius,
+                        radius, radius,
+                        radius, radius,
+                        radius, radius});
             }});
-            w.setGravity(Gravity.BOTTOM);
+            w.setGravity(Gravity.CENTER);
             w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             w.setDimAmount(0.5f);
-            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
-                    (int) (act.getResources().getDisplayMetrics().heightPixels * 0.78f));
+
+            int maxH = (int) (act.getResources().getDisplayMetrics().heightPixels * 0.78f);
+            int sideM = Theme.dp(act, Theme.G_16) * 2;
+            // 居中卡片：左右各留 16dp，高度上限 78% 屏（内容少时自然收窄）
+            w.setLayout(act.getResources().getDisplayMetrics().widthPixels - sideM, maxH);
         }
         dlg.show();
-        // v2.03：接上进出场动画。贴底 sheet 的 pivot 固定在下缘中心
-        //（从屏幕底部"升起"），不用触发按钮坐标 —— 贴底从按钮位置缩放
-        // 会显得卡片在水平方向乱窜，反而怪。
-        Motion.bindSheet(root, dlg.getWindow(), scroll);
+        // v4.2：居中卡片用中心缩放进场。
+        //
+        // v2.03 那套（bindSheet）是给贴底 sheet 做的「从下缘升起」，
+        // pivot 固定在下缘中心。改成居中后那个 pivot 就不对了 ——
+        // 会看到卡片从下往上弹再归位。
+        //
+        // Motion.in(card, anchor, window) 传 null anchor 时 pivot 取卡片中心，
+        // 正是居中卡片要的「从中心长出」。
+        Motion.in(root, null, dlg.getWindow());
     }
 
     /** MIUI 修复开关：写系统属性，system_server 下次启动时读取。 */
