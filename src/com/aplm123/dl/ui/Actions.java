@@ -48,7 +48,7 @@ public final class Actions {
             @Override public void run() { VideoInfoSheet.show(ctx); }
         }));
         out.add(new Item("settings", "🐺", "模块设置", new Runnable() {
-            @Override public void run() { SettingsSheet.show(ctx); }
+            @Override public void run() { openApp(ctx); }
         }));
         out.add(new Item("diag", "🔍", "画质诊断", new Runnable() {
             // v1.15 起有专门的画质面板了（此前一直挂账指向运行诊断）。
@@ -78,7 +78,7 @@ public final class Actions {
     public static List<Item> sidebar(final Context ctx) {
         List<Item> out = new ArrayList<>();
         out.add(new Item("settings", "🐺", "模块设置", new Runnable() {
-            @Override public void run() { SettingsSheet.show(ctx); }
+            @Override public void run() { openApp(ctx); }
         }));
         return out;
     }
