@@ -57,9 +57,21 @@ final class ViewSettings {
         LinearLayout ft = Ui.group(act, skin);
         try {
             int i = 0;
-            for (FeatureRegistry.Feature f : FeatureRegistry.ALL) {
+            for (final FeatureRegistry.Feature f : FeatureRegistry.ALL) {
                 if (i > 0) ft.addView(Ui.divider(act, skin, 16));
-                ft.addView(Ui.row(act, skin, f.name, f.summary, null));
+                // 可点：进该功能在各宿主上的适配详情。
+                // 删掉旧 SettingsActivity 后，这里是功能详情页的唯一起点。
+                ft.addView(Ui.tapRow(act, skin, f.name, f.summary, "›",
+                        new android.view.View.OnClickListener() {
+                            @Override public void onClick(android.view.View v) {
+                                try {
+                                    android.content.Intent it = new android.content.Intent(
+                                            act, com.aplm123.dl.ui.FeatureDetailActivity.class);
+                                    it.putExtra("id", f.id);
+                                    act.startActivity(it);
+                                } catch (Throwable ignored) { }
+                            }
+                        }));
                 i++;
             }
         } catch (Throwable ignored) { }

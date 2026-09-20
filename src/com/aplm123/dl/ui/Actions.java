@@ -3,7 +3,6 @@ package com.aplm123.dl.ui;
 import android.content.Context;
 import android.content.Intent;
 
-import com.aplm123.dl.SettingsActivity;
 import com.aplm123.dl.hooks.AwemeHook;
 import com.aplm123.dl.hooks.Diag;
 import com.aplm123.dl.hooks.Settings;
@@ -90,16 +89,25 @@ public final class Actions {
      * 从宿主进程启动模块的 Activity 需要 NEW_TASK —— 宿主的 task 栈里
      * 塞别的应用的 Activity 会被系统拒绝。
      */
-    /** 独立 APP 入口（设置面板里的「打开独立 APP」用）。 */
+    /**
+     * 独立 APP 入口（设置面板里的「打开独立 APP」用）。
+     *
+     * v3.9：指向 PanelActivity（单 Activity 三栏），不再开旧的
+     * SettingsActivity。后者是硬编码深蓝的单页，没有主题适配，
+     * 在浅色系统下整页像一块突兀的深色块。
+     *
+     * 用面板类名而不是 Action.MAIN：宿主进程里启动别的应用，
+     * 显式组件名最稳（MAIN 会被系统拿去做选择器）。
+     */
     public static void openApp(Context ctx) {
         try {
             Intent i = new Intent();
-            i.setClassName("com.aplm123.dl", SettingsActivity.class.getName());
+            i.setClassName("com.aplm123.dl",
+                    "com.aplm123.dl.ui.app.PanelActivity");
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             ctx.startActivity(i);
         } catch (Throwable t) {
             Diag.error("openApp", t);
-            // 模块 APP 可能被用户隐藏了图标，那时 Activity 仍在但可能被禁用
             DiagUi.toast(ctx, "打不开模块设置：" + t);
         }
     }
