@@ -28,7 +28,18 @@ public final class Theme {
 
     private Theme(boolean dark) {
         this.dark = dark;
-        this.bg         = dark ? 0xff000000 : 0xffffffff;
+        // v4.5：深色档 bg 不再是纯黑。
+        //
+        // 原来 bg = #000000。v4.3 修好深浅判据后，走 th.bg 的浮层
+        // （设置 / 画质诊断）第一次真正拿到深色，结果整块渲染成纯黑 ——
+        // 压在 TikTok 的深色界面（通常 #121212~#1a1a1a）上像挖了个黑洞，
+        // 边界反而比浅色时更突兀。
+        //
+        // 现在 bg 取"比 surface 沉一档"的同族灰（#0f1017）：
+        // 卡片 #161823 贴上去仍有明度差，但整块不会再是死黑。
+        // 这与独立 App 的 AppPalette 处理一致（bg #0b0c11 / paper #191b26，
+        // 两者相差约半档）。
+        this.bg         = dark ? 0xff0f1017 : 0xffffffff;
         this.surface    = dark ? 0xff161823 : 0xffffffff;
         this.surfaceAlt = dark ? 0xff1f2229 : 0xfff5f5f7;
         this.hair       = dark ? 0x1affffff : 0x11000000;
