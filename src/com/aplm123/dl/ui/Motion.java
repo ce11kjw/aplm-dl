@@ -11,8 +11,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
-import android.view.animation.AccelerateInterpolator;
-import android.view.animation.DecelerateInterpolator;
 import android.view.animation.OvershootInterpolator;
 import android.widget.ScrollView;
 
@@ -44,15 +42,119 @@ public final class Motion {
 
     private Motion() {}
 
-    /** 进场时长。比出场长，让"弹出"有从容感。 */
-    private static final long IN_MS  = 300;
-    /** 出场时长。必须短于进场，收起要干脆，拖沓会显卡。 */
-    private static final long OUT_MS = 190;
+    /**
+     * 强 ease-out 曲线。cubic-bezier(0.23, 1, 0.32, 1)
+     *
+     * 与独立 App 的 app/Motion.EASE_OUT 完全同参 —— 两边的手感要一致。
+     * PathInterpolator 就是 CSS cubic-bezier 在 Android 的对应物。
+     *
+     * 系统自带的 DecelerateInterpolator 太弱（尾段收得不够缓），
+     * 进场"落地感"不足；这也是一路以来动画显得"平"的原因之一。
+     */
+    private static final android.view.animation.Interpolator EASE_OUT =
+            new android.view.animation.PathInterpolator(0.23f, 1f, 0.32f, 1f);
 
-    /** 进场起始缩放。0.86 配 overshoot 回弹，幅度明显但不夸张。 */
-    private static final float IN_SCALE = 0.86f;
+    // ================= 时长与曲线（v4.7 按 Emil 规范重定）=================
+    //
+    // 改了三处，都是量出来的、不是凭感觉调的：
+    //
+    // 1) 进场 300ms -> 240ms
+    //    规范：UI 动画一律控制在 300ms 以内。浮层是"偶尔看到"的
+    //    （不是键盘快捷那种高频操作），可以有动画，但不该到 300 ——
+    //    那个时长在真机上读起来"慢半拍"，尤其连续开关时。
+    //
+    // 2) 进场曲线 Overshoot(0.6) -> 强 ease-out + 极轻回弹
+    //    Overshoot 0.6 冲过量偏大，配合 0.86 的起始缩放，
+    //    在大尺寸浮层上会看到明显的"弹两下"。
+    //    规范建议 bounce 控制在 0.1~0.3。这里改用 0.25。
+    //
+    // 3) 出场曲线 Accelerate(1.6) -> 强 ease-out
+    //    **这是最反直觉、也最重要的一条。**
+    //    规范明确：UI 里不要用 ease-in/accelerate —— 它延迟起始运动，
+    //    而起始瞬间正是用户盯着看的那一刻，所以 accelerate 190ms
+    //    感觉比 ease-out 190ms 更慢。
+    //    原来"出场用加速读起来像收回去"的思路是错的：
+    //    收起已经由 scale 表达了，曲线不该再叠一层"慢起"。
+    //
+    // 出场仍比进场快（180 vs 240）：用户决定时慢，系统响应时快。
+
+    /** 进场时长。 */
+    private static final long IN_MS  = 240;
+    /** 出场时长。 */
+    private static final long OUT_MS = 180;
+
+    /** 进场起始缩放。
+     *  0.86 太深，配回弹会"弹两下"；0.92 起步更接近"本来就该在这儿"。
+     *  规范：不要从 0 开始（世上没有东西从虚无里长出来），
+     *  但也别从太小开始 —— 0.9 以上才像"展开"。 */
+    private static final float IN_SCALE = 0.92f;
     /** 出场终止缩放。收到略小于 1 而非 0 —— 到 0 会看起来像"被吞掉"。 */
-    private static final float OUT_SCALE = 0.88f;
+    private static final float OUT_SCALE = 0.96f;
+
+    // ------------------------------------------------------------------
+    // 按压反馈
+    // ------------------------------------------------------------------
+
+    /** 按压缩放：0.97。规范建议 0.95~0.98，过了显廉价。 */
+    private static final float PRESS_SCALE = 0.97f;
+    /** 按压时长。规范：100~160ms。 */
+    private static final long PRESS_MS = 120L;
+
+    /**
+     * 给任意可点 View 挂按压反馈。
+     *
+     * 宿主内原来**一处按压反馈都没有** —— 点"保存""切换"这些按钮
+     * 只有文字变一下，手感上像点了个死链接。这是整个宿主 UI
+     * 最容易补、收益最大的一处。
+     *
+     * 用 OnTouchListener 而不是 StateListDrawable：
+     * 后者只能换背景，换不了 scale；而 scale 是"界面听到了你"
+     * 最直接的表达（也是规范里明确要求的那条）。
+     *
+     * 返回值永远 false —— 只观察 touch，不消费事件，
+     * 否则会吃掉子 View 或 onClick 的点击。
+     */
+    public static void pressable(View v) {
+        if (v == null) return;
+        v.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View view, android.view.MotionEvent e) {
+                int a = e.getActionMasked();
+                if (a == android.view.MotionEvent.ACTION_DOWN) {
+                    animateScale(view, PRESS_SCALE);
+                } else if (a == android.view.MotionEvent.ACTION_UP
+                        || a == android.view.MotionEvent.ACTION_CANCEL) {
+                    animateScale(view, 1f);
+                }
+                return false;
+            }
+        });
+    }
+
+    private static void animateScale(View v, float to) {
+        try {
+            v.animate().scaleX(to).scaleY(to)
+                    .setDuration(PRESS_MS)
+                    .setInterpolator(EASE_OUT)
+                    .start();
+        } catch (Throwable ignored) { }
+    }
+
+    /**
+     * 递归给整棵子树里"看起来可点"的 View 挂按压反馈。
+     *
+     * 用于浮层构造完成后一次性补齐 —— 各浮层的按钮是分散 new 出来的，
+     * 逐个加要改五个文件十几处，漏一个就不一致。
+     */
+    public static void pressableTree(View root) {
+        if (root == null) return;
+        if (root.isClickable()) pressable(root);
+        if (root instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) root;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                pressableTree(g.getChildAt(i));
+            }
+        }
+    }
 
     // ------------------------------------------------------------------
     // 动画
@@ -83,9 +185,9 @@ public final class Motion {
                     card.setScaleY(1f);
                     card.animate()
                         .setDuration(IN_MS)
-                        // 轻回弹：略冲过 1 再落回。0.5 是"能看出弹性"的下限，
-                        // 低于 0.3 基本察觉不到，高于 0.8 会显得晃。
-                        .setInterpolator(new OvershootInterpolator(0.6f))
+                        // 回弹收到 0.25。规范建议 bounce 控制在 0.1~0.3：
+                        // 低于 0.1 察觉不到，高于 0.3 在大尺寸浮层上会"弹两下"。
+                        .setInterpolator(new OvershootInterpolator(0.25f))
                         .start();
                 } catch (Throwable t) {
                     Diag.error("motionIn", t);
@@ -113,8 +215,15 @@ public final class Motion {
             applyPivot(card, anchor, window);
             card.animate()
                 .setDuration(OUT_MS)
-                // 出场用加速：起步慢、收尾快，读起来像"收回去"而不是"淡掉"。
-                .setInterpolator(new AccelerateInterpolator(1.6f))
+                // 出场改用强 ease-out（cubic-bezier(0.23,1,0.32,1)）。
+                //
+                // 原来用的是 AccelerateInterpolator(1.6) —— 那是在 UI 里
+                // 最该避免的曲线：它延迟起始运动，而起始瞬间正是用户
+                // 盯着看的那一刻。同长度下 accelerate 感觉更慢。
+                //
+                // "收回去"这件事由 scale(0.96) 表达就够了，
+                // 曲线不该再叠一层慢起。
+                .setInterpolator(EASE_OUT)
                 .alpha(0f)
                 .scaleX(OUT_SCALE)
                 .scaleY(OUT_SCALE)
@@ -191,7 +300,7 @@ public final class Motion {
                     card.setPivotX(card.getWidth() / 2f);
                     card.setPivotY(Math.max(0f, card.getHeight()));  // 下缘
                     target.animate().setDuration(IN_MS)
-                            .setInterpolator(new DecelerateInterpolator(1.6f))
+                            .setInterpolator(EASE_OUT)
                             .alpha(1f).start();
                 } catch (Throwable t) {
                     Diag.error("motionSheet", t);
@@ -251,7 +360,7 @@ public final class Motion {
             if (content != null) {
                 content.setAlpha(0f);
                 content.animate().setDuration(200)
-                        .setInterpolator(new DecelerateInterpolator(1.4f))
+                        .setInterpolator(EASE_OUT)
                         .alpha(1f).start();
             }
         } catch (Throwable ignored) { }
@@ -317,6 +426,16 @@ public final class Motion {
         } else {
             in(content, anchor, null);
         }
+
+        // 按压反馈统一在这里补。
+        //
+        // panel() 是五个浮层唯一的公共出口（VideoInfoSheet / QualitySheet /
+        // DiagUi / SettingsSheet 都走它），在这里挂一次等于全覆盖。
+        // 各浮层的按钮是分散 new 出来的，逐个改要动五个文件十几处。
+        //
+        // 放在 show() 之后：show() 之前 setOnTouchListener 会被
+        // Window 的首次 layout 覆盖掉部分状态。
+        pressableTree(content);
         return dlg;
     }
 

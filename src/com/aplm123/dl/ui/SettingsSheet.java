@@ -181,6 +181,9 @@ public final class SettingsSheet {
         // Motion.in(card, anchor, window) 传 null anchor 时 pivot 取卡片中心，
         // 正是居中卡片要的「从中心长出」。
         Motion.in(root, null, dlg.getWindow());
+        // 补齐按压反馈：这一页的开关行 / 报告按钮散在十几处，
+        // 逐个加会漏，构造完成后统一递归挂一遍。
+        Motion.pressableTree(root);
     }
 
     /** MIUI 修复开关：写系统属性，system_server 下次启动时读取。 */
