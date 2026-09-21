@@ -100,21 +100,21 @@ public final class DiagUi {
         int pad = (int) (18 * d);
         card.setPadding(pad, (int) (16 * d), pad, pad);
         // v2.00/v2.01：磨砂玻璃卡底。
-        card.setBackground(Theme.floatingCard(Theme.forDark(dark), act, cBg, 20f));
+        card.setBackground(Theme.floatingCard(Theme.forDark(dark), act, cBg, Theme.R_CARD));
 
         LinearLayout head = new LinearLayout(act);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = new TextView(act);
         title.setText("运行诊断");
-        title.setTextSize(21);
+        title.setTextSize(Theme.T_TITLE);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setTextColor(cTitle);
         head.addView(title, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView x = new TextView(act);
         x.setText("✕");
-        x.setTextSize(16);
+        x.setTextSize(Theme.T_BODY);
         x.setTextColor(cSub);
         x.setPadding((int) (10 * d), (int) (4 * d), 0, (int) (4 * d));
         x.setClickable(true);
@@ -143,7 +143,7 @@ public final class DiagUi {
         tv.setPadding(tpad, tpad, tpad, tpad);
         GradientDrawable tbg = new GradientDrawable();
         tbg.setColor(dark ? 0x14ffffff : 0x0d000000);
-        tbg.setCornerRadius(12 * d);
+        tbg.setCornerRadius((int) (Theme.R_ROW * d));
         tv.setBackground(tbg);
         ScrollView sv = new ScrollView(act);
         sv.addView(tv);
@@ -161,14 +161,14 @@ public final class DiagUi {
 
         TextView copyBtn = new TextView(act);
         copyBtn.setText("复制全文");
-        copyBtn.setTextSize(15);
+        copyBtn.setTextSize(Theme.T_BODY);
         copyBtn.setTypeface(Typeface.DEFAULT_BOLD);
         copyBtn.setTextColor(0xffffffff);
         copyBtn.setGravity(Gravity.CENTER);
         copyBtn.setPadding(0, (int) (12 * d), 0, (int) (12 * d));
         GradientDrawable cbg = new GradientDrawable();
         cbg.setColor(PanelKit.ACCENT);
-        cbg.setCornerRadius(14 * d);
+        cbg.setCornerRadius((int) (Theme.R_ROW * d));
         copyBtn.setBackground(cbg);
         copyBtn.setClickable(true);
         copyBtn.setOnClickListener(new View.OnClickListener() {
@@ -187,7 +187,7 @@ public final class DiagUi {
         GradientDrawable gbg = new GradientDrawable();
         gbg.setColor(0x00000000);
         gbg.setStroke((int) Math.max(1, d), cDiv);
-        gbg.setCornerRadius(14 * d);
+        gbg.setCornerRadius((int) (Theme.R_ROW * d));
         closeBtn.setBackground(gbg);
         closeBtn.setClickable(true);
         LinearLayout.LayoutParams clLp = new LinearLayout.LayoutParams(

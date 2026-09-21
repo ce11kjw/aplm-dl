@@ -198,14 +198,14 @@ public final class VideoInfoSheet {
         // ---- 复制文案 ----
         TextView copy = new TextView(act);
         copy.setText("复制文案");
-        copy.setTextSize(17);
+        copy.setTextSize(Theme.T_HEAD);
         copy.setTypeface(Typeface.DEFAULT_BOLD);
         copy.setTextColor(Color.WHITE);
         copy.setGravity(Gravity.CENTER);
         copy.setPadding(0, (int) (14 * d), 0, (int) (14 * d));
         GradientDrawable cbg = new GradientDrawable();
         cbg.setColor(0xfffe2c55);
-        cbg.setCornerRadius(14 * d);
+        cbg.setCornerRadius((int) (Theme.R_ROW * d));
         copy.setBackground(cbg);
         copy.setClickable(true);
         copy.setOnClickListener(new View.OnClickListener() {
@@ -267,7 +267,7 @@ public final class VideoInfoSheet {
         row.setPadding((int) (12 * d), (int) (10 * d), (int) (10 * d), (int) (10 * d));
         GradientDrawable rowBg = new GradientDrawable();
         rowBg.setColor(sDark ? 0xff29292f : 0xfff6f6f7);
-        rowBg.setCornerRadius(12 * d);
+        rowBg.setCornerRadius((int) (Theme.R_ROW * d));
         rowBg.setStroke(1, sDiv);
         row.setBackground(rowBg);
 
@@ -287,7 +287,7 @@ public final class VideoInfoSheet {
 
         TextView btn = new TextView(ctx);
         btn.setText("保存");
-        btn.setTextSize(14);
+        btn.setTextSize(Theme.T_CAP);
         btn.setTextColor(Color.WHITE);
         btn.setGravity(Gravity.CENTER);
         btn.setPadding((int) (18 * d), (int) (8 * d), (int) (18 * d), (int) (8 * d));

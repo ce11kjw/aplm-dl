@@ -175,14 +175,14 @@ public final class QualitySheet {
         float d = ctx.getResources().getDisplayMetrics().density;
         TextView btn = new TextView(ctx);
         btn.setText(label);
-        btn.setTextSize(15);
+        btn.setTextSize(Theme.T_BODY);
         btn.setTypeface(Typeface.DEFAULT_BOLD);
         btn.setTextColor(0xffffffff);
         btn.setGravity(Gravity.CENTER);
         btn.setPadding(0, (int) (12 * d), 0, (int) (12 * d));
         GradientDrawable bbg = new GradientDrawable();
         bbg.setColor(Theme.ACCENT);
-        bbg.setCornerRadius(14 * d);
+        bbg.setCornerRadius((int) (Theme.R_ROW * d));
         btn.setBackground(bbg);
         btn.setClickable(true);
         btn.setOnClickListener(new View.OnClickListener() {
