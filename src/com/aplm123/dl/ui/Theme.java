@@ -49,9 +49,43 @@ public final class Theme {
         return new Theme(dark);
     }
 
-    public static Theme of(View v) { return of(v == null ? null : v.getContext()); }
+    /**
+     * 从宿主 View 取主题。
+     *
+     * **这是唯一可靠的入口。** 浮层挂在 TikTok 里时，必须用这个重载：
+     * 它交给 PanelKit.isDark() 沿 View 树反推宿主真实底色。
+     */
+    public static Theme of(View v) {
+        if (v == null) return new Theme(true);
+        try {
+            return new Theme(PanelKit.isDark(v));
+        } catch (Throwable t) {
+            return new Theme(true);
+        }
+    }
 
+    /**
+     * 从宿主 Activity 取主题。
+     *
+     * v4.3 修：原来这里读的是系统 uiMode，而 **TikTok 自己的深浅
+     * 与系统配置是脱钩的**（TikTok 有独立的主题设置）。所以用户在
+     * TikTok 深色模式下点开设置浮层，拿到的却是"浅色" -> 白底。
+     *
+     * 现象：同一个 TikTok 里，作品信息浮层是深色的（它用
+     * PanelKit.isDark(decorView)），设置浮层却是纯白的（用的这个
+     * 方法）。同一个宿主、同一时刻、两个浮层两个色，根因就在这里。
+     *
+     * 现在改成走 decorView 反推，与 VideoInfoSheet 一致。
+     */
     public static Theme of(Context c) {
+        try {
+            if (c instanceof android.app.Activity) {
+                View decor = ((android.app.Activity) c).getWindow().getDecorView();
+                if (decor != null) return new Theme(PanelKit.isDark(decor));
+            }
+        } catch (Throwable ignored) { }
+        // 非 Activity（比如 Application context）没有宿主 View 可反推，
+        // 退回系统判据。这条路径只在没有宿主时走到。
         boolean dark = true;
         try {
             int m = c.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
@@ -60,12 +94,31 @@ public final class Theme {
         return new Theme(dark);
     }
 
-    // ---- 尺度（dp 值；用 dp() 换算）----
+    // ================= 尺度（dp / sp 值；用 dp() 换算）=================
+    //
+    // v4.3：宿主内所有浮层共用这一份。改这里 = 改全部。
+    //
+    // 圆角：分成三级，不再各处随手写。
+    //   卡片（大容器）   20
+    //   行 / 小卡        14
+    //   胶囊 / 圆点      999
+    // 原本还有个 R_SHEET=28 给贴底 sheet 用；v4.2 起弹层统一为居中卡片，
+    // 那个尺寸没有用户了，保留常量只为兼容，不要再新增引用。
     public static final float R_CARD = 20f, R_SHEET = 28f, R_ROW = 14f, R_PILL = 999f;
+
+    // 间距：4 的倍数。段间距用 14 / 卡间距用 8，跟独立 App 一致。
     public static final float G_4 = 4f, G_8 = 8f, G_12 = 12f, G_16 = 16f, G_20 = 20f, G_24 = 24f;
+    public static final float G_SECTION_TOP = 14f;
+    public static final float G_SECTION_BOTTOM = 6f;
+    public static final float G_CARD_GAP = 8f;
+
+    // 字体：六档。正文 15 / 次级 13 / 说明 12，是宿主浮层的主力三档。
     public static final float T_DISPLAY = 24f, T_TITLE = 20f, T_HEAD = 17f,
                               T_BODY = 15f, T_CAP = 13f, T_MICRO = 12f;
+
     public static final float ROW_H = 56f, ROW_H_SWITCH = 60f, ICON = 22f;
+    /** 图标块尺寸（与独立 App 的 AppSkin.ICON_SIZE 对齐）。 */
+    public static final float ICON_BOX = 28f;
 
     public static int dp(Context c, float v) {
         return (int) (v * c.getResources().getDisplayMetrics().density + 0.5f);

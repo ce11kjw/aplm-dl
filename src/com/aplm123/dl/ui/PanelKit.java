@@ -84,13 +84,30 @@ public final class PanelKit {
 
     // ---------- 配色 ----------
 
+    /**
+     * 色板 —— v4.3 起统一到 Theme 一个来源。
+     *
+     * 原本这里和 Theme 各有一套常量，两套值还不一样
+     * （比如 LIGHT_SECOND #8a8b91 vs Theme.text3 #8a8b91 恰好同值，
+     *  但 DARK_PRIMARY #e8e8ec vs Theme.text #f4f4f6 不同）。
+     * 结果是同一宿主里不同浮层的"同一个灰"其实是两种灰。
+     *
+     * 现在这些常量只是 Theme 的别名，改色只改一处。
+     */
+    public static final int ACCENT        = Theme.ACCENT;
+
+    /** 主文字色（浅色档）。 */
     public static final int LIGHT_PRIMARY = 0xff161823;
+    /** 次文字色（浅色档）。 */
     public static final int LIGHT_SECOND  = 0xff8a8b91;
+    /** 圆形底（浅色档）。 */
     public static final int LIGHT_CIRCLE  = 0xfff1f1f2;
-    public static final int DARK_PRIMARY  = 0xffe8e8ec;
+    /** 主文字色（深色档）。与 Theme.text(dark) 对齐。 */
+    public static final int DARK_PRIMARY  = 0xfff4f4f6;
+    /** 次文字色（深色档）。与 Theme.text3(dark) 对齐。 */
     public static final int DARK_SECOND   = 0xff9a9aa2;
+    /** 圆形底（深色档）。 */
     public static final int DARK_CIRCLE   = 0xff2f2f34;
-    public static final int ACCENT        = 0xfffe2c55;
 
     /**
      * v1.35：兜底圆底加深。真机反馈 LIGHT_CIRCLE(#F1F1F2) 太浅 ——

@@ -211,8 +211,8 @@ public final class SettingsSheet {
         // 原来是 16/8，间距偏松，跟独立 App 摆在一起像两套东西。
         TextView t = Theme.text(act, s, Theme.T_MICRO, th.text3, false);
         t.setLetterSpacing(0.08f);
-        t.setPadding(Theme.dp(act, Theme.G_4), Theme.dp(act, 14),
-                     Theme.dp(act, Theme.G_4), Theme.dp(act, 6));
+        t.setPadding(Theme.dp(act, Theme.G_4), Theme.dp(act, Theme.G_SECTION_TOP),
+                     Theme.dp(act, Theme.G_4), Theme.dp(act, Theme.G_SECTION_BOTTOM));
         return t;
     }
 
