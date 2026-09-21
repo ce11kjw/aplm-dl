@@ -134,43 +134,48 @@ public final class VideoInfoSheet {
         root.addView(identity, idLp);
         root.addView(sectionLabel(act, "作品信息"));
 
-        // ---- 三行元信息 ----
-        root.addView(infoRow(act, "发布地址", StatsModel.ipLocationText(aweme)));
-        root.addView(divider(act));
-        root.addView(infoRow(act, "发布时间", StatsModel.createTimeText(aweme)));
-        root.addView(divider(act));
-        root.addView(infoRow(act, "视频时长", StatsModel.durationText(aweme)));
-        root.addView(divider(act));
+        // ---- 作品信息：一个分组容器包住全部行 ----
+        //
+        // v4.6（做法 A）：行不再裸排在 root 上，统一放进卡片容器。
+        // 行与行之间用**内缩**分隔线（原来是从头通到底）。
+        LinearLayout infoCard = group(act);
+        infoCard.addView(infoRow(act, "发布地址", StatsModel.ipLocationText(aweme)));
+        infoCard.addView(dividerIn(act));
+        infoCard.addView(infoRow(act, "发布时间", StatsModel.createTimeText(aweme)));
+        infoCard.addView(dividerIn(act));
+        infoCard.addView(infoRow(act, "视频时长", StatsModel.durationText(aweme)));
+        infoCard.addView(dividerIn(act));
 
-        // ---- 四列统计 ----
+        // 四列统计
         LinearLayout stats = new LinearLayout(act);
         stats.setOrientation(LinearLayout.HORIZONTAL);
-        stats.setPadding(0, (int) (8 * d), 0, (int) (8 * d));
+        stats.setPadding(0, (int) (10 * d), 0, (int) (10 * d));
         stats.addView(statCell(act, StatsModel.countText(StatsModel.diggCount(aweme)), "点赞"));
         stats.addView(statCell(act, StatsModel.countText(StatsModel.commentCount(aweme)), "评论"));
         stats.addView(statCell(act, StatsModel.countText(StatsModel.collectCount(aweme)), "收藏"));
         stats.addView(statCell(act, StatsModel.countText(StatsModel.shareCount(aweme)), "分享"));
-        root.addView(stats, new LinearLayout.LayoutParams(
+        infoCard.addView(stats, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        root.addView(divider(act));
+        root.addView(infoCard, cardLp(act));
 
         // ---- 作品保存入口 ----
         final boolean photo = !AwemeModel.images(aweme).isEmpty();
         root.addView(sectionLabel(act, "保存到设备"));
-        root.addView(actionRow(act, photo ? "保存照片" : "保存视频",
+        LinearLayout saveCard = group(act);
+        saveCard.addView(actionRow(act, photo ? "保存照片" : "保存视频",
                 photo ? "当前作品照片，可选择单张或全部" : "当前作品视频",
                 new Runnable() {
             @Override public void run() { AwemeHook.saveCurrentUnified(act); }
         }));
-        root.addView(divider(act));
-        root.addView(actionRow(act, "保存封面", "当前作品封面", new Runnable() {
+        saveCard.addView(dividerIn(act));
+        saveCard.addView(actionRow(act, "保存封面", "当前作品封面", new Runnable() {
             @Override public void run() { AwemeHook.saveCover(act); }
         }));
-        root.addView(divider(act));
-        root.addView(actionRow(act, "保存音乐", MusicModel.title(aweme), new Runnable() {
+        saveCard.addView(dividerIn(act));
+        saveCard.addView(actionRow(act, "保存音乐", MusicModel.title(aweme), new Runnable() {
             @Override public void run() { AwemeHook.saveMusic(act); }
         }));
-        root.addView(divider(act));
+        root.addView(saveCard, cardLp(act));
 
         // ---- 完整文案 ----
         root.addView(sectionLabel(act, "文案"));
@@ -264,12 +269,14 @@ public final class VideoInfoSheet {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding((int) (12 * d), (int) (10 * d), (int) (10 * d), (int) (10 * d));
-        GradientDrawable rowBg = new GradientDrawable();
-        rowBg.setColor(sDark ? 0xff29292f : 0xfff6f6f7);
-        rowBg.setCornerRadius((int) (Theme.R_ROW * d));
-        rowBg.setStroke(1, sDiv);
-        row.setBackground(rowBg);
+
+        // v4.6（做法 A）：去掉行自带的卡底，改为普通行。
+        //
+        // 原来每一行都是一张独立小卡（底色 #29292f + 描边 + 14 圆角），
+        // 于是"保存视频 / 保存封面 / 保存音乐"三张卡叠在一起。
+        // 现在跟信息行一样是裸行，由外层分组容器承载面，
+        // 行与行之间用内缩分隔线 —— 与模块设置的结构一致。
+        row.setPadding(0, (int) (11 * d), 0, (int) (11 * d));
 
         LinearLayout labels = new LinearLayout(ctx);
         labels.setOrientation(LinearLayout.VERTICAL);
@@ -330,6 +337,55 @@ public final class VideoInfoSheet {
         v.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 1));
         return v;
+    }
+
+    /** 内缩分隔线：左缩进到文字起点，让线"属于行"而不是"属于面板"。 */
+    private static View dividerIn(Context ctx) {
+        float d = ctx.getResources().getDisplayMetrics().density;
+        View v = new View(ctx);
+        v.setBackgroundColor(sDiv);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 1);
+        lp.leftMargin = (int) (14 * d);
+        v.setLayoutParams(lp);
+        return v;
+    }
+
+    /**
+     * 分组容器：一组行共享一个面。
+     *
+     * 与模块设置（SettingsSheet.card）同一形态 —— 这是 v4.6 做法 A
+     * 要达到的"三个界面看起来一样"。
+     */
+    private static LinearLayout group(Context ctx) {
+        LinearLayout c = new LinearLayout(ctx);
+        c.setOrientation(LinearLayout.VERTICAL);
+        int p = (int) (16 * ctx.getResources().getDisplayMetrics().density);
+        c.setPadding(p, (int) (4 * ctx.getResources().getDisplayMetrics().density),
+                     p, (int) (4 * ctx.getResources().getDisplayMetrics().density));
+        // 分组面：**实色平铺，不是又一层 floatingCard**。
+        //
+        // 外层 root 已经是 floatingCard（带顶边强调条 + 描边）。
+        // 里层再套一层 floatingCard 会出现两条顶边线 + 双重描边，
+        // 看起来像卡片贴卡片。
+        //
+        // 这里用 surfaceAlt 做底 —— 比 root 的 surface 亮一档，
+        // 靠这点明度差分组，与模块设置的 card() 同理
+        // （SettingsSheet 的 card 也是直接 floatingCard，但它的 root
+        //  不是 floatingCard，所以那边没这个问题）。
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(sDark ? 0xff1f2229 : 0xfff5f5f7);
+        g.setCornerRadius((int) (Theme.R_ROW * ctx.getResources().getDisplayMetrics().density));
+        c.setBackground(g);
+        return c;
+    }
+
+    /** 分组容器放到 root 上的外边距。 */
+    private static LinearLayout.LayoutParams cardLp(Context ctx) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = (int) (8 * ctx.getResources().getDisplayMetrics().density);
+        return lp;
     }
 
     private static TextView text(Context ctx, String s, int sp, int color) {

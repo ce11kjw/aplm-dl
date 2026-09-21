@@ -88,10 +88,17 @@ public final class QualitySheet {
         title.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(title);
 
-        // ---- 当前画质 + 切换 ----
+        // ---- 画质：一个分组容器包住全部行 ----
+        //
+        // v4.6（做法 A）：原来是裸行直接排在 root 上，全文只有一条分隔线，
+        // 看起来像"列表漏了容器"。现在与模块设置、作品信息同构：
+        // 分组标题 + 卡片容器 + 内缩分隔线。
+        root.addView(sectionLabel(act, "画质", cLabel));
+        LinearLayout qCard = group(act, th);
+
         final TextView qualityValue = text(act, qualityText(act), 16, cValue);
-        root.addView(row(act, "当前画质", qualityValue, cTitle));
-        root.addView(actionPill(act, Settings.preferSmall(act) ? "切换到高清" : "切换到省流",
+        qCard.addView(row(act, "当前画质", qualityValue, cTitle));
+        qCard.addView(actionPill(act, Settings.preferSmall(act) ? "切换到高清" : "切换到省流",
                 new Runnable() {
                     @Override public void run() {
                         boolean small = Settings.togglePreferSmall(act);
@@ -99,7 +106,7 @@ public final class QualitySheet {
                         DiagUi.toast(act, small ? "已切到省流画质" : "已切到高清画质");
                     }
                 }));
-        root.addView(divider(act, cDiv));
+        qCard.addView(dividerIn(act, cDiv));
 
         // ---- 分辨率 / 时长 ----
         String res = "-";
@@ -109,14 +116,20 @@ public final class QualitySheet {
             Object h = video == null ? null : Refl.field(video, "height");
             if (w != null && h != null) res = w + " × " + h;
         } catch (Throwable ignored) { }
-        root.addView(row(act, "分辨率", text(act, res, 16, cValue), cTitle));
-        root.addView(row(act, "视频时长", text(act, StatsModel.durationText(aweme), 16, cValue), cTitle));
+        qCard.addView(row(act, "分辨率", text(act, res, 16, cValue), cTitle));
+        qCard.addView(dividerIn(act, cDiv));
+        qCard.addView(row(act, "视频时长", text(act, StatsModel.durationText(aweme), 16, cValue), cTitle));
+        root.addView(qCard, cardLp(act));
 
         // ---- 两档地址（点击复制全文）----
         final String hq = AwemeModel.videoUrl(aweme, false);
         final String sq = AwemeModel.videoUrl(aweme, true);
-        root.addView(urlRow(act, "高清地址", hq, cTitle, cValue, cLabel));
-        root.addView(urlRow(act, "省流地址", sq, cTitle, cValue, cLabel));
+        root.addView(sectionLabel(act, "下载地址", cLabel));
+        LinearLayout uCard = group(act, th);
+        uCard.addView(urlRow(act, "高清地址", hq, cTitle, cValue, cLabel));
+        uCard.addView(dividerIn(act, cDiv));
+        uCard.addView(urlRow(act, "省流地址", sq, cTitle, cValue, cLabel));
+        root.addView(uCard, cardLp(act));
 
         root.addView(actionPill(act, "保存当前视频", new Runnable() {
             @Override public void run() { AwemeHook.saveCurrent(act); }
@@ -205,6 +218,53 @@ public final class QualitySheet {
     private static String brief(String url) {
         if (url == null) return "（取不到 —— 停在视频上再开一次）";
         return url.length() <= 72 ? url : url.substring(0, 36) + " … " + url.substring(url.length() - 24);
+    }
+
+    /** 分组标题：12sp、字距 0.08，与模块设置一致。 */
+    private static TextView sectionLabel(Context ctx, String s, int color) {
+        float d = ctx.getResources().getDisplayMetrics().density;
+        TextView t = new TextView(ctx);
+        t.setText(s);
+        t.setTextSize(Theme.T_MICRO);
+        t.setTextColor(color);
+        t.setLetterSpacing(0.08f);
+        t.setPadding(0, (int) (Theme.G_SECTION_TOP * d), 0,
+                (int) (Theme.G_SECTION_BOTTOM * d));
+        return t;
+    }
+
+    /** 内缩分隔线：让线"属于行"而不是"属于面板"。 */
+    private static View dividerIn(Context ctx, int color) {
+        float d = ctx.getResources().getDisplayMetrics().density;
+        View v = new View(ctx);
+        v.setBackgroundColor(color);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 1);
+        lp.leftMargin = (int) (14 * d);
+        v.setLayoutParams(lp);
+        return v;
+    }
+
+    /** 分组容器：surfaceAlt 平铺，与外层 floatingCard 拉开一档。 */
+    private static LinearLayout group(Context ctx, Theme th) {
+        float d = ctx.getResources().getDisplayMetrics().density;
+        LinearLayout c = new LinearLayout(ctx);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding((int) (16 * d), (int) (4 * d), (int) (16 * d), (int) (4 * d));
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(th.surfaceAlt);
+        g.setCornerRadius((int) (Theme.R_ROW * d));
+        c.setBackground(g);
+        return c;
+    }
+
+    /** 分组容器的外边距。 */
+    private static LinearLayout.LayoutParams cardLp(Context ctx) {
+        float d = ctx.getResources().getDisplayMetrics().density;
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = (int) (Theme.G_CARD_GAP * d);
+        return lp;
     }
 
     private static View divider(Context ctx, int color) {
