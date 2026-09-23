@@ -1,13 +1,19 @@
 package com.aplm123.dl;
 
 import com.aplm123.dl.hooks.AwemeHook;
+import com.aplm123.dl.hooks.WatermarkProbe;
 import com.aplm123.dl.hooks.SaveFlowProbe;
 import com.aplm123.dl.hooks.Diag;
 import com.aplm123.dl.hooks.HostVersions;
 import com.aplm123.dl.hooks.Hosts;
 import com.aplm123.dl.hooks.MiMemFix;
 import com.aplm123.dl.hooks.NetProbe;
+import com.aplm123.dl.hooks.UrlSwap;
 import com.aplm123.dl.hooks.SysFix;
+import com.aplm123.dl.hooks.DownloadProtocolHook;
+import com.aplm123.dl.hooks.AccountFeature;
+import com.aplm123.dl.hooks.QualityFeature;
+import com.aplm123.dl.hooks.AdFeature;
 
 import de.robv.android.xposed.IXposedHookLoadPackage;
 import de.robv.android.xposed.IXposedHookZygoteInit;
@@ -64,8 +70,18 @@ public final class MainHook implements IXposedHookLoadPackage, IXposedHookZygote
         try {
             AwemeHook.install(lpp);
             SaveFlowProbe.install(lpp);   // v1.42 只观测
+            WatermarkProbe.install(lpp.classLoader);  // v4.8 无水印链路探针
             com.aplm123.dl.hooks.WatermarkSwap.loader = lpp.classLoader;   // v1.48 方案 A
             NetProbe.install(lpp.classLoader);                            // v1.78 下载链路探测
+            UrlSwap.install(lpp.classLoader);                             // v5.0 下载瞬间换地址
+            com.aplm123.dl.hooks.DownloadGate.install(lpp.classLoader);    // v5.1 下载收口换地址（唯一的正确注入点）
+            com.aplm123.dl.hooks.CopyProbe.install(lpp.classLoader);      // v4.9 拷贝循环注入点探测
+            // --- v4.11 新增 ---
+            com.aplm123.dl.hooks.AccountFeature.install(lpp.classLoader);   // 账号显示
+            com.aplm123.dl.hooks.QualityFeature.install(lpp.classLoader);   // 画质自动/最高
+            com.aplm123.dl.hooks.AdFeature.install(lpp.classLoader);        // 去广告
+            // ★ 权威注入点：DownloadAbilityProtocol.LJFF() 对象身份绑定
+            com.aplm123.dl.hooks.DownloadProtocolHook.install(lpp.classLoader);
             XposedBridge.log(TAG + ": ready " + lpp.packageName);
         } catch (Throwable t) {
             Diag.error("install", t);

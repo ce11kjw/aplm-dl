@@ -114,6 +114,9 @@ public class AwemeHook {
                 return size() > 16;
             }
         });
+    /** v4.11 账号信息只刷一次（onResume 触发） */
+    private static volatile boolean acctRefreshed;
+
     /** dump 只做一次，否则反复点悬浮球会把日志刷爆 */
     private static volatile boolean dumped;
 
@@ -334,6 +337,27 @@ public class AwemeHook {
     }
 
     private static Object pickCurrent() {
+        // ── v4.7-fix：权威播放通道优先 ──────────────────
+        //
+        // 背景：历史上所有判据（lastSeen / playingId / mostActiveId /
+        // 面板时间窗）都是在**猜**「当前是哪条」，因为 TikTok 预加载
+        // 下一条时会污染所有「最近写入」型信号。
+        //
+        // 现在 PlayerTracker 挂钩了 TTVideoEngine.play()/start() ——
+        // 那是「真正起播」的必经点（预加载只 set ID、不 play）。
+        // 由它确认的 id 是可信的，优先采用。
+        //
+        // 时效 8 秒：从「看到画面」到「点下载」正常在这个时间内。
+        String verified = PlayerTracker.playingVerifiedId(8000L);
+        if (verified != null) {
+            Object hit = CACHE.get(verified);
+            if (hit != null) {
+                Diag.pickReason = "权威播放通道命中（play/start 确认）";
+                return hit;
+            }
+            Diag.pickReason = "权威 id 有但 CACHE 未命中，退化";
+        }
+
         // v1.83：面板时间窗优先。
         //
         // 历史教训（真机日志验证）：
@@ -375,27 +399,47 @@ public class AwemeHook {
             long age = (at > 0) ? (System.currentTimeMillis() - at) : Long.MAX_VALUE;
             Object hit = CACHE.get(playing);
             if (hit != null && age <= 10000L) {
-                // v2.05：与 lastSeen 的 video_id 交叉验证。
+                // v2.05 起与 lastSeen 交叉验证；v4.10 改了裁决方向。
                 //
-                // playingId 有一个已知毛病：抖音在**预加载/准备**下一条时也会
-                // 调同一个 setter，于是它记的是"最近写入"而非"正在播"。
-                // 用户可能刚打开视频不到 5 秒就点下载，此时 playingId 可能
-                // 还没修正成当前作品。
+                // 两个信号都会被预加载污染：playingId 记的是"最近 set 进来的"，
+                // lastSeen 记的是"最近被渲染过的"，而 TikTok 播当前条时会把
+                // 下一条也 set + 渲染 —— 所以它们不一致是常态。
                 //
-                // lastSeen 是"真的被渲染过"的那条，两者独立。若它们的
-                // video_id 不一致，认为 playingId 被预加载污染，不采信它、
-                // 退回 lastSeen（方案 A：不猜测、不延迟，保住操作手感）。
-                //
-                // 注意：两者一致时**不能**证明正确 —— 刚打开视频的瞬间
-                // 可能双双还是旧值。所以下面同步打一条快照诊断，复测时
-                // 直接看得出属于哪种情形。
+                // v2.05 冲突时退 lastSeen，v4.10 起改为采信 playingId（见下）。
+                // 两者一致时也不能证明正确，所以同步打快照诊断，复测时看得出
+                // 属于哪种情形。
                 String seenVid = lastSeen != null ? AwemeModel.videoId(lastSeen) : null;
                 boolean conflict = (seenVid != null && !seenVid.equals(playing));
                 snapshot = "playing=" + shortVid(playing) + " age=" + (age / 1000) + "s"
                          + " | lastSeen=" + (seenVid == null ? "-" : shortVid(seenVid))
                          + " | 冲突=" + (conflict ? "是" : "否");
                 if (conflict) {
-                    Diag.pickReason = "playingId 与 lastSeen 的 video_id 冲突 → 退回 lastSeen";
+                    // v4.10：冲突时改采信 playingId —— 方向原来反了。
+                    //
+                    // v2.05 的推理是"playingId 可能被预加载污染，冲突就不信它"，
+                    // 但那个推理漏了前提：lastSeen 同样会被预加载渲染刷走
+                    // （v1.37~v1.80 就是被这个真机否掉的）。于是两个候选里，
+                    // 丢掉的是更准的那个。
+                    //
+                    // 46.8.3 真机证据（diag-20260923-181413）：
+                    //   playingId 写入轨迹  ...ks99bueeg → 1.25s 后 ...qc62jrmc0
+                    //   播放器地址          item_id=7679679578402458894 video_id=...qc62jrmc0
+                    //   mdl 代理            k=...qc62jrmc0_bytevc1_720p
+                    // → 真正在播的是 playingId 那条；lastSeen 是预加载的下一条。
+                    //   日志里"冲突=是"选 lastSeen，正是每次作品信息都不对的根因。
+                    //
+                    // 唯一要防的是 v1.11 回归：照片帖不经过播放器，
+                    // playingId 会停在上一条视频。所以冲突时若 playingId 解出的是
+                    // 图集，说明这是照片帖场景，仍退 lastSeen。
+                    boolean hitIsImage = false;
+                    try { hitIsImage = !AwemeModel.images(hit).isEmpty(); } catch (Throwable ignored) { }
+                    if (hitIsImage) {
+                        Diag.pickReason = "冲突且 playingId 为图集（照片帖不经播放器）→ 退回 lastSeen";
+                    } else {
+                        Diag.pickReason = "冲突 → 采信 playingId（" + (age / 1000) + "s 前，非图集）";
+                        snapshot = snapshot + " | 结果=playingId(冲突采信)";
+                        return hit;
+                    }
                 } else {
                     Diag.pickReason = "playingId 命中（" + (age / 1000) + "s 前）";
                     return hit;
@@ -525,6 +569,11 @@ public class AwemeHook {
                 ensureFinder(a);
                 mountDiagBall(a);
                 WatermarkSwap.installOnce(a);   // v1.48 方案 A：有 Context 后才装
+                // v4.11：Application 早已 onCreate，此时读账号才安全
+                if (!acctRefreshed) {
+                    acctRefreshed = true;
+                    com.aplm123.dl.hooks.AccountFeature.refresh(loader);
+                }
             }
         });
     }

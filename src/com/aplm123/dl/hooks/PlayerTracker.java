@@ -48,6 +48,89 @@ final class PlayerTracker {
     };
 
     private static volatile String playingId;
+
+    // ─────────────────────────────────────────────
+    // v4.7-fix：实例级播放绑定
+    //
+    // 见文件头注释。简述：
+    //   引擎实例 -> 它最近被 set 的 videoId（弱引用，避免泄漏）
+    //   play()/start() 触发时，把该实例当前绑定的 id 记为「权威正在播」
+    // ─────────────────────────────────────────────
+
+    /** 引擎实例 -> 最近绑定的 videoId。 */
+    private static final java.util.Map<Object, String> INSTANCE_BIND =
+            java.util.Collections.synchronizedMap(
+                    new java.util.WeakHashMap<Object, String>());
+
+    /** 权威「正在播」的 videoId（由 play()/start() 确认）。 */
+    private static volatile String playingVerifiedId = null;
+
+    /** 权威 id 的确认时刻。 */
+    private static volatile long playingVerifiedAt = 0L;
+
+    /** 权威 id 的确认次数，诊断用。 */
+    private static volatile int verifiedCount = 0;
+
+    /** 诊断：play()/start() 被调用的总次数。 */
+    private static volatile int playSignalCalls = 0;
+
+    /** 诊断：被调用时实例有绑定的次数。 */
+    private static volatile int playSignalBound = 0;
+
+    /** 取权威「正在播」id；超过 maxAgeMs 视为失效返回 null。 */
+    public static String playingVerifiedId(long maxAgeMs) {
+        String id = playingVerifiedId;
+        if (id == null) return null;
+        long at = playingVerifiedAt;
+        if (at <= 0) return null;
+        if (System.currentTimeMillis() - at > maxAgeMs) return null;
+        return id;
+    }
+
+    /** 诊断用：播放信号统计。 */
+    public static String playSignalStatus() {
+        return "调用 " + playSignalCalls + " 次 / 有绑定 " + playSignalBound + " 次 / 确认 " + verifiedCount + " 次";
+    }
+
+    /** 诊断用：权威通道是否可用。 */
+    public static String verifiedStatus() {
+        String id = playingVerifiedId;
+        if (id == null) return "未确认";
+        long age = (System.currentTimeMillis() - playingVerifiedAt) / 1000;
+        return shortOf(id) + " (" + age + "s 前, 共 " + verifiedCount + " 次)";
+    }
+
+    private static String shortOf(String v) {
+        if (v == null) return "-";
+        return v.length() <= 10 ? v : "\u2026" + v.substring(v.length() - 10);
+    }
+
+    /** 记录「某引擎实例最近设置了某 id」。 */
+    private static void bindInstance(Object engine, String id) {
+        if (engine == null || id == null) return;
+        try {
+            INSTANCE_BIND.put(engine, id);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 引擎开始播放：把它绑定的 id 提为权威值。 */
+    private static void markPlaying(Object engine) {
+        playSignalCalls++;
+        try {
+            String id = INSTANCE_BIND.get(engine);
+            if (id != null) playSignalBound++;
+            if (id != null) {
+                playingVerifiedId = id;
+                playingVerifiedAt = System.currentTimeMillis();
+                verifiedCount++;
+                Diag.playingId = id;
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+
     /**
      * playingId 的写入时刻。
      *
@@ -114,6 +197,11 @@ final class PlayerTracker {
         }
         Diag.playerSetters = total;
         Diag.playerMethods = collectMethodNames(cl);
+
+        // v4.7-fix：补挂 play()/start() —— 这两个方法名未被混淆，
+        // 且是「真正起播」的必经点，用来确认哪个视频在播。
+        hookPlaySignals(cl);
+
         return total > 0;
     }
 
@@ -154,6 +242,9 @@ final class PlayerTracker {
                             if (p.args == null || idx >= p.args.length) return;
                             Object v = p.args[idx];
                             if (v instanceof String && looksLikeSource((String) v)) {
+                                // v4.7-fix：同时记录「实例 -> id」绑定，
+                                // 供 play()/start() 时确认真正在播的是哪条。
+                                bindInstance(p.thisObject, (String) v);
                                 record((String) v);
                             }
                         }
@@ -530,4 +621,46 @@ final class PlayerTracker {
         return PLAY_TRACE.dump();
     }
 
+
+    /**
+     * 挂 play()/start()。
+     *
+     * 这两个方法在 TTVideoEngine 里**没有被混淆**（方法体是转发给内部实现的
+     * 两行代码），是「真正开始播放」的可靠信号。
+     *
+     * 预加载下一条时只会 set ID、不会 play —— 所以用它们做判据，
+     * 能从根本上消除「记到最近写入而非正在播」的问题。
+     */
+    private static int hookPlaySignals(ClassLoader cl) {
+        int n = 0;
+        for (String name : ENGINE_CLASSES) {
+            Class<?> engine;
+            try {
+                engine = Class.forName(name, false, cl);
+            } catch (Throwable ignored) {
+                continue;
+            }
+            for (String mName : new String[]{ "play", "start" }) {
+                try {
+                    final java.lang.reflect.Method m =
+                            engine.getDeclaredMethod(mName);
+                    m.setAccessible(true);
+                    XposedBridge.hookMethod(m, new XC_MethodHook() {
+                        @Override protected void beforeHookedMethod(MethodHookParam p) {
+                            markPlaying(p.thisObject);
+                        }
+                    });
+                    n++;
+                } catch (Throwable ignored) {
+                    // 该方法在这个版本不存在，跳过
+                }
+            }
+            if (n > 0) {
+                XposedBridge.log(TAG + ": 播放信号已挂 " + engine.getName() + " -> " + n);
+                Diag.playerMode = Diag.playerMode + " +播放信号";
+            }
+        }
+        if (n == 0) XposedBridge.log(TAG + ": play/start 未找到，权威通道不可用");
+        return n;
+    }
 }

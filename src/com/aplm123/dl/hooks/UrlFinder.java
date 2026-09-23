@@ -1,6 +1,7 @@
 package com.aplm123.dl.hooks;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -47,9 +48,119 @@ public final class UrlFinder {
      * @param preferSmall true 时偏好省流（540p / h264），false 偏好高清（1080p / bytevc1）
      */
     public static String video(Object root, boolean preferSmall) {
+        // 第一优先：按明确字段名取。盲扫会把 music.playUrl 之类的音频地址也扫进来，
+        // 且不清楚哪个字段才是无水印源，所以先按已知字段名精准取。
+        String hit = byFieldName(root, VIDEO_FIELDS);
+        if (hit != null) return hit;
+
         List<Candidate> out = new ArrayList<>();
         scan(root, out, 0, true);
         return best(out, preferSmall);
+    }
+
+    /** 明确的视频源字段名，按优先级排列。 */
+    private static final String[] VIDEO_FIELDS = {
+            "downloadNoWatermarkAddr",   // 无水印下载源，最优
+            "downloadAddr",              // 官方下载源
+            "h264PlayAddr",              // 强制 H.264 播放源
+            "playAddrH264",
+            "originPlayAddr",
+            "playAddrBytevc1",
+            "playAddr",
+    };
+
+    /**
+     * 按字段名从 root（以及它的 video 子对象）里精准取地址。
+     * 取到 UrlModel 后调用其 getUrlList()，兼容未混淆的方法名；
+     * 拿不到就退回读内部 List 字段。
+     */
+    private static String byFieldName(Object root, String[] names) {
+        for (String name : names) {
+            Object found = findField(root, name);
+            if (found == null) continue;
+            String u = urlFromModel(found);
+            if (u != null && looksLikeUrl(u)) return u;
+        }
+        return null;
+    }
+
+    /** 在 root 及其 video / music 之外的一层子对象上按名字找字段。 */
+    private static Object findField(Object root, String name) {
+        Object direct = readField(root, name);
+        if (direct != null) return direct;
+        // 常见容器：root.video、root.music 等
+        for (String holder : new String[]{"video", "Video"}) {
+            Object o = readField(root, holder);
+            if (o == null) continue;
+            Object v = readField(o, name);
+            if (v != null) return v;
+        }
+        return null;
+    }
+
+    private static Object readField(Object obj, String name) {
+        if (obj == null) return null;
+        for (Class<?> c = obj.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+            try {
+                Field f = c.getDeclaredField(name);
+                f.setAccessible(true);
+                return f.get(obj);
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
+    }
+
+    /** 从 UrlModel 取第一个可用地址：优先 getUrlList()，退回内部 List 字段。 */
+    private static String urlFromModel(Object model) {
+        if (model == null) return null;
+        if (model instanceof String) return (String) model;
+
+        // 1) 未混淆的方法名
+        for (String m : new String[]{"getUrlList", "getUrls", "getUrl"}) {
+            try {
+                Method mm = model.getClass().getMethod(m);
+                Object r = mm.invoke(model);
+                if (r instanceof List) {
+                    for (Object o : (List<?>) r) {
+                        if (o instanceof String && looksLikeUrl((String) o)) return (String) o;
+                    }
+                } else if (r instanceof String && looksLikeUrl((String) r)) {
+                    return (String) r;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+
+        // 2) 退回扫内部 List 字段（排除 audio 相关）
+        for (Class<?> c = model.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+            Field[] fs;
+            try {
+                fs = c.getDeclaredFields();
+            } catch (Throwable t) {
+                continue;
+            }
+            for (Field f : fs) {
+                if (f.isSynthetic()) continue;
+                String fn = f.getName().toLowerCase();
+                if (fn.contains("audio")) continue;
+                Object v;
+                try {
+                    f.setAccessible(true);
+                    v = f.get(model);
+                } catch (Throwable t) {
+                    continue;
+                }
+                if (v instanceof List) {
+                    for (Object o : (List<?>) v) {
+                        if (o instanceof String && looksLikeUrl((String) o)) return (String) o;
+                    }
+                } else if (v instanceof String && looksLikeUrl((String) v)) {
+                    return (String) v;
+                }
+            }
+        }
+        return null;
     }
 
     /** 找图片地址（封面除外的第一张）。 */

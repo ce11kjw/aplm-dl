@@ -37,7 +37,7 @@ public final class Diag {
      * PackageInfo（Android 11+ 包可见性限制），只能编译期写死。
      * build.sh 会核对这里与 Manifest 是否一致，不一致直接拒绝出包。
      */
-    public static final String MODULE_VERSION = "4.7";
+    public static final String MODULE_VERSION = "4.11";
     public static final String MODULE_PACKAGE = "com.aplm123.dl";
 
     /** 模块被加载进宿主的时刻，用来判断"这份诊断是本次启动的吗"。 */
@@ -224,12 +224,57 @@ public final class Diag {
         np.put("最近调用链", NetProbe.probeLastStack);
         synchronized (NetProbe.probeLog) {
             int n = NetProbe.probeLog.size();
-            np.put("记录条数", n + " 条（上限 60）");
+            np.put("记录条数", n + " 条（上限 200）");
             for (int i = 0; i < n; i++) {
                 np.put("请求 " + (i + 1), NetProbe.probeLog.get(i));
             }
         }
         section(b, "下载链路探测（v1.78 只观测）", np);
+
+        // v4.9：拷贝循环注入点探测（CopyProbe 只观测）
+        java.util.Map<String, String> cp = new java.util.LinkedHashMap<String, String>();
+        cp.put("钩子安装", com.aplm123.dl.hooks.CopyProbe.install);
+        cp.put("命中次数", com.aplm123.dl.hooks.CopyProbe.calls + " 次");
+        cp.put("输入流类型", com.aplm123.dl.hooks.CopyProbe.lastType);
+        cp.put("流源地址", com.aplm123.dl.hooks.CopyProbe.lastUrl);
+        cp.put("流头 16 字节", com.aplm123.dl.hooks.CopyProbe.lastHead);
+        section(b, "下载拷贝循环探测（v4.9 只观测）", cp);
+
+        // v5.0：在「真正发请求」处换地址（URL#openConnection）
+        java.util.Map<String, String> us = new java.util.LinkedHashMap<String, String>();
+        us.put("钩子安装", com.aplm123.dl.hooks.UrlSwap.installState);
+        us.put("替换开关", com.aplm123.dl.hooks.UrlSwap.enabled ? "开" : "关");
+        us.put("开启的请求", com.aplm123.dl.hooks.UrlSwap.seenOpen + " 次");
+        us.put("视频流请求", com.aplm123.dl.hooks.UrlSwap.seenVideo + " 次");
+        us.put("已替换", com.aplm123.dl.hooks.UrlSwap.swapped + " 次");
+        us.put("最近请求", com.aplm123.dl.hooks.UrlSwap.lastOpen);
+        us.put("替换明细", com.aplm123.dl.hooks.UrlSwap.lastSwapLine);
+        us.put("候选", com.aplm123.dl.hooks.UrlSwap.dumpClean());
+        synchronized (com.aplm123.dl.hooks.UrlSwap.log) {
+            int n = com.aplm123.dl.hooks.UrlSwap.log.size();
+            us.put("记录条数", n + " 条");
+            for (int i = 0; i < n; i++) us.put("事件 " + (i + 1), com.aplm123.dl.hooks.UrlSwap.log.get(i));
+        }
+        section(b, "★ 下载瞬间换地址（v5.0 生效中）", us);
+
+        // v5.1 下载收口换地址
+        java.util.Map<String, String> dg = new java.util.LinkedHashMap<String, String>();
+        dg.put("钩子安装", com.aplm123.dl.hooks.DownloadGate.installState);
+        dg.put("总开关", com.aplm123.dl.hooks.DownloadGate.enabled ? "开" : "关");
+        dg.put("收口开关", com.aplm123.dl.hooks.DownloadGate.p0Enabled ? "开" : "关");
+        dg.put("列表开关", com.aplm123.dl.hooks.DownloadGate.p1Enabled ? "开" : "关");
+        dg.put("收口调用", com.aplm123.dl.hooks.DownloadGate.chooseCalls + " 次");
+        dg.put("其中需换", com.aplm123.dl.hooks.DownloadGate.chooseHit + " 次");
+        dg.put("已改写", com.aplm123.dl.hooks.DownloadGate.chooseSwapped + " 次");
+        dg.put("传入地址", com.aplm123.dl.hooks.DownloadGate.lastChooseIn);
+        dg.put("改写结果", com.aplm123.dl.hooks.DownloadGate.lastChooseOut);
+        dg.put("收口说明", com.aplm123.dl.hooks.DownloadGate.lastChooseNote);
+        dg.put("候选列表", com.aplm123.dl.hooks.DownloadGate.listCalls + " 次");
+        dg.put("列表条数", com.aplm123.dl.hooks.DownloadGate.listItems + " 条");
+        dg.put("列表改写", com.aplm123.dl.hooks.DownloadGate.listSwapped + " 条");
+        dg.put("列表说明", com.aplm123.dl.hooks.DownloadGate.lastListNote);
+        dg.put("无水印源", com.aplm123.dl.hooks.CleanSource.dump());
+        section(b, "★★ 下载收口换地址（v5.1 生效中）", dg);
         section(b, "配置", configRows(ctx));
         section(b, "存储", storageRows(ctx));
         section(b, "结果统计", resultRows(ctx));
@@ -529,6 +574,10 @@ section(b, "作品缓存清单（分辨照片是否入缓存）", cacheRows());
         r.put("getter 调用", getterCalls + " 次");
         r.put("其中反射读 id", idReflects + " 次（应远小于上一行）");
         r.put("播放器 setter 调用", playerCalls + " 次");
+        r.put("无水印探针", PlayerTracker.playSignalStatus().length() > 0 ? WatermarkProbe.status() : WatermarkProbe.status());
+        r.put("无水印条件", WatermarkProbe.detail());
+        r.put("权威播放通道", PlayerTracker.verifiedStatus());
+        r.put("播放信号统计", PlayerTracker.playSignalStatus());
         r.put("最近错误", lastError);
         try {
             r.put("插眼记录", Ward.dao(ctx).count() + " 条");

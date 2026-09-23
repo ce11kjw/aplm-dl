@@ -29,7 +29,9 @@ public final class NetProbe {
     /** 判定“像下载”的关键词。命中其一才记录。 */
     private static final String[] DL_HINTS = {
             "download", "aweme/v1/play", "/video/tos/",
-            "mime_type=video", "watermark"
+            "mime_type=video", "watermark",
+            ".mp4", "video/tos", "tos-alisg", "tos-useast",
+            "ratio=", "v26-web", "aweme/v1/play/"
     };
 
     /** 独立计数，避免与 Diag 既有字段冲突。 */
@@ -40,7 +42,7 @@ public final class NetProbe {
     public static final List<String> probeLog =
             Collections.synchronizedList(new ArrayList<String>());
 
-    private static final int MAX_LOG = 60;
+    private static final int MAX_LOG = 200;
 
     private NetProbe() {}
 
@@ -163,11 +165,11 @@ public final class NetProbe {
         if (!hit) return;
 
         probeRequests++;
-        probeLastUrl = clip(url, 400);
+        probeLastUrl = clip(url, 1600);
         probeLastStack = stack(where);
 
         if (probeLog.size() < MAX_LOG) {
-            probeLog.add(stamp() + " " + probeLastStack + " · " + probeLastUrl);
+            probeLog.add(stamp() + " " + probeLastStack + "\n    → " + url);
         }
     }
 
