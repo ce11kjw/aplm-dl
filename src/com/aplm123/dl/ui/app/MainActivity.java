@@ -202,11 +202,15 @@ public final class MainActivity extends Activity {
     // ===== virtual：背景工厂（4 + 1 = 5 个 ()GradientDrawable + 1 个 (I)GradientDrawable + 1 个 ()StateListDrawable）=====
 
     public GradientDrawable cardBackground() {
-        return rounded(Palette.CARD, dpf(16), null, 0);
+        // v1.57-UI：改玻璃卡面，与 CustomCardView 的三张大卡统一。
+        // 原实现是实心 Palette.CARD —— 两套卡片风格不一致（真机确认：
+        // 功能小卡是深色实心块，大卡是半透明玻璃）。
+        return GlassKit.glassPanel(dpf(16));
     }
 
     public GradientDrawable highlightBackground() {
-        return rounded(Palette.CARD_HI, dpf(16), Integer.valueOf(Palette.ACCENT), dp(1));
+        // 按压/选中态：强调色玻璃 + 更亮棱线
+        return GlassKit.glassPanelAccent(dpf(16));
     }
 
     public GradientDrawable pillBackground() {
@@ -214,11 +218,15 @@ public final class MainActivity extends Activity {
     }
 
     public GradientDrawable dividerBackground() {
+        // 回退：渐变 drawable 在 1px 高度下会被拉伸成粗黑条（真机确认），
+        // 且 dividerLp() 已把高度固定为 dp(1)，这里改回"极淡实线"即可。
         return rounded(Palette.DIVIDER, dpf(1), null, 0);
     }
 
     public GradientDrawable tintedBackground(int color) {
-        return rounded(mix(Palette.CARD, color, 0.25f), dpf(14), Integer.valueOf(color), dp(1));
+        // 半透明染色面（玻璃语言下不用实心块）
+        int fill = GlassKit.withAlpha(color, 0.22f);
+        return rounded(fill, dpf(14), Integer.valueOf(color), dp(1));
     }
 
     public GradientDrawable barBackground(int color) {
@@ -530,7 +538,9 @@ public final class MainActivity extends Activity {
     private View build() {
         rootColumn = new LinearLayout(this);
         rootColumn.setOrientation(LinearLayout.VERTICAL);
-        rootColumn.setBackgroundColor(Palette.BG);
+        // v1.57-UI：改为透明 —— 背景交给下方的 PageGlowView（光晕层）。
+        // 若这里仍是不透明底色，光晕就被完全挡住，玻璃卡片会"浮不起来"。
+        rootColumn.setBackgroundColor(0x00000000);
         rootColumn.setPadding(dp(18), dp(26), dp(18), dp(20));
         rootColumn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { onRootClicked(v); }
@@ -551,9 +561,10 @@ public final class MainActivity extends Activity {
 
         // 状态卡
         statusCard = new CustomCardView(this);
+        // v1.57-UI：玻璃拟态。不再设实心底色与投影 ——
+        // CustomCardView.setRadius() 内部会装配半透明渐变 + 棱线 + 顶边高光。
+        // 投影改由渐变层次表达（厚投影会显"塑料"，破坏玻璃感）。
         statusCard.setRadius(dpf(16));
-        statusCard.setCardBackgroundColor(Palette.CARD);
-        statusCard.setCardElevation(dpf(2));
         // CardView 默认 preventCornerOverlap=true，会按 (1-cos45°)×radius ≈ 4.7dp 给内容
         // 额外加一层 padding。三张卡都关掉，卡内缩进就只由 pad 决定，不再叠加隐形量。
         statusCard.setPreventCornerOverlap(false);
@@ -590,9 +601,10 @@ public final class MainActivity extends Activity {
 
         // 开关卡
         switchCard = new CustomCardView(this);
+        // v1.57-UI：玻璃拟态。不再设实心底色与投影 ——
+        // CustomCardView.setRadius() 内部会装配半透明渐变 + 棱线 + 顶边高光。
+        // 投影改由渐变层次表达（厚投影会显"塑料"，破坏玻璃感）。
         switchCard.setRadius(dpf(16));
-        switchCard.setCardBackgroundColor(Palette.CARD);
-        switchCard.setCardElevation(dpf(2));
         switchCard.setPreventCornerOverlap(false);
         switchCard.setUseCompatPadding(false);
         switchColumn = new LinearLayout(this);
@@ -604,6 +616,18 @@ public final class MainActivity extends Activity {
         switchRow.addView(makeTitle(this, "分享面板保存按钮", false, 15),
                 new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         masterSwitch = new Switch(this);
+        // v1.57-UI：把系统默认紫色开关染成主色，与整体配色统一
+        try {
+            android.content.res.ColorStateList on =
+                    android.content.res.ColorStateList.valueOf(Palette.ACCENT);
+            android.content.res.ColorStateList off =
+                    android.content.res.ColorStateList.valueOf(0xff2a3441);
+            masterSwitch.setThumbTintList(on);
+            masterSwitch.setTrackTintList(
+                    new android.content.res.ColorStateList(
+                            new int[][]{ {android.R.attr.state_checked}, {}},
+                            new int[]{ GlassKit.withAlpha(Palette.ACCENT, 0.45f), 0xff2a3441 }));
+        } catch (Throwable ignored) { }
         masterSwitch.setChecked(isMasterEnabled());
         masterSwitch.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -633,9 +657,10 @@ public final class MainActivity extends Activity {
 
         // 功能列表卡
         listCard = new CustomCardView(this);
+        // v1.57-UI：玻璃拟态。不再设实心底色与投影 ——
+        // CustomCardView.setRadius() 内部会装配半透明渐变 + 棱线 + 顶边高光。
+        // 投影改由渐变层次表达（厚投影会显"塑料"，破坏玻璃感）。
         listCard.setRadius(dpf(16));
-        listCard.setCardBackgroundColor(Palette.CARD);
-        listCard.setCardElevation(dpf(2));
         listCard.setPreventCornerOverlap(false);
         listCard.setUseCompatPadding(false);
         listColumn = new LinearLayout(this);
@@ -669,7 +694,20 @@ public final class MainActivity extends Activity {
         scroll.addView(rootColumn, new ScrollView.LayoutParams(
                 ScrollView.LayoutParams.MATCH_PARENT,
                 ScrollView.LayoutParams.WRAP_CONTENT));
-        return scroll;
+
+        // v1.57-UI：玻璃拟态的底座 —— 先铺光晕，再叠内容。
+        //
+        // 为什么不直接给 rootColumn 加背景：ScrollView 只画一个孩子，
+        // 且滚动时背景不跟着走。光晕必须在**滚动层之下**固定不动，
+        // 卡片滑过时才像"浮在光上"。所以用 FrameLayout 分两层。
+        FrameLayout stage = new FrameLayout(this);
+        stage.addView(new PageGlowView(this), new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+        stage.addView(scroll, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+        return stage;
     }
 
     /**

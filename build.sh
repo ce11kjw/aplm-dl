@@ -14,7 +14,7 @@ fi
 [ -f "$STORE_FILE" ] || { echo "签名未配置：keystore 不存在: $STORE_FILE" >&2; exit 1; }
 
 SDK=/opt/android-sdk
-BT=$SDK/build-tools/34.0.0
+BT=$SDK/build-tools/36.0.0
 PLATFORM=$SDK/platforms/android-34/android.jar
 cd /opt/aplm-dl
 OUT=out
