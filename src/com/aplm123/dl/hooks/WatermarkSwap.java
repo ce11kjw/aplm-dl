@@ -40,17 +40,6 @@ public final class WatermarkSwap {
     /** 干净地址表：对象键 → 完整地址。跟着当前作品重建。 */
     private static final Map<String, String> CLEAN = new HashMap<>();
     private static WeakReference<Object> cleanOwner;
-    /**
-     * v2.05：上次建表所用作品的 video_id。
-     *
-     * 原来只比对象同一性（cleanOwner.get() == cur）。首次建表若发生在
-     * "抖音刚启动、两个信号都还没修正"的瞬间，会把错地址固化进
-     * VIDEO_CLEAN；而那个对象引用一直不变，导致之后再也不会重建 ——
-     * 用户点原生下载拿到的就是那批错地址（现象：下到"下一条"）。
-     *
-     * 改比 video_id：作品真的换了就重建，跟对象引用是否同一个无关。
-     */
-    private static volatile String cleanOwnerVid;
 
     /**
      * v1.49：okhttp 被重打包（真机 ClassNotFoundError），改 URL 这条路走不通。
@@ -79,11 +68,6 @@ public final class WatermarkSwap {
     /** v1.51：行类型（图片 / 视频）—— 覆写来源与匹配方式都按它分流。 */
     private static final java.util.HashMap<String, String> KIND =
             new java.util.HashMap<>();
-    /**
-     * v4.10 rows already overwritten.
-     */
-    private static final java.util.HashSet<String> CLEANED =
-            new java.util.HashSet<>();
     /** 一批里已用掉的干净地址下标，防两张映射到同一张。 */
     private static final java.util.HashSet<Integer> USED = new java.util.HashSet<>();
     /** 干净字节缓存：同一批多次匹配不重复下载。 */
@@ -92,15 +76,6 @@ public final class WatermarkSwap {
     /** 地址 → 感知哈希。同一批内复用。 */
     private static final java.util.HashMap<String, Long> HASHES =
             new java.util.HashMap<>();
-    /**
-     * 上次建表时「权威播放通道」确认的 video_id。
-     *
-     * 权威 id 变了说明用户确实换了视频 —— 即使 sameWork 判定为真，
-     * 也必须重建干净表，否则会沿用上一条的干净地址，
-     * 表现为「水印时有时无」。
-     */
-    private static volatile String lastVerifiedVid = null;
-
     /** 当前作品的干净视频地址（一条作品只有一个视频，直接对）。 */
     private static volatile String VIDEO_CLEAN;
     /** v1.56：Video 上所有能解出的视频地址，按可能性排序。 */
@@ -239,9 +214,6 @@ public final class WatermarkSwap {
             USED.clear();
             FETCHED.clear();
             HASHES.clear();
-            PENDING.clear();
-            KIND.clear();
-            CLEANED.clear();
             rebuildIfNeeded();
         }
         lastInsertAt = now;
@@ -334,13 +306,12 @@ public final class WatermarkSwap {
         Object res = p.getResult();
         if (!(res instanceof java.io.OutputStream)) return;
         String kind = KIND.get(rowKey);
-        boolean needSwap = !CLEANED.contains(rowKey);
-        if (needSwap) CLEANED.add(rowKey);
-        // v4.10: 持续登记，不再摘除。同一行宿主可能开多次流，
-        // 摘除会让第 2、3 次裸写带水印数据盖掉干净文件。
-        // 是否真覆写由 CLEANED 决定（首次写，后续只拦不写）。
+        // 一次性：包装即摘除登记，防它重复开流导致重复覆写，
+        // 也防我们覆写时那次 openOutputStream 再命中这张表。
+        PENDING.remove(rowKey);
+        KIND.remove(rowKey);
         p.setResult(new SwapStream((java.io.OutputStream) res, uri, idx,
-                kind == null ? "image" : kind, needSwap));
+                kind == null ? "image" : kind));
     }
 
     /** v1.50：它可能根本不用 openOutputStream，而是拿 fd 自己写。这条用来证实。 */
@@ -355,19 +326,16 @@ public final class WatermarkSwap {
         private final android.net.Uri uri;
         private final int idx;
         private final String kind;
-        private final boolean swap;
         private boolean done;
         /** 它写进来的字节（带水印那份）—— 解尺寸用来挑对应的干净图。 */
         private final java.io.ByteArrayOutputStream cap = new java.io.ByteArrayOutputStream();
         private boolean capped = true;
 
-        SwapStream(java.io.OutputStream out, android.net.Uri uri, int idx,
-                   String kind, boolean swap) {
+        SwapStream(java.io.OutputStream out, android.net.Uri uri, int idx, String kind) {
             super(out);
             this.uri = uri;
             this.idx = idx;
             this.kind = kind;
-            this.swap = swap;
             // 视频不做尺寸匹配（一条作品只有一个视频），没必要在内存里留几十 MB
             if ("video".equals(kind)) capped = false;
         }
@@ -387,7 +355,6 @@ public final class WatermarkSwap {
             out.close();
             if (done) return;
             done = true;
-            if (!swap) return;
             try {
                 overwrite(uri, idx, kind, capped ? cap.toByteArray() : null);
             } catch (Throwable t) { lastFail = t.toString(); }
@@ -518,25 +485,13 @@ public final class WatermarkSwap {
         return null;
     }
 
-    /** 最近一次 fetchClean 失败的原因，写进诊断报告。 */
-    static volatile String cleanErr = "-";
-
     private static byte[] fetchClean(String url) {
         byte[] b = FETCHED.get(url);
         if (b != null) return b;
         try {
             b = com.aplm123.dl.util.Media.fetch(url, Hosts.current().referer);
             if (b != null) FETCHED.put(url, b);
-        } catch (Throwable t) {
-            // v1.96：原来这里直接 return null，异常被完全吞掉 ——
-            // 日志只有「取干净字节失败」，看不到是 403 还是超时还是别的。
-            // 而这条失败直接导致水印没被覆写掉。先把原因记下来。
-            cleanErr = t.getClass().getSimpleName()
-                    + (t.getMessage() == null ? "" : ": " + t.getMessage());
-            XposedBridge.log(TAG + ": fetchClean failed " + cleanErr
-                    + " url=" + cut(url));
-            return null;
-        }
+        } catch (Throwable t) { return null; }
         return b;
     }
 
@@ -684,13 +639,6 @@ public final class WatermarkSwap {
     private static volatile int curImages;
     private static final StringBuilder SKIP_LOG = new StringBuilder();
 
-    /** 诊断计数：rebuild 被调用次数 / 因 cur 为空退出 / 因同对象提前返回。 */
-    static volatile int RB_CALLS, RB_NULL, RB_SAME, RB_DONE;
-    /** 因权威 id 变化而强制重建的次数。 */
-    static volatile int RB_FORCED;
-    /** 最近一次 rebuild 拿到的 awemeId，用于对比 AwemeHook 侧。 */
-    static volatile String RB_LAST_ID = "-";
-
     private static synchronized void rebuildIfNeeded() { rebuild(false); }
 
     /**
@@ -703,83 +651,12 @@ public final class WatermarkSwap {
      * 现在：图集为空就保留上一批的地址表，只刷新视频地址。
      */
     private static synchronized void rebuild(boolean force) {
-        RB_CALLS++;
         Object cur = AwemeHook.currentForSwap();
-        if (cur == null) {
-            RB_NULL++;
-            return;
-        }
-        // v1.84：跳过判据加「地址表非空」条件。
-        //
-        // 原判据只看对象是否同一个。v1.83 之前 pickCurrent 返回的对象在刷
-        // 视频时频繁变化，所以这条跳过很少生效，掩盖了问题；v1.83 让返回值
-        // 稳定后，它变成永久跳过 —— 若首次重建没填成功（那一刻 TOUCH 表
-        // 尚未更新，解析出的对象取不到地址），之后每次都直接 return，
-        // 干净表永远是 0 项，覆写永不发生 = 水印回来。
-        //
-        // 表空时强制重建：保留「对象没变就不重做反射」的优化，
-        // 又不会卡在空表上。
-        boolean tableEmpty = (VIDEO_CLEAN == null) && CLEAN.isEmpty();
-        // v2.05：跳过判据从"对象同一性"改为"video_id 同一性"。
-        //
-        // 原判据只看 cleanOwner.get() == cur。若首次建表发生在抖音刚启动、
-        // 信号尚未稳定的瞬间（用户可能不到 5 秒就点下载），错地址会被
-        // 固化，而对象引用一直不变 → tableEmpty 已为 false → 之后永不
-        // 重建，用户下到的永远是那批错地址。
-        //
-        // 比 video_id 则不受此影响：作品换了就重建。curVid 取不到时
-        // 退回旧行为（比对象），避免因为解不出 id 而反复做无用的反射。
-        String curVid = AwemeModel.videoId(cur);
-        boolean sameWork = (curVid != null && curVid.equals(cleanOwnerVid))
-                        || (curVid == null && cleanOwner != null && cleanOwner.get() == cur);
-
-        // v4.7-fix：权威播放通道变了就强制重建（修「水印时有时无」）。
-        //
-        // sameWork 依赖对象引用 / video_id，两者都可能停在旧值（预加载污染）。
-        // 权威 id 来自 TTVideoEngine.play()/start()，只有真的起播才写，可信。
-        String verified = PlayerTracker.playingVerifiedId(10000L);
-        boolean verifiedChanged = (verified != null)
-                && (lastVerifiedVid == null || !verified.equals(lastVerifiedVid));
-        if (verifiedChanged) {
-            lastVerifiedVid = verified;
-            RB_FORCED++;
-        }
-
-        if (!force && !tableEmpty && sameWork && !verifiedChanged) {
-            RB_SAME++;
-            return;
-        }
-        RB_DONE++;
-        try {
-            RB_LAST_ID = String.valueOf(AwemeModel.awemeId(cur));
-        } catch (Throwable ignored) { }
+        if (cur == null) return;
+        if (!force && cleanOwner != null && cleanOwner.get() == cur) return;
         cleanOwner = new WeakReference<>(cur);
-        cleanOwnerVid = curVid;
         try {
-            // v1.97：图集场景下 pickCurrent 可能给出上一条视频。
-            //
-            // 照片帖不经过播放器，PlayerTracker.playingId 恒指向「上一条视频」，
-            // 于是 rebuild 拿到的是视频作品，images() 返回空，CLEAN 表建不起来，
-            // 照片覆写时查表得「表 0 项」而全部跳过 —— 真机表现为照片带水印
-            // （视频不受影响：它走 VIDEO_CLEAN，不依赖 CLEAN 表）。
-            //
-            // 这里改为：先看 cur 有没有图集；没有则在缓存里找「有图集且最近
-            // 被触碰」的那条。与 v1.95 修 mostActiveId 的思路一致 ——
-            // 用真实特征筛选，而不是靠单一猜测。
             List<AwemeModel.Item> items = AwemeModel.images(cur);
-            if (items.isEmpty()) {
-                Object imgAweme = AwemeHook.recentImageAweme();
-                if (imgAweme != null && imgAweme != cur) {
-                    items = AwemeModel.images(imgAweme);
-                    if (!items.isEmpty()) {
-                        cur = imgAweme;                       // 后续按它取视频与 id
-                        cleanOwner = new WeakReference<>(cur);
-                        try { cleanOwnerVid = AwemeModel.videoId(cur); } catch (Throwable ignored) { }
-                        try { RB_LAST_ID = String.valueOf(AwemeModel.awemeId(cur)); }
-                        catch (Throwable ignored) { }
-                    }
-                }
-            }
             curImages = items.size();
             try { curVid = String.valueOf(AwemeModel.videoId(cur)); } catch (Throwable ignored) { }
             if (curImages > 0) {
@@ -805,13 +682,6 @@ public final class WatermarkSwap {
                 VIDEO_CLEAN = null;
                 videoNote = "不合格，跳过视频覆写：" + cut(v);
             }
-            // v5.0：把全部候选交给 UrlSwap —— 宿主下载走的是它自己选的档位，
-            // 只有拿全部候选才能在「真正发请求」时对上号。
-            try {
-                java.util.List<String> all = new java.util.ArrayList<String>(VIDEO_CANDS);
-                if (looksLikeVideoUrl(v) && !all.contains(v)) all.add(0, v);
-                com.aplm123.dl.hooks.UrlSwap.registerAll(all);
-            } catch (Throwable ignored) { }
             String vk = objKey(v);
             if (v != null && vk != null) CLEAN.put(vk, v);
         } catch (Throwable t) {
@@ -830,24 +700,9 @@ public final class WatermarkSwap {
         r.put("待覆写目标", targets + " 个（累计登记 " + registered + "）");
         r.put("视频地址来源", com.aplm123.dl.hooks.AwemeModel.videoFrom);
         r.put("已覆写", swapped + " 次");
-        r.put("fetchClean 失败原因", cleanErr);
         r.put("跳过", skipped + " 次 · " + lastFail);
         r.put("跳过明细", SKIP_LOG.length() == 0 ? "（无）" : SKIP_LOG.toString());
         r.put("当前作品", curVid + " 图集 " + curImages + " 张");
-        // rebuild 诊断：分辨「从未调用 / cur 为空 / 同对象跳过」三种情况。
-        // v1.83 真机出现「干净表 0 项」但 AwemeHook 侧能正常取当前作品，
-        // 必须靠这三个计数区分是重建没跑，还是拿到了错对象。
-        r.put("rebuild 诊断", "调用 " + RB_CALLS + " / cur空 " + RB_NULL
-                + " / 同对象 " + RB_SAME + " / 实际重建 " + RB_DONE
-                + " / 权威强制 " + RB_FORCED);
-        r.put("rebuild 最近 id", RB_LAST_ID);
-        r.put("建表所用 vid", AwemeHook.shortVid(cleanOwnerVid));
-        r.put("判据快照", AwemeHook.snapshot == null ? "-" : AwemeHook.snapshot);
-        try {
-            r.put("AwemeHook 侧 id", AwemeHook.currentAwemeId());
-        } catch (Throwable t) {
-            r.put("AwemeHook 侧 id", "读取失败");
-        }
         r.put("最近成功", lastOk);
         r.put("有序干净表", ORDERED.size() + " 项");
         r.put("匹配方式", lastMatch);
@@ -862,17 +717,4 @@ public final class WatermarkSwap {
         }
         return r;
     }
-    // ---- Compat shims for v1.58+ diagnostics ----
-    public static String swOnText() { return enabled ? "开" : "关"; }
-    public static String candSrcText() { return candSrc; }
-    public static String lastOkText() { return lastOk; }
-    public static String lastCompare() {
-        if (lastOurs <= 0 || lastHost <= 0) return "（还没有可对照的覆写）";
-        double ratio = (double) lastHost / (double) lastOurs;
-        return "宿主 " + lastHost + "B / 我们 " + lastOurs + "B";
-    }
-    // v1.57 核心字段兼容(供诊断读取):
-    public static volatile long lastHost, lastOurs;
-    public static volatile String candSrc = "-";
-
 }

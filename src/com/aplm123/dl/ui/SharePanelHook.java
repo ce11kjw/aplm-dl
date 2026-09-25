@@ -74,17 +74,6 @@ public final class SharePanelHook {
     private static final WeakHashMap<View, Boolean> DONE = new WeakHashMap<>();
 
     /**
-     * 已成功注入过的窗口根。
-     *
-     * 与 DONE 的区别：DONE 记录「检查过」，本表记录「注入成功」。
-     * hook 阶段只能查本表 —— DONE 是 inspect 成功后才有值，
-     * 在 hook 里查会永远为空，把首次挂载也挡掉，面板就识别不出来。
-     */
-    private static final java.util.Set<View> INJECTED =
-            java.util.Collections.newSetFromMap(
-                    new WeakHashMap<View, Boolean>());
-
-    /**
      * 面板配色。两套——
      * 拖到底部的分享面板在亮色与深色主题下背景差很大，
      * 写死近黑色文字在深色面板上基本看不见。运行时采样背景后选。
@@ -103,34 +92,8 @@ public final class SharePanelHook {
         installed = true;
         XposedBridge.hookAllMethods(View.class, "onAttachedToWindow", new XC_MethodHook() {
             @Override protected void afterHookedMethod(MethodHookParam param) {
-                // v1.94：修正 v1.92 的过滤层级 —— 回归修复。
-                //
-                // v1.92 把尺寸与可见性判断也提到 hook 回调里，结果分享面板
-                // 再也不被识别（真机日志：检测 811 次、命中 0 次）。
-                // 原因：onAttachedToWindow 触发时 View 刚挂载、尚未测量布局，
-                // getWidth()/getHeight() 必为 0、isShown() 常为 false，
-                // 于是所有候选（含真正的面板）都被挡掉。
-                //
-                // 这三条判断在 v1.92 之前本来就在 inspect() 里 —— 那里是
-                // post 之后、布局已完成，所以是对的。我前移时忽略了时序。
-                //
-                // 现在只保留可安全同步判断的两层：
-                //   L1 类型       —— 与布局无关
-                //   L2 已注入过   —— 与布局无关
-                // 尺寸/可见性/子视图数量移回 inspect()（它原本就在那里）。
-
-                // L1 类型：只关心容器
                 if (!(param.thisObject instanceof ViewGroup)) return;
                 final ViewGroup group = (ViewGroup) param.thisObject;
-
-                // L2 已注入过的窗口根直接丢（用 INJECTED，不能用 DONE：
-                // DONE 在注入成功后才有值，hook 阶段查它永远为空，
-                // 会把首次挂载也挡掉）
-                try {
-                    View r = group.getRootView();
-                    if (r != null && INJECTED.contains(r)) return;
-                } catch (Throwable ignored) { }
-
                 // 面板内容常常是异步填充的，attach 当时子树还是空的，
                 // 所以立刻查一次 + 延迟再查一次。
                 MAIN.post(new Runnable() {
@@ -157,51 +120,18 @@ public final class SharePanelHook {
         if (!isSharePanel(group)) return;
         Diag.panelMatched(group.getClass().getName());
 
-        // v1.89：记下面板窗口根，供原生下载路径挂进度球。
-        // 原生保存按钮不经过注入格子的 onClick，拿不到 ballAnchor，
-        // 只能在这里预先记下；否则球会挂到被面板压住的 DecorView 上。
         try {
-            View pr = group.getRootView();
-            if (pr != null) {
-                AwemeHook.panelAnchor =
-                        new java.lang.ref.WeakReference<View>(pr);
-            }
-        } catch (Throwable ignored) { }
-
-        // v1.83：记录面板打开时刻，供 AwemeHook.pickCurrent 做时间窗过滤。
-        // 放在这里（而非注入之后）：inspect 会跑两次，DONE 判定才是
-        // 「首次识别」的唯一时机，记早了会把窗口推到渲染之后。
-        synchronized (DONE) {
-            if (root == null || !DONE.containsKey(root)) {
-                AwemeHook.markPanelOpen();
-            }
-        }
-
-        try {
-            // v1.63 回到 v1.57 的结构：不注入下载格、不接管原生按钮 ——
-            // 用户实测那版图片与视频都干净。这里只检测那一行在不在（写进诊断），
-            // 保存本身完全交给 TikTok，由后台覆写换字节。
+            // v1.57：不再接管原生下载按钮 —— 原生下载 + 后台覆写已经是无水印，
+            // 接管反而把用户引回我们自己的下载路径（我们的视频地址实测带水印）。
+            // 这里只检测它在不在，写进诊断：作者关闭下载权限时那一行会消失，
+            // 那时日志会显示"缺失"，v1.59 的翻标志位就是为它准备的。
             boolean has = hasNativeDownload(group);
             Diag.nativeDownload = has ? "有（走原生，我们覆写）"
                     : "缺失（作者关了下载权限）";
 
-            View saveRow = createSaveRow(group);
-            addRow(group, saveRow);
-            // 面板销毁时清掉时间窗，避免它漂到面板关闭后的其他作品。
-            if (saveRow != null) {
-                saveRow.addOnAttachStateChangeListener(
-                        new View.OnAttachStateChangeListener() {
-                    @Override public void onViewAttachedToWindow(View v) { }
-                    @Override public void onViewDetachedFromWindow(View v) {
-                        AwemeHook.clearSnapshot();
-                    }
-                });
-            }
+            addRow(group, createSaveRow(group));
             synchronized (DONE) {
-                if (root != null) {
-                    DONE.put(root, Boolean.TRUE);
-                    INJECTED.add(root);      // 供 hook 阶段的 L3 过滤
-                }
+                if (root != null) DONE.put(root, Boolean.TRUE);
             }
             Diag.rowInjected();
             XposedBridge.log(TAG + ": save row added to " + group.getClass().getName());
@@ -466,12 +396,7 @@ public final class SharePanelHook {
         "下载", "Save video", "保存至相册", "保存本地",
     };
 
-    /**
-     * 接管原生下载按钮：文本命中的 TextView → 沿 parent 链找最近可点击容器
-     * → 换 onClick。真机日志证实下载项文字在 TuxTextView 里、可点击在外层容器，
-     * 所以必须向上找，不能只判 TextView 自身 clickable。
-     */
-    /** 面板里有没有原生下载那一行（只找，不动它的点击）。 */
+    /** 面板里有没有原生下载那一行（只找，不再换它的点击）。 */
     private static boolean hasNativeDownload(ViewGroup root) {
         boolean[] hit = {false};
         scanDownload(root, hit, 0);
@@ -574,7 +499,6 @@ public final class SharePanelHook {
             cell.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     AwemeHook.ballAnchor = v;      // 进度球挂进本面板所在窗口
-                    AwemeHook.triggerView = v;     // v2.03：卡片从本格子长出来
                     try { act.run(); } catch (Throwable ignored) { }
                 }
             });
@@ -641,13 +565,12 @@ public final class SharePanelHook {
             "运行诊断",
             Settings.preferSmall(ctx) ? "画质：省流（点击切高清）" : "画质：高清（点击切省流）",
             "保存背景音乐",
-            Settings.diagBall(ctx) ? "下载时显示悬浮球：开（点击关）"
-                                   : "下载时显示悬浮球：关（点击开）",
+            Settings.diagBall(ctx) ? "诊断悬浮球：开（点击关）" : "诊断悬浮球：关（点击开）",
             "按钮位置：" + Config.rowPositionText(Config.rowPosition(ctx)) + "（点击切换）",
             "复制诊断到剪贴板",
         };
         try {
-            new AlertDialog.Builder(Motion.dialogTheme(ctx))
+            new AlertDialog.Builder(ctx)
                 .setTitle("aplm下载")
                 .setItems(items, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {

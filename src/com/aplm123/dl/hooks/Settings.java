@@ -57,16 +57,11 @@ public final class Settings {
     }
 
     /**
-     * 下载时是否挂悬浮球。默认开。
+     * 诊断悬浮球。默认开。
      *
-     * v1.88 语义变更：原来控制「诊断球常显」，但球已改为由下载状态驱动
-     * （下载中出现、结束即收起），旧语义失效。现接到「下载期是否挂球」：
-     *   开 = 下载时挂球，可点开进度卡片；
-     *   关 = 下载时也不挂球，只看保存完成的 toast。
-     *
-     * 历史注记（保留以免重蹈）：曾用悬浮球解决「诊断入口自身依赖被诊断
-     * 对象」的死锁 —— 面板没匹配上时那行长按也进不去。诊断入口现在仍在
-     * 分享面板长按与独立 App 设置页，不再依赖常显的球。
+     * 为什么默认开：诊断原先只能从分享面板那行长按进入，而“面板没匹配上、
+     * 那行根本没出现”恰好是最需要看诊断的场景 —— 入口自身依赖被诊断的对象，
+     * 构成死锁。悬浮球挂在 DecorView 上，不依赖任何宿主容器匹配。
      */
     public static boolean diagBall(Context ctx) {
         SharedPreferences p = of(ctx);
@@ -76,12 +71,9 @@ public final class Settings {
     /** 切换诊断悬浮球，返回切换后的值。 */
     public static boolean toggleDiagBall(Context ctx) {
         SharedPreferences p = of(ctx);
-        // v1.85：p 为空时原来直接 return true（既不写入也不翻转），
-        // 表现为「开关点不动」。这里改为仍返回翻转后的值，让 UI 至少
-        // 反映用户意图；写入失败的问题由 of() 的兜底路径解决。
-        boolean cur = (p == null) || p.getBoolean(KEY_DIAG_BALL, true);
-        boolean next = !cur;
-        if (p != null) p.edit().putBoolean(KEY_DIAG_BALL, next).apply();
+        if (p == null) return true;
+        boolean next = !p.getBoolean(KEY_DIAG_BALL, true);
+        p.edit().putBoolean(KEY_DIAG_BALL, next).apply();
         return next;
     }
 }

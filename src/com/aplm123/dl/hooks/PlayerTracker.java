@@ -48,89 +48,6 @@ final class PlayerTracker {
     };
 
     private static volatile String playingId;
-
-    // ─────────────────────────────────────────────
-    // v4.7-fix：实例级播放绑定
-    //
-    // 见文件头注释。简述：
-    //   引擎实例 -> 它最近被 set 的 videoId（弱引用，避免泄漏）
-    //   play()/start() 触发时，把该实例当前绑定的 id 记为「权威正在播」
-    // ─────────────────────────────────────────────
-
-    /** 引擎实例 -> 最近绑定的 videoId。 */
-    private static final java.util.Map<Object, String> INSTANCE_BIND =
-            java.util.Collections.synchronizedMap(
-                    new java.util.WeakHashMap<Object, String>());
-
-    /** 权威「正在播」的 videoId（由 play()/start() 确认）。 */
-    private static volatile String playingVerifiedId = null;
-
-    /** 权威 id 的确认时刻。 */
-    private static volatile long playingVerifiedAt = 0L;
-
-    /** 权威 id 的确认次数，诊断用。 */
-    private static volatile int verifiedCount = 0;
-
-    /** 诊断：play()/start() 被调用的总次数。 */
-    private static volatile int playSignalCalls = 0;
-
-    /** 诊断：被调用时实例有绑定的次数。 */
-    private static volatile int playSignalBound = 0;
-
-    /** 取权威「正在播」id；超过 maxAgeMs 视为失效返回 null。 */
-    public static String playingVerifiedId(long maxAgeMs) {
-        String id = playingVerifiedId;
-        if (id == null) return null;
-        long at = playingVerifiedAt;
-        if (at <= 0) return null;
-        if (System.currentTimeMillis() - at > maxAgeMs) return null;
-        return id;
-    }
-
-    /** 诊断用：播放信号统计。 */
-    public static String playSignalStatus() {
-        return "调用 " + playSignalCalls + " 次 / 有绑定 " + playSignalBound + " 次 / 确认 " + verifiedCount + " 次";
-    }
-
-    /** 诊断用：权威通道是否可用。 */
-    public static String verifiedStatus() {
-        String id = playingVerifiedId;
-        if (id == null) return "未确认";
-        long age = (System.currentTimeMillis() - playingVerifiedAt) / 1000;
-        return shortOf(id) + " (" + age + "s 前, 共 " + verifiedCount + " 次)";
-    }
-
-    private static String shortOf(String v) {
-        if (v == null) return "-";
-        return v.length() <= 10 ? v : "\u2026" + v.substring(v.length() - 10);
-    }
-
-    /** 记录「某引擎实例最近设置了某 id」。 */
-    private static void bindInstance(Object engine, String id) {
-        if (engine == null || id == null) return;
-        try {
-            INSTANCE_BIND.put(engine, id);
-        } catch (Throwable ignored) {
-        }
-    }
-
-    /** 引擎开始播放：把它绑定的 id 提为权威值。 */
-    private static void markPlaying(Object engine) {
-        playSignalCalls++;
-        try {
-            String id = INSTANCE_BIND.get(engine);
-            if (id != null) playSignalBound++;
-            if (id != null) {
-                playingVerifiedId = id;
-                playingVerifiedAt = System.currentTimeMillis();
-                verifiedCount++;
-                Diag.playingId = id;
-            }
-        } catch (Throwable ignored) {
-        }
-    }
-
-
     /**
      * playingId 的写入时刻。
      *
@@ -150,10 +67,6 @@ final class PlayerTracker {
     private static volatile List<String> playingCdnUrls = Collections.emptyList();
     /** dump 只做一次，否则每次注入都刷日志。 */
     private static volatile boolean dumped;
-    /** 上一次 playingId 写入的时刻，算间隔用。 */
-    private static volatile long lastWriteAt;
-    /** 最近 24 次 playingId 写入轨迹，诊断用。 */
-    private static final Trace PLAY_TRACE = new Trace();
 
     /** @return 是否成功装上 hook */
     static boolean install(ClassLoader cl) {
@@ -197,11 +110,6 @@ final class PlayerTracker {
         }
         Diag.playerSetters = total;
         Diag.playerMethods = collectMethodNames(cl);
-
-        // v4.7-fix：补挂 play()/start() —— 这两个方法名未被混淆，
-        // 且是「真正起播」的必经点，用来确认哪个视频在播。
-        hookPlaySignals(cl);
-
         return total > 0;
     }
 
@@ -242,9 +150,6 @@ final class PlayerTracker {
                             if (p.args == null || idx >= p.args.length) return;
                             Object v = p.args[idx];
                             if (v instanceof String && looksLikeSource((String) v)) {
-                                // v4.7-fix：同时记录「实例 -> id」绑定，
-                                // 供 play()/start() 时确认真正在播的是哪条。
-                                bindInstance(p.thisObject, (String) v);
                                 record((String) v);
                             }
                         }
@@ -423,7 +328,9 @@ final class PlayerTracker {
             }
             String id = UrlUtil.mdlVideoId(arg);
             if (id != null) {
-                setPlayingId(id, "mdl");
+                playingId = id;
+                playingAt = System.currentTimeMillis();
+                Diag.playingId = id;
             }
             return;
         }
@@ -431,143 +338,10 @@ final class PlayerTracker {
         String id = arg.startsWith("http") ? UrlUtil.videoIdFrom(arg) : arg;
         if (arg.startsWith("http")) playingUrl = arg;
         if (id != null && !id.isEmpty()) {
-            setPlayingId(id, arg.startsWith("http") ? "url" : "raw");
+            playingId = id;
+            playingAt = System.currentTimeMillis();
+            Diag.playingId = id;
         }
-    }
-
-    /**
-     * 统一的 playingId 写入口：校验 + 轨迹 + 触碰累计。
-     *
-     * v1.91 加两道：
-     *   1. 形状校验 —— 真机日志出现过 [mdl] 7669539365831461639（纯数字），
-     *      是 item_id 被当成 videoId。不校验就会污染判据。
-     *   2. 触碰累计 —— 记录每个 id 被写入的次数与最近时刻，供
-     *      mostActiveId() 区分「正在播」与「预加载扫过」。
-     */
-    private static void setPlayingId(String id, String src) {
-        if (!UrlUtil.looksLikeVideoId(id)) {
-            // 非法 id 不进 playingId，但留轨迹便于事后排查
-            PLAY_TRACE.add(System.currentTimeMillis(), -2, src + "!非法", String.valueOf(id));
-            return;
-        }
-        long now = System.currentTimeMillis();
-        long gap = (playingAt == 0) ? -1 : (now - lastWriteAt);
-        lastWriteAt = now;
-        playingId = id;
-        playingAt = now;
-        Diag.playingId = id;
-
-        synchronized (TOUCH_COUNT) {
-            Integer c = TOUCH_COUNT.get(id);
-            TOUCH_COUNT.put(id, (c == null ? 0 : c) + 1);
-            TOUCH_LAST.put(id, now);
-            // 限制规模，避免长时间运行后无限增长
-            if (TOUCH_COUNT.size() > 64) {
-                java.util.Iterator<java.util.Map.Entry<String, Integer>> it =
-                        TOUCH_COUNT.entrySet().iterator();
-                if (it.hasNext()) { it.next(); it.remove(); }
-            }
-        }
-
-        PLAY_TRACE.add(now, gap, src, id);
-    }
-
-    /** 每个 id 被 set 的累计次数。 */
-    private static final java.util.Map<String, Integer> TOUCH_COUNT =
-            new java.util.concurrent.ConcurrentHashMap<>();
-    /** 每个 id 最后一次被 set 的时刻。 */
-    private static final java.util.Map<String, Long> TOUCH_LAST =
-            new java.util.concurrent.ConcurrentHashMap<>();
-
-    /**
-     * 时间窗内被触碰次数最多的 id —— 用来区分「正在播」与「预加载扫过」。
-     *
-     * 依据：正在播放的那条会被反复引用（缓冲、seek、埋点都会重新 set
-     * 同一个 id），而预加载的下一条写完就安静了。真机轨迹里相邻写入
-     * 间隔一度降到 1 秒，正是宿主批量准备后续作品的痕迹。
-     *
-     * @param windowMs 只看这个时间窗内的触碰；<=0 表示不限
-     * @return 最活跃的 id；没有记录返回 null
-     */
-    /**
-     * 取「最近被触碰过、且被反复引用」的 id。
-     *
-     * v1.95 修正：原来纯按触碰次数排序，导致一条 28 秒前被触碰 4 次的旧作品
-     * 压过 6 秒前被触碰 2 次的当前作品 —— 用户下载两个不同视频，结果都是
-     * 同一个（真机日志 diag-musically-20260918-140920）。
-     *
-     * 原来的推理「正在播的会被反复引用」方向是对的，但漏了更强的约束：
-     * **正在播的一定是最近被触碰的**。次数多只说明它曾被反复引用
-     * （可能是一分钟前的循环播放），新鲜度才是「此刻在播」的必要条件。
-     *
-     * 现在的排序：新鲜度优先，次数只做同刻度上的决胜。
-     * 判定用「时间桶」实现 —— 落在同一个 N 毫秒桶里的按次数比，
-     * 跨桶的一律以更新的桶为准。
-     *
-     * @param windowMs 时间窗；<=0 表示不限
-     */
-    static String mostActiveId(long windowMs) {
-        long now = System.currentTimeMillis();
-        // 同桶宽度：2 秒内的触碰视作同一时刻，再比次数。
-        // 取 2s 是因为宿主对同一条作品的连续操作（缓冲、seek、埋点）
-        // 通常集中在一两秒内。
-        final long BUCKET = 2000L;
-
-        String best = null;
-        long bestAge = Long.MAX_VALUE;
-        int bestN = 0;
-
-        synchronized (TOUCH_COUNT) {
-            for (java.util.Map.Entry<String, Integer> e : TOUCH_COUNT.entrySet()) {
-                String id = e.getKey();
-                Long last = TOUCH_LAST.get(id);
-                if (last == null) continue;
-                long age = now - last;
-                if (windowMs > 0 && age > windowMs) continue;
-
-                int n = e.getValue() == null ? 0 : e.getValue();
-
-                if (best == null) {
-                    best = id; bestAge = age; bestN = n;
-                    continue;
-                }
-                // 更新一档以上（超过一个桶）→ 直接取代
-                if (age + BUCKET < bestAge) {
-                    best = id; bestAge = age; bestN = n;
-                } else if (age <= bestAge + BUCKET && age + BUCKET >= bestAge) {
-                    // 同一档内 → 比次数
-                    if (n > bestN) { best = id; bestAge = age; bestN = n; }
-                }
-                // 否则（明显更旧）忽略
-            }
-        }
-        return best;
-    }
-
-    /** 触碰次数明细，写进诊断报告。 */
-    static String touchStats() {
-        StringBuilder b = new StringBuilder();
-        long now = System.currentTimeMillis();
-        synchronized (TOUCH_COUNT) {
-            java.util.List<java.util.Map.Entry<String, Integer>> list =
-                    new java.util.ArrayList<>(TOUCH_COUNT.entrySet());
-            java.util.Collections.sort(list,
-                    new java.util.Comparator<java.util.Map.Entry<String, Integer>>() {
-                @Override public int compare(java.util.Map.Entry<String, Integer> a,
-                                             java.util.Map.Entry<String, Integer> c) {
-                    return (c.getValue() == null ? 0 : c.getValue())
-                         - (a.getValue() == null ? 0 : a.getValue());
-                }
-            });
-            for (int i = 0; i < list.size() && i < 8; i++) {
-                java.util.Map.Entry<String, Integer> e = list.get(i);
-                Long last = TOUCH_LAST.get(e.getKey());
-                long age = last == null ? -1 : (now - last) / 1000;
-                b.append(e.getKey()).append(" × ").append(e.getValue())
-                 .append("  (最近 ").append(age).append("s 前)\n");
-            }
-        }
-        return b.length() == 0 ? "(无)" : b.toString().trim();
     }
 
     /** 正在播放的 videoId；拿不到返回 null。 */
@@ -593,74 +367,5 @@ final class PlayerTracker {
     /** mdl 里解出的全部真实 CDN 地址，按优先级。 */
     static List<String> playingCdnUrls() {
         return playingCdnUrls;
-    }
-
-    /** 环形轨迹：记录每次 playingId 写入的时刻、间隔、来源、值。 */
-    static final class Trace {
-        private static final int CAP = 24;
-        private final java.util.ArrayDeque<String> lines = new java.util.ArrayDeque<>();
-
-        synchronized void add(long now, long gap, String src, String id) {
-            String t = new java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.US)
-                    .format(new java.util.Date(now));
-            String g = gap < 0 ? "  first" : String.format(java.util.Locale.US, "%+6dms", gap);
-            lines.addLast(t + " " + g + " [" + src + "] " + id);
-            while (lines.size() > CAP) lines.removeFirst();
-        }
-
-        synchronized String dump() {
-            if (lines.isEmpty()) return "(无)";
-            StringBuilder b = new StringBuilder();
-            for (String s : lines) b.append(s).append('\n');
-            return b.toString().trim();
-        }
-    }
-
-    /** 给诊断报告用。 */
-    static String traceText() {
-        return PLAY_TRACE.dump();
-    }
-
-
-    /**
-     * 挂 play()/start()。
-     *
-     * 这两个方法在 TTVideoEngine 里**没有被混淆**（方法体是转发给内部实现的
-     * 两行代码），是「真正开始播放」的可靠信号。
-     *
-     * 预加载下一条时只会 set ID、不会 play —— 所以用它们做判据，
-     * 能从根本上消除「记到最近写入而非正在播」的问题。
-     */
-    private static int hookPlaySignals(ClassLoader cl) {
-        int n = 0;
-        for (String name : ENGINE_CLASSES) {
-            Class<?> engine;
-            try {
-                engine = Class.forName(name, false, cl);
-            } catch (Throwable ignored) {
-                continue;
-            }
-            for (String mName : new String[]{ "play", "start" }) {
-                try {
-                    final java.lang.reflect.Method m =
-                            engine.getDeclaredMethod(mName);
-                    m.setAccessible(true);
-                    XposedBridge.hookMethod(m, new XC_MethodHook() {
-                        @Override protected void beforeHookedMethod(MethodHookParam p) {
-                            markPlaying(p.thisObject);
-                        }
-                    });
-                    n++;
-                } catch (Throwable ignored) {
-                    // 该方法在这个版本不存在，跳过
-                }
-            }
-            if (n > 0) {
-                XposedBridge.log(TAG + ": 播放信号已挂 " + engine.getName() + " -> " + n);
-                Diag.playerMode = Diag.playerMode + " +播放信号";
-            }
-        }
-        if (n == 0) XposedBridge.log(TAG + ": play/start 未找到，权威通道不可用");
-        return n;
     }
 }

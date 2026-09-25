@@ -3,6 +3,7 @@ package com.aplm123.dl.ui;
 import android.content.Context;
 import android.content.Intent;
 
+import com.aplm123.dl.SettingsActivity;
 import com.aplm123.dl.hooks.AwemeHook;
 import com.aplm123.dl.hooks.Diag;
 import com.aplm123.dl.hooks.Settings;
@@ -44,11 +45,17 @@ public final class Actions {
         out.add(new Item("music", "🎧", "下载音乐", new Runnable() {
             @Override public void run() { AwemeHook.saveMusic(ctx); }
         }));
-        out.add(new Item("info", "😍", "作品信息", new Runnable() {
+        out.add(new Item("info", "😍", "视频信息", new Runnable() {
             @Override public void run() { VideoInfoSheet.show(ctx); }
         }));
         out.add(new Item("settings", "🐺", "模块设置", new Runnable() {
-            @Override public void run() { SettingsSheet.show(ctx); }
+            @Override public void run() { openSettings(ctx); }
+        }));
+        out.add(new Item("pick", "💐", "视频插眼", new Runnable() {
+            @Override public void run() { AwemeHook.pickVideo(ctx); }
+        }));
+        out.add(new Item("picklist", "💐", "插眼列表", new Runnable() {
+            @Override public void run() { WardListSheet.show(ctx); }
         }));
         out.add(new Item("diag", "🔍", "画质诊断", new Runnable() {
             // v1.15 起有专门的画质面板了（此前一直挂账指向运行诊断）。
@@ -78,7 +85,10 @@ public final class Actions {
     public static List<Item> sidebar(final Context ctx) {
         List<Item> out = new ArrayList<>();
         out.add(new Item("settings", "🐺", "模块设置", new Runnable() {
-            @Override public void run() { SettingsSheet.show(ctx); }
+            @Override public void run() { openSettings(ctx); }
+        }));
+        out.add(new Item("picklist", "💐", "插眼列表", new Runnable() {
+            @Override public void run() { WardListSheet.show(ctx); }
         }));
         return out;
     }
@@ -89,25 +99,15 @@ public final class Actions {
      * 从宿主进程启动模块的 Activity 需要 NEW_TASK —— 宿主的 task 栈里
      * 塞别的应用的 Activity 会被系统拒绝。
      */
-    /**
-     * 独立 APP 入口（设置面板里的「打开独立 APP」用）。
-     *
-     * v3.9：指向 PanelActivity（单 Activity 三栏），不再开旧的
-     * SettingsActivity。后者是硬编码深蓝的单页，没有主题适配，
-     * 在浅色系统下整页像一块突兀的深色块。
-     *
-     * 用面板类名而不是 Action.MAIN：宿主进程里启动别的应用，
-     * 显式组件名最稳（MAIN 会被系统拿去做选择器）。
-     */
-    public static void openApp(Context ctx) {
+    private static void openSettings(Context ctx) {
         try {
             Intent i = new Intent();
-            i.setClassName("com.aplm123.dl",
-                    "com.aplm123.dl.ui.app.PanelActivity");
+            i.setClassName("com.aplm123.dl", SettingsActivity.class.getName());
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             ctx.startActivity(i);
         } catch (Throwable t) {
-            Diag.error("openApp", t);
+            Diag.error("openSettings", t);
+            // 模块 APP 可能被用户隐藏了图标，那时 Activity 仍在但可能被禁用
             DiagUi.toast(ctx, "打不开模块设置：" + t);
         }
     }

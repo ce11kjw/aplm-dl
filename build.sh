@@ -13,31 +13,6 @@ fi
 : "${KEY_PASS:?签名未配置：缺 KEY_PASS}"
 [ -f "$STORE_FILE" ] || { echo "签名未配置：keystore 不存在: $STORE_FILE" >&2; exit 1; }
 
-# JDK 版本护栏。
-#
-# v1.78 构建时踩到：系统默认 JDK 是 21，javac 21 配 -source 8 -target 8 产出的
-# class 会让 build-tools 34 自带的 d8 (8.2.2) 内部崩溃 ——
-#   "Cannot invoke String.length() because <parameter1> is null"
-#   origin: out/classes/com/aplm123/dl/SettingsActivity$1.class
-# 该错误与业务代码无关，回退到原始源码同样复现，属于构建环境问题。
-# 切到 JDK 17 即通过。这里显式选择并校验，避免下次换机器再踩。
-if [ -z "$JAVA_HOME" ] || [ ! -x "$JAVA_HOME/bin/javac" ]; then
-    for cand in /usr/lib/jvm/java-17-openjdk-amd64 /usr/lib/jvm/java-17-openjdk \
-                /usr/lib/jvm/java-1.17.0-openjdk-amd64; do
-        [ -x "$cand/bin/javac" ] && { export JAVA_HOME="$cand"; break; }
-    done
-fi
-if [ -n "$JAVA_HOME" ]; then
-    export PATH="$JAVA_HOME/bin:$PATH"
-fi
-JV=$(javac -version 2>&1 | grep -oP '\K[0-9]+' | head -1)
-if [ "${JV:-0}" -gt 17 ]; then
-    echo "JDK 版本过高：当前 $JV，d8 8.2.2 需要 17 或更低。" >&2
-    echo "  请安装 JDK 17 并设置 JAVA_HOME，例如：" >&2
-    echo "  export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64" >&2
-    exit 1
-fi
-
 SDK=/opt/android-sdk
 BT=$SDK/build-tools/34.0.0
 PLATFORM=$SDK/platforms/android-34/android.jar
@@ -133,33 +108,6 @@ javac -source 8 -target 8 -nowarn -bootclasspath $PLATFORM -classpath "$CP" \
     2>&1 | grep -v 'bootstrap class path' | tee $OUT/javac.log
 if grep -q "error:" $OUT/javac.log; then exit 1; fi
 
-# ---- 4b 自检测试 ----
-# test/ 下刻意用纯 JVM 写（不引用 android.*），所以能在这里直接跑。
-# 覆盖 Refl 反射取值与 Motion Photo 合成 —— 历次回归的高发区
-# （v1.78 图集静态图被顶替、v1.83 选错作品，都属这类取值逻辑）。
-if [ -d test ] && compgen -G "test/*.java" > /dev/null; then
-    echo "[4b/8] 自检测试"
-    mkdir -p "$OUT/test"
-    if javac -encoding UTF-8 -source 8 -target 8 -nowarn \
-            -cp "$OUT/classes" \
-            -d "$OUT/test" test/*.java 2> "$OUT/test/javac.log"; then
-        FAILED=0
-        for cls in $(cd test && ls *.java | sed 's/\.java$//'); do
-            if java -cp "$OUT/classes:$OUT/test" "$cls" > "$OUT/test/$cls.out" 2>&1; then
-                echo "    $cls 通过"
-            else
-                echo "    $cls 失败：" >&2
-                tail -20 "$OUT/test/$cls.out" >&2
-                FAILED=1
-            fi
-        done
-        [ "$FAILED" = "0" ] || { echo "自检测试未通过，拒绝出包" >&2; exit 1; }
-    else
-        echo "    测试编译失败（不阻断出包）：" >&2
-        tail -10 "$OUT/test/javac.log" >&2
-    fi
-fi
-
 echo "[5/8] d8 dex（DexKit + kotlin-stdlib + androidx）"
 # kotlin-stdlib 用到 java.util.function 等，需 desugar；--min-api 与 minSdkVersion 26 一致
 # androidx 进来后方法数接近 64K，开 multi-dex 以防越界
@@ -196,28 +144,6 @@ while read -r c; do
 done < $OUT/refs.txt
 [ "$unresolved" -eq 0 ] || { echo "存在未解析引用，拒绝出包" >&2; exit 1; }
 echo "    反向核查: $(wc -l < $OUT/refs.txt) 个被引用的 androidx 类全部可解析"
-
-# v2.09 新增：传递依赖闭包核查。
-# 反向核查只看「本项目直接引用」的 androidx 类；androidx 内部之间的引用
-# （例如 RecyclerView -> PoolingContainer）不在其中，正是这次漏检的原因。
-# 这里把 dex 内**所有** androidx 类之间的引用也扫一遍。
-echo "    [5c/8] 传递依赖闭包核查"
-javap -p -c $(find $OUT/classes -name '*.class') 2>/dev/null \
-    | grep -oE 'androidx/[a-zA-Z0-9/$]+' | sed 's/\$.*//' | sort -u > $OUT/refs_all.txt
-inner_missing=0
-while read -r c; do
-    [ -n "$c" ] || continue
-    # 已经在 dex 里的不算问题（大多数是本项目自己的 androidx 引用）
-    grep -q "'L$c;'" $OUT/dexclasses.txt && continue
-    # dex 里没有的，报出来
-    echo "    传递依赖缺类: $c" >&2
-    inner_missing=1
-done < $OUT/refs_all.txt
-if [ "$inner_missing" -ne 0 ]; then
-    echo "androidx 传递依赖不完整（构建期拦截，避免运行时 NoClassDefFoundError）" >&2
-    exit 1
-fi
-echo "    传递闭包: $(wc -l < $OUT/refs_all.txt) 个 androidx 引用全部可解析"
 
 echo "[6/8] native 库"
 # libdexkit.so 必须在 APK 的 lib/<abi>/ 下，System.loadLibrary 才找得到

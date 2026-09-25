@@ -5,7 +5,6 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
@@ -84,30 +83,13 @@ public final class PanelKit {
 
     // ---------- 配色 ----------
 
-    /**
-     * 色板 —— v4.3 起统一到 Theme 一个来源。
-     *
-     * 原本这里和 Theme 各有一套常量，两套值还不一样
-     * （比如 LIGHT_SECOND #8a8b91 vs Theme.text3 #8a8b91 恰好同值，
-     *  但 DARK_PRIMARY #e8e8ec vs Theme.text #f4f4f6 不同）。
-     * 结果是同一宿主里不同浮层的"同一个灰"其实是两种灰。
-     *
-     * 现在这些常量只是 Theme 的别名，改色只改一处。
-     */
-    public static final int ACCENT        = Theme.ACCENT;
-
-    /** 主文字色（浅色档）。 */
     public static final int LIGHT_PRIMARY = 0xff161823;
-    /** 次文字色（浅色档）。 */
     public static final int LIGHT_SECOND  = 0xff8a8b91;
-    /** 圆形底（浅色档）。 */
     public static final int LIGHT_CIRCLE  = 0xfff1f1f2;
-    /** 主文字色（深色档）。与 Theme.text(dark) 对齐。 */
-    public static final int DARK_PRIMARY  = 0xfff4f4f6;
-    /** 次文字色（深色档）。与 Theme.text3(dark) 对齐。 */
+    public static final int DARK_PRIMARY  = 0xffe8e8ec;
     public static final int DARK_SECOND   = 0xff9a9aa2;
-    /** 圆形底（深色档）。 */
     public static final int DARK_CIRCLE   = 0xff2f2f34;
+    public static final int ACCENT        = 0xfffe2c55;
 
     /**
      * v1.35：兜底圆底加深。真机反馈 LIGHT_CIRCLE(#F1F1F2) 太浅 ——
@@ -280,6 +262,8 @@ public final class PanelKit {
         if (label.contains("视频") && label.contains("下载")) return "video";
         if (label.contains("信息")) return "info";
         if (label.contains("设置")) return "settings";
+        if (label.contains("插眼列表")) return "list";
+        if (label.contains("插眼")) return "pick";
         if (label.contains("诊断") || label.contains("画质")) return "search";
         return "info";
     }
@@ -338,45 +322,6 @@ public final class PanelKit {
             } else if ("search".equals(kind)) {
                 c.drawCircle(s * 0.43f, s * 0.43f, r * 0.62f, p);
                 c.drawLine(s * 0.55f, s * 0.55f, s * 0.7f, s * 0.7f, p);
-            } else if ("image".equals(kind)) {
-                c.drawRoundRect(new android.graphics.RectF(s * .22f, s * .26f, s * .78f, s * .74f),
-                        s * .10f, s * .10f, p);
-                c.drawCircle(s * .39f, s * .41f, s * .055f, fill);
-                Path ph = new Path();
-                ph.moveTo(s * .26f, s * .68f);
-                ph.lineTo(s * .44f, s * .50f);
-                ph.lineTo(s * .58f, s * .62f);
-                ph.lineTo(s * .68f, s * .52f);
-                ph.lineTo(s * .74f, s * .68f);
-                c.drawPath(ph, p);
-            } else if ("close".equals(kind)) {
-                c.drawLine(s * .32f, s * .32f, s * .68f, s * .68f, p);
-                c.drawLine(s * .68f, s * .32f, s * .32f, s * .68f, p);
-            } else if ("chevron".equals(kind)) {
-                c.drawLine(s * .42f, s * .30f, s * .60f, s * .50f, p);
-                c.drawLine(s * .60f, s * .50f, s * .42f, s * .70f, p);
-            } else if ("shield".equals(kind)) {
-                Path sh = new Path();
-                sh.moveTo(c0, s * .20f);
-                sh.lineTo(s * .74f, s * .31f);
-                sh.lineTo(s * .74f, s * .52f);
-                sh.quadTo(s * .74f, s * .70f, c0, s * .80f);
-                sh.quadTo(s * .26f, s * .70f, s * .26f, s * .52f);
-                sh.lineTo(s * .26f, s * .31f);
-                sh.close();
-                c.drawPath(sh, p);
-                c.drawLine(s * .40f, s * .50f, s * .47f, s * .58f, p);
-                c.drawLine(s * .47f, s * .58f, s * .62f, s * .41f, p);
-            } else if ("bell".equals(kind)) {
-                Path be = new Path();
-                be.moveTo(s * .30f, s * .64f);
-                be.quadTo(s * .38f, s * .60f, s * .38f, s * .46f);
-                be.arcTo(new android.graphics.RectF(s * .30f, s * .26f, s * .70f, s * .66f),
-                        180f, 180f);
-                be.quadTo(s * .62f, s * .60f, s * .70f, s * .64f);
-                be.close();
-                c.drawPath(be, p);
-                c.drawCircle(c0, s * .70f, s * .045f, fill);
             } else {
                 c.drawCircle(c0, c0, r, p);
             }

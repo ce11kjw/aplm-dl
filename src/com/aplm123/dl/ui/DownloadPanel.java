@@ -62,22 +62,7 @@ public final class DownloadPanel {
         });
     }
 
-
-    /**
-     * 内容变化才 setText。
-     *
-     * 为什么需要：TextView.setText 即使传入相同内容也会触发 requestLayout
-     * 与 invalidate。ticker 每 200ms 刷 7 个字段，其中文件名、路径等从头到尾
-     * 不变，却每次都在重排 —— 这是卡片动画掉帧的主要来源。
-     */
-    private static void setIfChanged(TextView t, CharSequence next) {
-        if (t == null || next == null) return;
-        if (next.equals(t.getText())) return;
-        t.setText(next);
-    }
-
     private static void build(Activity act) {
-        final Theme th = Theme.of(act);
         float d = act.getResources().getDisplayMetrics().density;
 
         final Dialog dlg = new Dialog(act);
@@ -88,8 +73,10 @@ public final class DownloadPanel {
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = (int) (18 * d);
         root.setPadding(pad, pad, pad, pad);
-        // v2.00/v2.01：磨砂玻璃卡底。
-        root.setBackground(Theme.floatingCard(th, act, th.surface, Theme.R_CARD));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xf7ffffff);
+        bg.setCornerRadius(20 * d);
+        root.setBackground(bg);
 
         // ---- 标题栏 ----
         LinearLayout bar = new LinearLayout(act);
@@ -100,13 +87,13 @@ public final class DownloadPanel {
         title.setText("文件下载");
         title.setTextSize(19);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setTextColor(th.text);
+        title.setTextColor(0xff161823);
         bar.addView(title);
 
         final TextView badge = new TextView(act);
         badge.setTextSize(12);
         badge.setTypeface(Typeface.DEFAULT_BOLD);
-        badge.setTextColor(Theme.ACCENT);
+        badge.setTextColor(0xfffe2c55);
         LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         badgeLp.leftMargin = (int) (12 * d);
@@ -135,18 +122,16 @@ public final class DownloadPanel {
         int fp = (int) (14 * d);
         fileBox.setPadding(fp, fp, fp, fp);
         GradientDrawable fbg = new GradientDrawable();
-        // v1.86：原来固定 0x0d000000（黑 5%），深色底上几乎不可见。
-        // 改用 surfaceAlt，深色下是浅一档的灰，层次可辨。
-        fbg.setColor(th.surfaceAlt);
+        fbg.setColor(0x0d000000);
         fbg.setCornerRadius(14 * d);
         fileBox.setBackground(fbg);
 
-        fileBox.addView(label(act, "保存文件", 12, th.text3));
-        final TextView fname = label(act, "-", 16, th.text);
+        fileBox.addView(label(act, "保存文件", 12, 0xff8a8b91));
+        final TextView fname = label(act, "-", 16, 0xff161823);
         fname.setMaxLines(1);
         fname.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         fileBox.addView(fname);
-        final TextView fpath = label(act, "-", 11, th.text3);
+        final TextView fpath = label(act, "-", 11, 0xff8a8b91);
         fpath.setMaxLines(1);
         fpath.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         fileBox.addView(fpath);
@@ -160,9 +145,9 @@ public final class DownloadPanel {
         LinearLayout pRow = new LinearLayout(act);
         pRow.setOrientation(LinearLayout.HORIZONTAL);
         pRow.setGravity(Gravity.CENTER_VERTICAL);
-        pRow.addView(label(act, "下载进度", 15, th.text),
+        pRow.addView(label(act, "下载进度", 15, 0xff161823),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        final TextView pct = label(act, "0%", 26, Theme.ACCENT);
+        final TextView pct = label(act, "0%", 26, 0xfffe2c55);
         pct.setTypeface(Typeface.DEFAULT_BOLD);
         pRow.addView(pct);
         LinearLayout.LayoutParams prLp = new LinearLayout.LayoutParams(
@@ -179,25 +164,25 @@ public final class DownloadPanel {
         root.addView(pb, pbLp);
 
         // ---- 字节与速度 ----
-        final TextView bytes = label(act, "已下载 0 B / 未知", 15, th.text);
+        final TextView bytes = label(act, "已下载 0 B / 未知", 15, 0xff161823);
         LinearLayout.LayoutParams byLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         byLp.topMargin = (int) (14 * d);
         root.addView(bytes, byLp);
 
-        final TextView speed = label(act, "速度 -- /s · 剩余 --", 12, th.text3);
+        final TextView speed = label(act, "速度 -- /s · 剩余 --", 12, 0xff8a8b91);
         root.addView(speed);
 
         // ---- 取消按钮 ----
         final TextView cancel = new TextView(act);
-        setIfChanged(cancel, "取消下载");
+        cancel.setText("取消下载");
         cancel.setTextSize(17);
         cancel.setTypeface(Typeface.DEFAULT_BOLD);
         cancel.setTextColor(Color.WHITE);
         cancel.setGravity(Gravity.CENTER);
         cancel.setPadding(0, (int) (14 * d), 0, (int) (14 * d));
         GradientDrawable cbg = new GradientDrawable();
-        cbg.setColor(Theme.ACCENT);
+        cbg.setColor(0xfffe2c55);
         cbg.setCornerRadius(14 * d);
         cancel.setBackground(cbg);
         cancel.setClickable(true);
@@ -230,38 +215,38 @@ public final class DownloadPanel {
             @Override public void run() {
                 if (current != dlg) return;              // 已被新卡片取代
                 try {
-                    setIfChanged(badge, Progress.stateText());
-                    setIfChanged(fname, Progress.fileName());
-                    setIfChanged(fpath, Progress.filePath());
+                    badge.setText(Progress.stateText());
+                    fname.setText(Progress.fileName());
+                    fpath.setText(Progress.filePath());
 
                     float r = Progress.ratio();
                     if (r < 0f) {
                         pb.setIndeterminate(true);
-                        setIfChanged(pct, "--");
+                        pct.setText("--");
                     } else {
                         pb.setIndeterminate(false);
                         pb.setProgress(Progress.percent());
-                        setIfChanged(pct, Progress.percent() + "%");
+                        pct.setText(Progress.percent() + "%");
                     }
 
-                    setIfChanged(bytes, "已下载 " + Progress.humanBytes(Progress.done())
+                    bytes.setText("已下载 " + Progress.humanBytes(Progress.done())
                             + " / " + Progress.humanBytes(Progress.total()));
-                    setIfChanged(speed, "速度 " + Progress.humanBytes(Progress.speed())
+                    speed.setText("速度 " + Progress.humanBytes(Progress.speed())
                             + " /s · 剩余 " + Progress.etaText());
 
                     if (Progress.active()) {
                         cancel.setText("取消下载");
                     } else {
                         // 结束态：按钮转成"关闭"，并把失败原因显示出来
-                        setIfChanged(cancel, "关闭");
+                        cancel.setText("关闭");
                         if (Progress.state() == Progress.FAILED) {
-                            setIfChanged(speed, "失败：" + Progress.error());
+                            speed.setText("失败：" + Progress.error());
                         }
                     }
                 } catch (Throwable ignored) {
                     // 刷新失败不该让卡片崩掉
                 }
-                MAIN.postDelayed(this, 250L);
+                MAIN.postDelayed(this, 200L);
             }
         };
         MAIN.post(ticker);
@@ -293,7 +278,7 @@ public final class DownloadPanel {
         TextView t = new TextView(ctx);
         t.setText(s);
         t.setTextSize(20);
-        t.setTextColor(Theme.of(ctx).text3);
+        t.setTextColor(0xff8a8b91);
         t.setGravity(Gravity.CENTER);
         t.setClickable(true);
         int w = (int) (34 * d);

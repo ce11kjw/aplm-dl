@@ -21,7 +21,6 @@ import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
 import de.robv.android.xposed.callbacks.XC_LoadPackage;
 
-import com.aplm123.dl.util.UrlUtil;
 import com.aplm123.dl.util.Media;
 import com.aplm123.dl.util.FloatBall;
 import com.aplm123.dl.util.Progress;
@@ -77,19 +76,6 @@ public class AwemeHook {
         });
     /** 播放器 hook 失败时的退路：最后见到的那条 */
     private static volatile Object lastSeen;
-
-    /**
-     * 分享面板打开时刻。
-     *
-     * 为什么记时刻而不是记对象：面板挂载那一刻宿主可能还没渲染当前
-     * 作品，取到的对象仍是预加载留下的下一条，冻结反而固化错误。
-     * 记时刻之后用「此后被触碰的作品」作候选 —— 当前作品的数据是
-     * 面板为渲染才读的，时刻必然晚于打开时刻；预加载的触碰在打开
-     * 之前，会被过滤掉。
-     */
-    private static volatile long PANEL_OPEN_AT;
-    /** 该时刻的有效期：面板可能被系统回收而不触发关闭回调。 */
-    private static final long PANEL_TTL_MS = 90000L;
     /**
      * lastSeen 的写入时刻，与 PlayerTracker.playingAt() 比较用。
      *
@@ -97,16 +83,6 @@ public class AwemeHook {
      * 所以"谁的时刻新用谁"能把照片选出来，而无条件优先 playingId 不能。
      */
     private static volatile long lastSeenAt;
-
-    /**
-     * v2.05：下载时刻的判据快照，写进诊断。
-     *
-     * 为什么要它：用户下载时机随机（可能刚看 5 秒，也可能看完）。
-     * 只有把"那一刻 playingId 与 lastSeen 各是什么值、是否一致"
-     * 记下来，才能分辨问题是"信号已分叉但被误采信"还是
-     * "两个信号都还没修正"—— 两者的修法完全不同。
-     */
-    static volatile String snapshot = "-";
     /** 每条 aweme 最后被 getter 触碰的时刻，key 与 CACHE 一致。诊断要按此排序。 */
     private static final Map<String, Long> TOUCH =
         Collections.synchronizedMap(new LinkedHashMap<String, Long>(24, 0.75f, true) {
@@ -114,9 +90,6 @@ public class AwemeHook {
                 return size() > 16;
             }
         });
-    /** v4.11 账号信息只刷一次（onResume 触发） */
-    private static volatile boolean acctRefreshed;
-
     /** dump 只做一次，否则反复点悬浮球会把日志刷爆 */
     private static volatile boolean dumped;
 
@@ -233,15 +206,6 @@ public class AwemeHook {
         Diag.getterCalls++;
         if (aweme == lastSeen) {
             lastSeenAt = now;
-            // v1.83：同对象也要刷新 TOUCH 时刻。
-            // 原实现直接 return，导致「当前作品恰好就是 lastSeen」时它的
-            // TOUCH 停在首次见到的时刻，面板时间窗会漏掉它。
-            // 这里从 ID_CACHE 取 id（命中即 O(1)），不重做反射，
-            // 保持 v1.41 的性能目标。
-            try {
-                String vid = ID_CACHE.get(aweme);
-                if (vid != null) TOUCH.put(vid, now);
-            } catch (Throwable ignored) { }
             return;
         }
         lastSeen = aweme;
@@ -251,14 +215,6 @@ public class AwemeHook {
             if (vid == null) {
                 Diag.idReflects++;
                 vid = AwemeModel.videoId(aweme);
-                // v1.99：图集用 awemeId 兜底 —— 这是本类最关键的一处修复。
-                //
-                // 原来只认 videoId，而图集没有 video_id，于是被 CACHE 完全
-                // 排除。真机验证：缓存 16 条全是 type=0 images=0，一条图集
-                // 都没有 —— 因此所有「当前作品」判据都看不见图集，
-                // pickCurrent 在照片帖场景只能返回上一条视频。
-                // 表现为：照片覆写拿不到地址（带水印）、作品信息图集项数 0。
-                if (vid == null) vid = AwemeModel.awemeId(aweme);
                 if (vid != null) ID_CACHE.put(aweme, vid);
             }
             if (vid != null) {
@@ -267,7 +223,7 @@ public class AwemeHook {
                 Diag.cacheSize = CACHE.size();
             }
         } catch (Throwable ignored) {
-            // 读不出 id 不影响 lastSeen 退路
+            // 读不出 videoId 不影响 lastSeen 退路
         }
     }
 
@@ -280,193 +236,36 @@ public class AwemeHook {
      * v1.11 修好播放器 hook 之前 playingId 是空的、走 lastSeen 兜底，
      * 修好之后反而稳定返回陈旧的视频。修一个 bug 引入的回归。
      *
+     * 改为按**时刻新旧**决定：
+     *   - 播放器时刻更新  → 视频在播，用 playingId 命中的那条
+     *   - getter 时刻更新 → 照片/图集（无播放器活动），用 lastSeen
+     * 容差 GRACE_MS：视频场景下 getter 与播放器几乎同时活动，
+     * 若不给容差会因毫秒级抖动误判成照片。取播放器优先。
      */
+    private static final long GRACE_MS = 1500L;
+
     /** 给方案 A 用：当前作品的干净地址来源。 */
     static Object currentForSwap() {
         return pickCurrent();
     }
 
-
-    /** 分享面板打开时调用：只记时刻，不取对象。 */
-    public static void markPanelOpen() {
-        PANEL_OPEN_AT = System.currentTimeMillis();
-        Diag.pickReason = "已记录面板打开时刻";
-    }
-
-    /** 面板关闭时清理。 */
-    public static void clearSnapshot() {
-        PANEL_OPEN_AT = 0;
-    }
-
-    /**
-     * 取「面板打开后被触碰」的作品中，触碰时刻最新的一条。
-     *
-     * 为什么取最新：面板渲染当前作品时它的多个 getter 陆续被调，每条各自
-     * 更新时间戳。最新的一条即渲染焦点所在，也就是屏幕上那条。
-     *
-     * @return 命中对象；无面板时刻或无命中返回 null
-     */
-    private static Object pickByPanelWindow() {
-        long opened = PANEL_OPEN_AT;
-        if (opened <= 0) return null;
-        if (System.currentTimeMillis() - opened > PANEL_TTL_MS) {
-            PANEL_OPEN_AT = 0;
-            return null;
-        }
-
-        String bestKey = null;
-        long bestAt = 0;
-        synchronized (TOUCH) {
-            for (java.util.Map.Entry<String, Long> e : TOUCH.entrySet()) {
-                Long at = e.getValue();
-                if (at == null || at < opened) continue;
-                if (at > bestAt) {
-                    bestAt = at;
-                    bestKey = e.getKey();
-                }
-            }
-        }
-        if (bestKey == null) return null;
-        return CACHE.get(bestKey);
-    }
-
-    /** video_id 缩写，只留尾部 12 位，诊断可读。 */
-    static String shortVid(String v) {
-        if (v == null) return "-";
-        return v.length() <= 12 ? v : "\u2026" + v.substring(v.length() - 12);
-    }
-
     private static Object pickCurrent() {
-        // ── v4.7-fix：权威播放通道优先 ──────────────────
-        //
-        // 背景：历史上所有判据（lastSeen / playingId / mostActiveId /
-        // 面板时间窗）都是在**猜**「当前是哪条」，因为 TikTok 预加载
-        // 下一条时会污染所有「最近写入」型信号。
-        //
-        // 现在 PlayerTracker 挂钩了 TTVideoEngine.play()/start() ——
-        // 那是「真正起播」的必经点（预加载只 set ID、不 play）。
-        // 由它确认的 id 是可信的，优先采用。
-        //
-        // 时效 8 秒：从「看到画面」到「点下载」正常在这个时间内。
-        String verified = PlayerTracker.playingVerifiedId(8000L);
-        if (verified != null) {
-            Object hit = CACHE.get(verified);
-            if (hit != null) {
-                Diag.pickReason = "权威播放通道命中（play/start 确认）";
-                return hit;
-            }
-            Diag.pickReason = "权威 id 有但 CACHE 未命中，退化";
-        }
-
-        // v1.83：面板时间窗优先。
-        //
-        // 历史教训（真机日志验证）：
-        //   v1.37~v1.80 用 lastSeen —— 256 个探针 getter 全挂，预加载渲染
-        //     下一条时被刷走。日志里 12 条作品同时「触碰前 0s」。
-        //   v1.81 用 playingId + 12s 时效 —— 28 个 setter 全挂，预加载准备
-        //     时同样覆盖，且时刻很新，时限拦不住。日志显示「正在播 id」等于
-        //     缓存清单最后一条，证明它记的是「最近写入」而非「正在播」。
-        // 两条路落点一致偏向下一条，所以现象是 100% 而非偶发。
-        //
-        // 现方案：以分享面板打开时刻为界做时间窗过滤。当前作品的数据是
-        // 面板为渲染才读的，触碰时刻晚于打开时刻；预加载的触碰在打开之前，
-        // 被时间窗排除。
-        if (PANEL_OPEN_AT > 0) {
-            Object win = pickByPanelWindow();
-            if (win != null) {
-                Diag.pickReason = "面板时间窗命中";
-                return win;
-            }
-            Diag.pickReason = "面板时间窗内无触碰，退化";
-        }
-
-        // v1.95：兜底改回 playingId + 新鲜度门槛，弃用 mostActiveId 做判定。
-        //
-        // v1.93 曾用 mostActiveId（触碰次数最多）作兜底，理由是「正在播的会被
-        // 反复引用」。真机否掉了这个推理：预加载同样会反复 set 后续作品，
-        // 于是一条 28 秒前被触碰 4 次的旧作品压过了 6 秒前被触碰 2 次的
-        // 当前作品 —— 用户下载两个不同视频，结果都下到同一个。
-        // （日志 diag-musically-20260918-140920：判据显示「最活跃 id 命中」，
-        //   而「正在播 id」是另一条。）
-        //
-        // 换回 playingId：日志证明「正在播 id」字段本身是准的（等于播放器
-        // 实际在播的那条）。风险只在于它可能被预加载覆盖成更新的值 ——
-        // 所以加一道新鲜度门槛：写入时刻超过 10s 就不采信。
-        // 从「看到画面」到「点下载」正常在 10 秒内完成。
-        String playing = PlayerTracker.playingId();
-        if (playing != null) {
-            long at = PlayerTracker.playingAt();
-            long age = (at > 0) ? (System.currentTimeMillis() - at) : Long.MAX_VALUE;
-            Object hit = CACHE.get(playing);
-            if (hit != null && age <= 10000L) {
-                // v2.05 起与 lastSeen 交叉验证；v4.10 改了裁决方向。
-                //
-                // 两个信号都会被预加载污染：playingId 记的是"最近 set 进来的"，
-                // lastSeen 记的是"最近被渲染过的"，而 TikTok 播当前条时会把
-                // 下一条也 set + 渲染 —— 所以它们不一致是常态。
-                //
-                // v2.05 冲突时退 lastSeen，v4.10 起改为采信 playingId（见下）。
-                // 两者一致时也不能证明正确，所以同步打快照诊断，复测时看得出
-                // 属于哪种情形。
-                String seenVid = lastSeen != null ? AwemeModel.videoId(lastSeen) : null;
-                boolean conflict = (seenVid != null && !seenVid.equals(playing));
-                snapshot = "playing=" + shortVid(playing) + " age=" + (age / 1000) + "s"
-                         + " | lastSeen=" + (seenVid == null ? "-" : shortVid(seenVid))
-                         + " | 冲突=" + (conflict ? "是" : "否");
-                if (conflict) {
-                    // v4.10：冲突时改采信 playingId —— 方向原来反了。
-                    //
-                    // v2.05 的推理是"playingId 可能被预加载污染，冲突就不信它"，
-                    // 但那个推理漏了前提：lastSeen 同样会被预加载渲染刷走
-                    // （v1.37~v1.80 就是被这个真机否掉的）。于是两个候选里，
-                    // 丢掉的是更准的那个。
-                    //
-                    // 46.8.3 真机证据（diag-20260923-181413）：
-                    //   playingId 写入轨迹  ...ks99bueeg → 1.25s 后 ...qc62jrmc0
-                    //   播放器地址          item_id=7679679578402458894 video_id=...qc62jrmc0
-                    //   mdl 代理            k=...qc62jrmc0_bytevc1_720p
-                    // → 真正在播的是 playingId 那条；lastSeen 是预加载的下一条。
-                    //   日志里"冲突=是"选 lastSeen，正是每次作品信息都不对的根因。
-                    //
-                    // 唯一要防的是 v1.11 回归：照片帖不经过播放器，
-                    // playingId 会停在上一条视频。所以冲突时若 playingId 解出的是
-                    // 图集，说明这是照片帖场景，仍退 lastSeen。
-                    boolean hitIsImage = false;
-                    try { hitIsImage = !AwemeModel.images(hit).isEmpty(); } catch (Throwable ignored) { }
-                    if (hitIsImage) {
-                        Diag.pickReason = "冲突且 playingId 为图集（照片帖不经播放器）→ 退回 lastSeen";
-                    } else {
-                        Diag.pickReason = "冲突 → 采信 playingId（" + (age / 1000) + "s 前，非图集）";
-                        snapshot = snapshot + " | 结果=playingId(冲突采信)";
-                        return hit;
-                    }
-                } else {
-                    Diag.pickReason = "playingId 命中（" + (age / 1000) + "s 前）";
-                    return hit;
-                }
-            } else if (hit != null) {
-                Diag.pickReason = "playingId 过旧 " + (age / 1000) + "s，跳过";
-                snapshot = "playing=" + shortVid(playing) + " age=" + (age / 1000) + "s"
-                         + " | lastSeen=" + (lastSeen == null ? "-" : shortVid(AwemeModel.videoId(lastSeen)))
-                         + " | 冲突=- | 结果=过旧跳过";
-            } else {
-                snapshot = "playing=" + shortVid(playing) + " | CACHE 未命中 | 结果=退化";
-            }
-        } else {
-            snapshot = "playing=（未写入）| 结果=退化";
-        }
-
+        // v1.37：一律优先 lastSeen。
+        // ❌ 原逻辑视频优先 playingId —— 但值形状过滤 hook 了**所有**带 String
+        // 参的方法，预加载下一条时宿主也会调 setVideoID，playingId 因此常指向
+        // "下一条"。真机反馈：图片对（走 lastSeen）、视频错（走 playingId），
+        // 正好印证。lastSeen 是"最后被 getter 触碰的作品"，打开分享面板时
+        // 当前作品的 getter 必然刚跑过（面板要渲染它的数据），它才是屏幕上那条。
         Object cur = lastSeen;
         if (cur != null) {
-            Diag.pickReason = PANEL_OPEN_AT > 0 ? "lastSeen（时间窗与播放器均落空）"
-                                                : "lastSeen（未开面板）";
-            snapshot = snapshot + " | 结果=lastSeen";
+            Diag.pickReason = "lastSeen（优先）";
             return cur;
         }
-
-        Diag.pickReason = "无任何候选";
-        snapshot = snapshot + " | 结果=无候选";
-        return null;
+        String playing = PlayerTracker.playingId();
+        Object hit = (playing == null) ? null : CACHE.get(playing);
+        Diag.pickReason = hit != null ? "lastSeen 为空 → playingId 兜底命中"
+                                      : "lastSeen 与 playingId 均无";
+        return hit;
     }
 
     /**
@@ -476,46 +275,6 @@ public class AwemeHook {
      * 若进了，是优先级问题（本版已改）；若没进，说明照片帖子走的是另一套
      * getter，那要换思路 —— 光改优先级没用。这一节能一次分辨两者。
      */
-    /**
-     * 在缓存里找「有图集、且最近被触碰」的作品。
-     *
-     * 用途：照片帖不经过播放器，pickCurrent() 会给出上一条视频，
-     * 导致 WatermarkSwap 建不出图集地址表（真机表现为照片带水印）。
-     * 这里按真实特征（有图集）在缓存里筛，而不是只信单一猜测。
-     *
-     * 筛选顺序：先按触碰时刻从新到旧，第一个「能解出图集」的即为候选。
-     *
-     * @return 图集作品；找不到返回 null
-     */
-    public static Object recentImageAweme() {
-        java.util.List<String> keys;
-        synchronized (CACHE) {
-            keys = new java.util.ArrayList<>(CACHE.keySet());
-        }
-        // 按 TOUCH 时刻从新到旧排序
-        final java.util.Map<String, Long> times = new java.util.LinkedHashMap<>();
-        synchronized (TOUCH) {
-            times.putAll(TOUCH);
-        }
-        java.util.Collections.sort(keys, new java.util.Comparator<String>() {
-            @Override public int compare(String a, String b) {
-                Long ta = times.get(a), tb = times.get(b);
-                long va = ta == null ? 0 : ta;
-                long vb = tb == null ? 0 : tb;
-                return Long.compare(vb, va);      // 新的在前
-            }
-        });
-
-        for (String k : keys) {
-            Object a = CACHE.get(k);
-            if (a == null) continue;
-            try {
-                if (!AwemeModel.images(a).isEmpty()) return a;
-            } catch (Throwable ignored) { }
-        }
-        return null;
-    }
-
     public static java.util.Map<String, String> cacheDump() {
         java.util.Map<String, String> out = new java.util.LinkedHashMap<>();
         long now = System.currentTimeMillis();
@@ -569,11 +328,6 @@ public class AwemeHook {
                 ensureFinder(a);
                 mountDiagBall(a);
                 WatermarkSwap.installOnce(a);   // v1.48 方案 A：有 Context 后才装
-                // v4.11：Application 早已 onCreate，此时读账号才安全
-                if (!acctRefreshed) {
-                    acctRefreshed = true;
-                    com.aplm123.dl.hooks.AccountFeature.refresh(loader);
-                }
             }
         });
     }
@@ -585,27 +339,9 @@ public class AwemeHook {
      * 开关关掉时主动 detach，不然已经贴上去的那个要等 Activity 重建才消失。
      * 整体包 try —— 诊断 UI 出任何问题都不得影响保存功能。
      */
-    /**
-     * 供设置面板在开关切换时立即调用 —— 面板是 Dialog，关它不会走宿主
-     * Activity 的 onPause→onResume，所以挂在 onResume 上的挂载/卸载
-     * 永远等不到，这正是「诊断悬浮球关不掉」的原因。
-     */
-    public static void mountDiagBallNow(Activity a) {
-        mountDiagBall(a);
-    }
-
     private static void mountDiagBall(final Activity a) {
         try {
-            // v1.88：球改成「下载期临时指示器」——只有下载进行中才显示。
-            //
-            // 原来由 Settings.diagBall 控制且默认开，球常驻在宿主界面上。
-            // 用户要求不下载时不要有球。诊断入口不受影响：分享面板长按与
-            // 设置面板都仍能打开诊断报告。
-            //
-            // 判据用 active()（CONNECTING/RUNNING）：DONE 之后 releaseProgressBall
-            // 会拆球，这里若用 state()!=IDLE 会在收尾瞬间把球又挂回来。
-            // 开关关闭时不挂球（用户可只靠 toast 获知结果）。
-            if (!Progress.active() || !Settings.diagBall(a)) {
+            if (!Settings.diagBall(a)) {
                 FloatBall.detach(a);
                 return;
             }
@@ -623,23 +359,13 @@ public class AwemeHook {
                             // 只在 CONNECTING/RUNNING 时开卡片。
                             // v1.36：视频下载只显示球上百分比，点球不再弹卡片
                             //（用户要求）。下载中点击给一句进度提示即可。
-                            // v1.87：点球改为展开详细下载卡片。
-                            //
-                            // v1.36 曾按用户要求改成「下载中只弹 toast」，
-                            // 于是 DownloadPanel（进度条/速度/剩余时间/取消）
-                            // 在下载期间根本打不开。现在改回来：
-                            //   有任务或是刚结束 → 开卡片，能看到进度与结果；
-                            //   完全空闲 → 仍开诊断报告。
-                            // 判据用 state() != IDLE 而非 active()：
-                            // 下载完成后用户常想回看结果或失败原因。
-                            // v1.88：球只在下载期存在，点击即展开详细下载卡片。
-                            //
-                            // 判据收敛的来由：v1.8 曾用 state() != IDLE，而 DONE
-                            // 永不回 IDLE，导致球永久指向下载卡片、诊断入口失效
-                            // （与 v1.4 修掉的死锁同型）。v1.88 起球由
-                            // mountDiagBall 按 active() 挂/拆，球存在就说明正在
-                            // 下载，无需再判状态。
-                            DownloadPanel.show(a);
+                            if (Progress.active()) {
+                                DiagUi.toast(a, Progress.stateText() + " " + Progress.percent()
+                                        + "% · " + Progress.humanBytes(Progress.done())
+                                        + " / " + Progress.humanBytes(Progress.total()));
+                            } else {
+                                DiagUi.showReport(a);
+                            }
                         }
                     },
                     new Runnable() {
@@ -651,35 +377,9 @@ public class AwemeHook {
     }
 
     /** 当前作品的完整信息，给诊断报告用。每项自己兜异常。 */
-    /**
-     * 取「用于展示图集」的作品。
-     *
-     * 与 pickCurrent 的区别：本方法只在明确要看图集的场景用。
-     * 照片帖不经过播放器，pickCurrent 会返回上一条视频（真机表现为
-     * 作品信息里图集项数 0、照片覆写拿不到地址）。
-     *
-     * 策略：
-     *   1. pickCurrent 的结果本身有图集 → 用它
-     *   2. 它没有图集，但在缓存里能找到有图集的作品 → 用那个
-     *   3. 都不行 → 返回原结果（确实是视频场景）
-     */
-    private static Object pickForImages() {
-        Object cur = pickCurrent();
-        try {
-            if (cur != null && !AwemeModel.images(cur).isEmpty()) return cur;
-        } catch (Throwable ignored) { }
-
-        Object img = recentImageAweme();
-        if (img != null) return img;
-
-        return cur;
-    }
-
     public static java.util.Map<String, String> currentDetail(Context ctx) {
         java.util.Map<String, String> r = new java.util.LinkedHashMap<>();
-        // v1.98：改用 pickForImages —— 照片帖场景下 pickCurrent 会给出上一条
-        // 视频（照片不经过播放器），导致图集项数恒为 0。详见 pickForImages 注释。
-        Object a = pickForImages();
+        Object a = pickCurrent();
         if (a == null) {
             r.put("取到作品", "否（滑动一下再试）");
             return r;
@@ -1030,8 +730,7 @@ public class AwemeHook {
     }
 
     public static boolean currentHasImages() {
-        // v1.98：本方法语义就是「当前作品有没有图集」，理应走图集优先判据。
-        Object a = pickForImages();
+        Object a = pickCurrent();
         return a != null && !AwemeModel.images(a).isEmpty();
     }
 
@@ -1044,16 +743,6 @@ public class AwemeHook {
     /** 保存当前作品。下载在后台线程做。 */
     /** 点击发生在哪个 View 上 —— 进度球就挂进那个窗口。 */
     public static volatile View ballAnchor;
-
-    /**
-     * 分享面板的窗口根。
-     *
-     * 用于点**原生**保存按钮时也能把进度球挂到面板所在窗口 ——
-     * 原生按钮不经过我们注入格子的 onClick，ballAnchor 恒为 null，
-     * 只能靠 SharePanelHook 识别面板时预先记下。
-     * 挂 DecorView 会被面板窗口压住（v1.36 与 v1.88 各踩过一次）。
-     */
-    public static volatile java.lang.ref.WeakReference<View> panelAnchor;
 
     /**
      * v1.36 统一下载入口（我们加的按钮 + 接管的原生按钮都走这里）。
@@ -1079,8 +768,7 @@ public class AwemeHook {
                     String[] opts = new String[list.size() + 1];
                     for (int i = 0; i < list.size(); i++) opts[i] = "照片 " + (i + 1);
                     opts[list.size()] = "全部";
-                    new android.app.AlertDialog.Builder(
-                            com.aplm123.dl.ui.Motion.dialogTheme(act))
+                    new android.app.AlertDialog.Builder(act)
                         .setTitle("选择照片")
                         .setItems(opts, new android.content.DialogInterface.OnClickListener() {
                             @Override public void onClick(android.content.DialogInterface d, int w) {
@@ -1105,23 +793,6 @@ public class AwemeHook {
     }
 
     /**
-     * v2.03：点开面板的那个格子，供卡片做缩放锚点。
-     *
-     * 用户要的是"点作品信息就从作品信息那个按键弹出来"，所以动画
-     * 需要一个"从哪长出来"的原点。SharePanelHook 在格子 click 里赋值。
-     *
-     * 为什么用 static 字段而不传参：Actions.Item 的 action 是
-     * Runnable（void run()），加参数要改 7 个功能项定义 + 全部调用点。
-     * 只在主线程点击瞬间写、主线程开面板时读，无并发问题。
-     *
-     * ⚠️ 注意与上面的 panelAnchor 区分：那个是**面板窗口根**
-     * （WeakReference，给原生下载路径挂进度球用）；
-     * 这个是**被点击的格子**。两者生命周期与用途都不同，
-     * 曾因重名被误覆盖，v2.03 起彻底分开命名。
-     */
-    public static volatile View triggerView;
-
-    /**
      * 从任意 Context 解析出 Activity。
      * v1.37：分享面板是 Dialog，其 View 的 context 是 ContextThemeWrapper，
      * `ctx instanceof Activity` 为 false → 挂球直接被跳过，用户"没看到悬浮球"。
@@ -1144,10 +815,8 @@ public class AwemeHook {
         new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
             @Override public void run() {
                 try {
-                    // v1.88：下载结束无条件拆球（原来诊断球开着就不拆，
-                    // 于是下载完球还留着，与「只在下载时显示」矛盾）。
                     FloatBall.detachProgress();
-                    FloatBall.detach(a);
+                    if (!Settings.diagBall(a)) FloatBall.detach(a);
                 } catch (Throwable ignored) { }
             }
         }, delay);
@@ -1187,38 +856,14 @@ public class AwemeHook {
             //（用户参照图：球上红弧 + 百分比）。
             String name = Hosts.current().filePrefix + id + ".mp4";
             Progress.begin(name, "Movies/aplm-dl/" + name);
-            // v1.89：锚点优先级 —— 注入格子的 v > 面板窗口根 > 退化到 Activity。
-            //
-            // 原生保存按钮不经过我们的 onClick，ballAnchor 恒为 null；
-            // 此时若退化到 Activity 的 DecorView，球会被分享面板窗口压住
-            // 而看不见。panelAnchor 由 SharePanelHook 识别面板时记下，
-            // 正是这个场景的解。
             View anchor = ballAnchor;
             ballAnchor = null;
-            java.lang.ref.WeakReference<View> pa = panelAnchor;
-            View panelView = pa == null ? null : pa.get();
-            final Activity actForBall = activityOf(ctx);
-            final Runnable ballClick = (actForBall == null) ? null : new Runnable() {
-                @Override public void run() { DownloadPanel.show(actForBall); }
-            };
-            if (anchor != null) {
-                ballMine = FloatBall.attachProgress(anchor);
-            } else if (panelView != null
-                    && panelView.getRootView() instanceof android.view.ViewGroup) {
-                ballMine = FloatBall.attachProgress(panelView);
-            } else {
-                ballMine = FloatBall.attachForProgress(actForBall, ballClick, null);
-            }
-            // v1.90：改走流式 + 重试。
-            // 原来 Media.fetch 把整份读进 byte[]（上限 200MB），
-            // 再交给 saveVideo 写盘 —— 大视频驻留整份内存，且失败要手点重来。
-            // fetchToVideo 边读边写（恒定 32KB 缓冲），并对瞬时网络故障重试。
-            Media.fetchToVideo(ctx, url, Hosts.current().referer, name, true);
+            ballMine = anchor != null ? FloatBall.attachProgress(anchor)
+                                      : FloatBall.attachForProgress(activityOf(ctx));
+            byte[] data = Media.fetch(url, Hosts.current().referer, true);
+            Media.saveVideo(ctx, name, data);
             Progress.finish("Movies/aplm-dl/" + name);
-            // v1.88：下载完成自动关掉详细卡片（若开着）。
-            // 放在 finish 之后、拆球之前：卡片先关，再收球，视觉上干净。
-            DownloadPanel.dismiss();
-            releaseProgressBall(ctx, 900L, ballMine);
+            releaseProgressBall(ctx, 1500L, ballMine);   // 留 1.5s 让人看到 100%
             ballMine = false;
 
             Diag.lastSave = "视频 " + id;
@@ -1226,10 +871,7 @@ public class AwemeHook {
             toast(ctx, "已保存：" + brief(aweme));
         } catch (Throwable t) {
             Progress.fail(t.getMessage());
-            // v1.88：失败也关卡片。失败原因已由 toast 呈现，
-            // 卡片留着无意义（且球已拆，用户也无法再打开它）。
-            DownloadPanel.dismiss();
-            releaseProgressBall(ctx, 900L, ballMine);
+            releaseProgressBall(ctx, 0L, ballMine);
             Diag.error("save", t);
             Diag.saved(false);
             XposedBridge.log(TAG + ": save failed " + t);

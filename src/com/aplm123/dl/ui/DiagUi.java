@@ -99,22 +99,24 @@ public final class DiagUi {
         card.setOrientation(LinearLayout.VERTICAL);
         int pad = (int) (18 * d);
         card.setPadding(pad, (int) (16 * d), pad, pad);
-        // v2.00/v2.01：磨砂玻璃卡底。
-        card.setBackground(Theme.floatingCard(Theme.forDark(dark), act, cBg, Theme.R_CARD));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(cBg);
+        bg.setCornerRadius(20 * d);
+        card.setBackground(bg);
 
         LinearLayout head = new LinearLayout(act);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = new TextView(act);
         title.setText("运行诊断");
-        title.setTextSize(Theme.T_TITLE);
+        title.setTextSize(21);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setTextColor(cTitle);
         head.addView(title, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView x = new TextView(act);
         x.setText("✕");
-        x.setTextSize(Theme.T_BODY);
+        x.setTextSize(16);
         x.setTextColor(cSub);
         x.setPadding((int) (10 * d), (int) (4 * d), 0, (int) (4 * d));
         x.setClickable(true);
@@ -143,7 +145,7 @@ public final class DiagUi {
         tv.setPadding(tpad, tpad, tpad, tpad);
         GradientDrawable tbg = new GradientDrawable();
         tbg.setColor(dark ? 0x14ffffff : 0x0d000000);
-        tbg.setCornerRadius((int) (Theme.R_ROW * d));
+        tbg.setCornerRadius(12 * d);
         tv.setBackground(tbg);
         ScrollView sv = new ScrollView(act);
         sv.addView(tv);
@@ -161,14 +163,14 @@ public final class DiagUi {
 
         TextView copyBtn = new TextView(act);
         copyBtn.setText("复制全文");
-        copyBtn.setTextSize(Theme.T_BODY);
+        copyBtn.setTextSize(15);
         copyBtn.setTypeface(Typeface.DEFAULT_BOLD);
         copyBtn.setTextColor(0xffffffff);
         copyBtn.setGravity(Gravity.CENTER);
         copyBtn.setPadding(0, (int) (12 * d), 0, (int) (12 * d));
         GradientDrawable cbg = new GradientDrawable();
         cbg.setColor(PanelKit.ACCENT);
-        cbg.setCornerRadius((int) (Theme.R_ROW * d));
+        cbg.setCornerRadius(14 * d);
         copyBtn.setBackground(cbg);
         copyBtn.setClickable(true);
         copyBtn.setOnClickListener(new View.OnClickListener() {
@@ -187,7 +189,7 @@ public final class DiagUi {
         GradientDrawable gbg = new GradientDrawable();
         gbg.setColor(0x00000000);
         gbg.setStroke((int) Math.max(1, d), cDiv);
-        gbg.setCornerRadius((int) (Theme.R_ROW * d));
+        gbg.setCornerRadius(14 * d);
         closeBtn.setBackground(gbg);
         closeBtn.setClickable(true);
         LinearLayout.LayoutParams clLp = new LinearLayout.LayoutParams(
@@ -195,19 +197,24 @@ public final class DiagUi {
         clLp.leftMargin = (int) (10 * d);
         foot.addView(closeBtn, clLp);
 
-        // v2.03：窗口参数 + 进出场动画统一走 Motion.panel。
-        // 诊断卡没有专属触发格子（悬浮球/长按菜单都能进来），
-        // anchor 传 null 退化为居中缩放。
-        final Dialog dlg = Motion.panel(act, card, 0.86f, 0f, null);
-        final Window dw = dlg.getWindow();
+        final Dialog dlg = new Dialog(act);
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dlg.setContentView(card);
+        Window w = dlg.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x00000000));
+            w.setGravity(Gravity.CENTER);
+            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            w.setDimAmount(0.45f);
+            w.setLayout((int) (act.getResources().getDisplayMetrics().widthPixels * 0.86f),
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
         View.OnClickListener close = new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                // 先播出场动画，结束后才真正 dismiss。
-                Motion.closePanel(dlg, card, null, dw);
-            }
+            @Override public void onClick(View v) { dlg.dismiss(); }
         };
         x.setOnClickListener(close);
         closeBtn.setOnClickListener(close);
+        dlg.show();
     }
 
     /** 非 Activity 场景的兜底弹窗（原实现）。 */
@@ -224,7 +231,7 @@ public final class DiagUi {
         ScrollView sv = new ScrollView(ctx);
         sv.addView(tv);
 
-        new AlertDialog.Builder(Motion.dialogTheme(ctx))
+        new AlertDialog.Builder(ctx)
             .setTitle("aplm下载 · 运行诊断")
             .setView(sv)
             .setPositiveButton("关闭", null)

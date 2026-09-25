@@ -63,42 +63,30 @@ public final class QualitySheet {
             return;
         }
         float d = act.getResources().getDisplayMetrics().density;
-        // v1.86：色值改走 Theme，不再各写一套。
-        // 深浅判据仍用 PanelKit.isDark（它读宿主 DecorView，
-        // 在宿主强制主题时比 Configuration 更准），但取 Theme 的对应表。
         boolean dark = PanelKit.isDark(act.getWindow().getDecorView());
-        Theme thDark = Theme.of(act);
-        // Theme.of 按 Configuration 判深浅；若与 PanelKit 结论不一致，
-        // 用同值构造一个符合宿主观感的主题对象。
-        Theme th = (thDark.dark == dark) ? thDark : Theme.forDark(dark);
-        int cBg    = th.bg;
-        int cTitle = th.text;
-        int cValue = th.text2;
-        int cLabel = th.text3;
-        int cDiv   = th.hair;
+        int cBg    = dark ? 0xff1f1f24 : 0xffffffff;
+        int cTitle = dark ? 0xffe8e8ec : 0xff161823;
+        int cValue = dark ? 0xffb9bac2 : 0xff53545c;
+        int cLabel = dark ? 0xff9a9aa2 : 0xff8a8b91;
+        int cDiv   = dark ? 0x1fffffff : 0x14000000;
 
         LinearLayout root = new LinearLayout(act);
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = (int) (20 * d);
         root.setPadding(pad, (int) (18 * d), pad, pad);
-        // v2.00/v2.01：磨砂玻璃卡底。
-        root.setBackground(Theme.floatingCard(th, act, cBg, Theme.R_CARD));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(cBg);
+        bg.setCornerRadius(20 * d);
+        root.setBackground(bg);
 
         TextView title = text(act, "画质诊断", 22, cTitle);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(title);
 
-        // ---- 画质：一个分组容器包住全部行 ----
-        //
-        // v4.6（做法 A）：原来是裸行直接排在 root 上，全文只有一条分隔线，
-        // 看起来像"列表漏了容器"。现在与模块设置、作品信息同构：
-        // 分组标题 + 卡片容器 + 内缩分隔线。
-        root.addView(sectionLabel(act, "画质", cLabel));
-        LinearLayout qCard = group(act, th);
-
+        // ---- 当前画质 + 切换 ----
         final TextView qualityValue = text(act, qualityText(act), 16, cValue);
-        qCard.addView(row(act, "当前画质", qualityValue, cTitle));
-        qCard.addView(actionPill(act, Settings.preferSmall(act) ? "切换到高清" : "切换到省流",
+        root.addView(row(act, "当前画质", qualityValue, cTitle));
+        root.addView(actionPill(act, Settings.preferSmall(act) ? "切换到高清" : "切换到省流",
                 new Runnable() {
                     @Override public void run() {
                         boolean small = Settings.togglePreferSmall(act);
@@ -106,7 +94,7 @@ public final class QualitySheet {
                         DiagUi.toast(act, small ? "已切到省流画质" : "已切到高清画质");
                     }
                 }));
-        qCard.addView(dividerIn(act, cDiv));
+        root.addView(divider(act, cDiv));
 
         // ---- 分辨率 / 时长 ----
         String res = "-";
@@ -116,20 +104,14 @@ public final class QualitySheet {
             Object h = video == null ? null : Refl.field(video, "height");
             if (w != null && h != null) res = w + " × " + h;
         } catch (Throwable ignored) { }
-        qCard.addView(row(act, "分辨率", text(act, res, 16, cValue), cTitle));
-        qCard.addView(dividerIn(act, cDiv));
-        qCard.addView(row(act, "视频时长", text(act, StatsModel.durationText(aweme), 16, cValue), cTitle));
-        root.addView(qCard, cardLp(act));
+        root.addView(row(act, "分辨率", text(act, res, 16, cValue), cTitle));
+        root.addView(row(act, "视频时长", text(act, StatsModel.durationText(aweme), 16, cValue), cTitle));
 
         // ---- 两档地址（点击复制全文）----
         final String hq = AwemeModel.videoUrl(aweme, false);
         final String sq = AwemeModel.videoUrl(aweme, true);
-        root.addView(sectionLabel(act, "下载地址", cLabel));
-        LinearLayout uCard = group(act, th);
-        uCard.addView(urlRow(act, "高清地址", hq, cTitle, cValue, cLabel));
-        uCard.addView(dividerIn(act, cDiv));
-        uCard.addView(urlRow(act, "省流地址", sq, cTitle, cValue, cLabel));
-        root.addView(uCard, cardLp(act));
+        root.addView(urlRow(act, "高清地址", hq, cTitle, cValue, cLabel));
+        root.addView(urlRow(act, "省流地址", sq, cTitle, cValue, cLabel));
 
         root.addView(actionPill(act, "保存当前视频", new Runnable() {
             @Override public void run() { AwemeHook.saveCurrent(act); }
@@ -138,8 +120,19 @@ public final class QualitySheet {
         ScrollView scroll = new ScrollView(act);
         scroll.addView(root);
 
-        // v2.03：动画 + 窗口参数统一走 Motion.panel（高度自适应）。
-        Motion.panel(act, scroll, 0.86f, 0f, AwemeHook.triggerView);
+        Dialog dlg = new Dialog(act);
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dlg.setContentView(scroll);
+        Window w = dlg.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x00000000));
+            w.setGravity(Gravity.CENTER);
+            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            w.setDimAmount(0.45f);
+            w.setLayout((int) (act.getResources().getDisplayMetrics().widthPixels * 0.86f),
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+        dlg.show();
     }
 
     private static String qualityText(Context ctx) {
@@ -188,14 +181,14 @@ public final class QualitySheet {
         float d = ctx.getResources().getDisplayMetrics().density;
         TextView btn = new TextView(ctx);
         btn.setText(label);
-        btn.setTextSize(Theme.T_BODY);
+        btn.setTextSize(15);
         btn.setTypeface(Typeface.DEFAULT_BOLD);
         btn.setTextColor(0xffffffff);
         btn.setGravity(Gravity.CENTER);
         btn.setPadding(0, (int) (12 * d), 0, (int) (12 * d));
         GradientDrawable bbg = new GradientDrawable();
-        bbg.setColor(Theme.ACCENT);
-        bbg.setCornerRadius((int) (Theme.R_ROW * d));
+        bbg.setColor(0xfffe2c55);
+        bbg.setCornerRadius(14 * d);
         btn.setBackground(bbg);
         btn.setClickable(true);
         btn.setOnClickListener(new View.OnClickListener() {
@@ -218,53 +211,6 @@ public final class QualitySheet {
     private static String brief(String url) {
         if (url == null) return "（取不到 —— 停在视频上再开一次）";
         return url.length() <= 72 ? url : url.substring(0, 36) + " … " + url.substring(url.length() - 24);
-    }
-
-    /** 分组标题：12sp、字距 0.08，与模块设置一致。 */
-    private static TextView sectionLabel(Context ctx, String s, int color) {
-        float d = ctx.getResources().getDisplayMetrics().density;
-        TextView t = new TextView(ctx);
-        t.setText(s);
-        t.setTextSize(Theme.T_MICRO);
-        t.setTextColor(color);
-        t.setLetterSpacing(0.08f);
-        t.setPadding(0, (int) (Theme.G_SECTION_TOP * d), 0,
-                (int) (Theme.G_SECTION_BOTTOM * d));
-        return t;
-    }
-
-    /** 内缩分隔线：让线"属于行"而不是"属于面板"。 */
-    private static View dividerIn(Context ctx, int color) {
-        float d = ctx.getResources().getDisplayMetrics().density;
-        View v = new View(ctx);
-        v.setBackgroundColor(color);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 1);
-        lp.leftMargin = (int) (14 * d);
-        v.setLayoutParams(lp);
-        return v;
-    }
-
-    /** 分组容器：surfaceAlt 平铺，与外层 floatingCard 拉开一档。 */
-    private static LinearLayout group(Context ctx, Theme th) {
-        float d = ctx.getResources().getDisplayMetrics().density;
-        LinearLayout c = new LinearLayout(ctx);
-        c.setOrientation(LinearLayout.VERTICAL);
-        c.setPadding((int) (16 * d), (int) (4 * d), (int) (16 * d), (int) (4 * d));
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(th.surfaceAlt);
-        g.setCornerRadius((int) (Theme.R_ROW * d));
-        c.setBackground(g);
-        return c;
-    }
-
-    /** 分组容器的外边距。 */
-    private static LinearLayout.LayoutParams cardLp(Context ctx) {
-        float d = ctx.getResources().getDisplayMetrics().density;
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = (int) (Theme.G_CARD_GAP * d);
-        return lp;
     }
 
     private static View divider(Context ctx, int color) {
