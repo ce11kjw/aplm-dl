@@ -37,7 +37,7 @@ public final class Diag {
      * PackageInfo（Android 11+ 包可见性限制），只能编译期写死。
      * build.sh 会核对这里与 Manifest 是否一致，不一致直接拒绝出包。
      */
-    public static final String MODULE_VERSION = "1.57-glass";
+    public static final String MODULE_VERSION = "1.61b-kit";
     public static final String MODULE_PACKAGE = "com.aplm123.dl";
 
     /** 模块被加载进宿主的时刻，用来判断"这份诊断是本次启动的吗"。 */
@@ -334,8 +334,43 @@ section(b, "作品缓存清单（分辨照片是否入缓存）", cacheRows());
         r.put("播放器 setter", count(playerSetters));
         r.put("hook 通路", playerMode);
         r.put("当前作品判据", pickReason);
-        r.put("图集取自", AwemeModel.imagesFrom);
+        // ★ v1.59e：按**当前作品**的 awemeId 取图集来源（原来是全局静态，会串台）
+        try {
+            Object cur0 = AwemeHook.current();
+            r.put("图集取自", cur0 == null ? "-" : AwemeModel.imagesFromFor(cur0));
+        } catch (Throwable t) {
+            r.put("图集取自", "读取失败 " + t);
+        }
+        // ★ v1.59e：各候选路径的命中统计 —— 一眼看出哪条路真有数据
+        try {
+            r.put("图集路径统计", AwemeModel.pathStats());
+        } catch (Throwable t) {
+            r.put("图集路径统计", "读取失败 " + t);
+        }
+        // ★ v1.59：图集识别全落空时，把真实字段结构 dump 出来（照名字修，不猜）
+        // ★ v1.59d：即使 pickCurrent() 拿不到（render 点名但 CACHE 未覆盖），
+        //   也要退回 lastSeen 拿一个对象来 dump —— 否则最需要探针的时候反而没数据。
+        try {
+            Object cur = AwemeHook.current();
+            if (cur == null) cur = AwemeHook.lastSeenForProbe();
+            r.put("图集字段探针", cur == null
+                    ? "（无作品对象可探）"
+                    : AwemeModel.probeImageFields(cur));
+        } catch (Throwable t) {
+            r.put("图集字段探针", "读取失败 " + t);
+        }
         r.put("作品缓存", cacheSize + " 条");
+        // ★ v1.58 渲染探针：这才是"真正上屏"的信号，与 lastSeen 对照用
+        try {
+            r.put("渲染探针", RenderTracker.status());
+            r.put("渲染 awemeId", RenderTracker.renderAid() == null
+                    ? "未渲染过" : RenderTracker.renderAid());
+            long rat = RenderTracker.renderAt();
+            if (rat > 0) r.put("渲染距今", ((System.currentTimeMillis() - rat) / 1000) + "s");
+            r.put("渲染轨迹", RenderTracker.traceText());
+        } catch (Throwable t) {
+            r.put("渲染探针", "读取失败 " + t);
+        }
         r.put("正在播 id", playingId == null ? "播放器未给出" : playingId);
         try {
             String u = PlayerTracker.playingUrl();

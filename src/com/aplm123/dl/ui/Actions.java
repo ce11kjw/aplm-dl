@@ -94,20 +94,26 @@ public final class Actions {
     }
 
     /**
-     * 打开模块设置。
+     * 打开模块设置（v1.57-UI：改回**宿主内浮层**，不再跳转独立 App）。
      *
-     * 从宿主进程启动模块的 Activity 需要 NEW_TASK —— 宿主的 task 栈里
-     * 塞别的应用的 Activity 会被系统拒绝。
+     * ===== 为什么改回来 =====
+     * 历史上这条路来回折腾过三次：
+     *   1.19  模块设置跳 APP 主页            ← 最早就是跳转
+     *   1.65  重做为宿主内整页弹层            ← 修好了
+     *   v4.0  「模块设置」也指向 PanelActivity，删掉 SettingsSheet  ← 又改坏
+     *   v4.2  恢复设置浮层、改居中卡片        ← 最后的好版本
+     * 本版以 v4.2 的 SettingsSheet 为准：**在宿主里弹，就地改、就地生效**。
+     *
+     * 跳转独立 App 的体验问题：
+     *   · 宿主 task 栈塞别的应用 Activity 需 NEW_TASK，观感是"跳出去了"
+     *   · 用户要回到 TikTok 得手动切回来
+     *   · 模块 App 图标被隐藏时还会打不开（旧代码的 catch 就是兜这个）
      */
     private static void openSettings(Context ctx) {
         try {
-            Intent i = new Intent();
-            i.setClassName("com.aplm123.dl", SettingsActivity.class.getName());
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            ctx.startActivity(i);
+            SettingsSheet.show(ctx);
         } catch (Throwable t) {
             Diag.error("openSettings", t);
-            // 模块 APP 可能被用户隐藏了图标，那时 Activity 仍在但可能被禁用
             DiagUi.toast(ctx, "打不开模块设置：" + t);
         }
     }

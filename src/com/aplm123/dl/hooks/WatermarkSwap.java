@@ -375,6 +375,15 @@ public final class WatermarkSwap {
             addSkip("close 在主线程，跳过（避免卡界面）");
             return;
         }
+        // ★ 诊断：记录"真正覆写时"用的是哪条作品 —— 与登记时刻对照，
+        //   看"下载期间滑动"是否让 pickCurrent 换成了新作品。
+        try {
+            String t = new java.text.SimpleDateFormat("HH:mm:ss.SSS",
+                    java.util.Locale.US).format(new java.util.Date());
+            pickedAt = t + " " + curVid;
+            XposedBridge.log(TAG + ": [覆写时] " + t + " 作品=" + curVid);
+        } catch (Throwable ignored) { }
+
         String url;
         if ("video".equals(kind)) {
             // 覆写前先记下宿主写进去的大小：若某候选与它字节数相同，
@@ -636,6 +645,8 @@ public final class WatermarkSwap {
     /** 当前作品变了才重建干净地址表。 */
     /** 当前作品是谁、图集几张 —— 表空了要能看出原因。 */
     private static volatile String curVid = "-";
+    /** ★ 诊断：每次覆写时抓的"当前作品"（带时刻）。 */
+    private static volatile String pickedAt = "（无）";
     private static volatile int curImages;
     private static final StringBuilder SKIP_LOG = new StringBuilder();
 
@@ -703,6 +714,8 @@ public final class WatermarkSwap {
         r.put("跳过", skipped + " 次 · " + lastFail);
         r.put("跳过明细", SKIP_LOG.length() == 0 ? "（无）" : SKIP_LOG.toString());
         r.put("当前作品", curVid + " 图集 " + curImages + " 张");
+        r.put("覆写时作品", pickedAt);
+        r.put("作品切换轨迹", com.aplm123.dl.hooks.AwemeHook.seenTrace());
         r.put("最近成功", lastOk);
         r.put("有序干净表", ORDERED.size() + " 项");
         r.put("匹配方式", lastMatch);
@@ -710,6 +723,10 @@ public final class WatermarkSwap {
         r.put("视频地址校验", videoNote);
         r.put("视频候选", VIDEO_CANDS.size() + " 条 · " + videoCandLog);
         r.put("覆写开关", enabled ? "开（默认）" : "关（存在 aplm_off）");
+        // ★ 原生下载无水印（源头替换）——本版新增，见 VideoAddrSwap / NativeWmSwitch
+        r.put("宿主开关08Hy", com.aplm123.dl.hooks.NativeWmSwitch.status());
+        r.put("视频地址替换", com.aplm123.dl.hooks.VideoAddrSwap.status());
+        r.put("图集地址替换", com.aplm123.dl.hooks.ImageWmSwap.status());
         r.put("openOutputStream", streamCalls + " 次 · " + lastStream);
         r.put("openFileDescriptor", fdCalls + " 次 · " + lastFd);
         synchronized (INSERT_LOG) {

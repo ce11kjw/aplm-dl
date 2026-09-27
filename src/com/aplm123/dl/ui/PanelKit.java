@@ -83,6 +83,11 @@ public final class PanelKit {
 
     // ---------- 配色 ----------
 
+    // v1.57-UI：以下色值保持与原代码等价（真机已按这些值调过原生质感），
+    // 只是加注说明它们对应 Theme 的哪一档，避免以后两套体系各改各的。
+    //   LIGHT_PRIMARY/SECOND/CIRCLE  ≈ Theme(dark=false) 的 text/text3/surfaceAlt
+    //   DARK_PRIMARY/SECOND/CIRCLE   ≈ Theme(dark=true)  的 text/text3/surfaceAlt
+    // 圆钮**刻意不走 Theme**：它是复刻宿主原生面板的质感，色值必须与原生一致。
     public static final int LIGHT_PRIMARY = 0xff161823;
     public static final int LIGHT_SECOND  = 0xff8a8b91;
     public static final int LIGHT_CIRCLE  = 0xfff1f1f2;
@@ -450,5 +455,94 @@ public final class PanelKit {
 
     public static int dp(Context c, float value) {
         return (int) (value * c.getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    // ───────────────────── 网络略图（v1.59f）─────────────────────
+
+    /**
+     * 异步加载一张网络图到 ImageView。
+     *
+     * 为什么放在 PanelKit：视频信息行的略图、选择照片的网格、以后任何
+     * 需要缩略图的地方都用同一套 —— 避免各处各写一份解码逻辑。
+     *
+     * 要点：
+     *   1. **绝不在 UI 线程做网络**。fetch 是阻塞的，在主线程调会卡住整个对话框。
+     *   2. **解码前先算 inSampleSize**：封面/图集原图动辄 1080p 以上，
+     *      整张读进内存再缩放会浪费几十 MB，多图网格场景直接 OOM。
+     *      这里按目标像素边长反推采样率。
+     *   3. **失败保持占位**，不隐藏 View —— 尺寸不跳动，网格看起来才稳。
+     *   4. 所有异常吞掉只记诊断 —— 缩略图失败绝不能影响下载/保存功能。
+     *
+     * @param iv      目标 ImageView（调用方负责它的尺寸与背景占位）
+     * @param url     图片地址；空则直接返回
+     * @param referer 宿主 referer（部分 CDN 要求）
+     * @param targetPx 目标边长（px），用于算采样率
+     */
+    public static void loadThumb(final ImageView iv, final String url,
+                                 final String referer, final int targetPx) {
+        if (iv == null || url == null || url.isEmpty()) return;
+        // 标记当前请求，避免 ListView/RecyclerView 复用导致图错位
+        iv.setTag(0x7f0f0001, url);
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    byte[] data = com.aplm123.dl.util.Media.fetch(url, referer);
+                    if (data == null || data.length == 0) return;
+                    final Bitmap bm = decodeScaled(data, targetPx);
+                    if (bm == null) return;
+                    iv.post(new Runnable() {
+                        @Override public void run() {
+                            // 复用检查：期间被滚走/换了地址就不要贴了
+                            Object tag = iv.getTag(0x7f0f0001);
+                            if (tag != null && !url.equals(tag)) return;
+                            try {
+                                iv.setImageBitmap(bm);
+                                iv.setClipToOutline(true);
+                            } catch (Throwable ignored) { }
+                        }
+                    });
+                } catch (Throwable t) {
+                    com.aplm123.dl.hooks.Diag.error("thumb", t);
+                }
+            }
+        }, "aplm-dl-thumb").start();
+    }
+
+    /**
+     * 按目标边长解码，自动算 inSampleSize。
+     * 解码失败（不是图片/数据损坏）返回 null，由调用方保持占位。
+     */
+    public static Bitmap decodeScaled(byte[] data, int targetPx) {
+        try {
+            android.graphics.BitmapFactory.Options o =
+                    new android.graphics.BitmapFactory.Options();
+            // 第一遍只读尺寸，不分配像素内存
+            o.inJustDecodeBounds = true;
+            android.graphics.BitmapFactory.decodeByteArray(data, 0, data.length, o);
+            int w = o.outWidth, h = o.outHeight;
+            if (w <= 0 || h <= 0) {
+                // 尺寸读不出来（HEIC 等）：退回固定采样，至少能显示
+                o.inJustDecodeBounds = false;
+                o.inSampleSize = 4;
+                return android.graphics.BitmapFactory.decodeByteArray(data, 0, data.length, o);
+            }
+            int side = Math.max(w, h);
+            int sample = 1;
+            int want = targetPx > 0 ? targetPx : 256;
+            while (side / (sample * 2) >= want) sample *= 2;
+            o.inJustDecodeBounds = false;
+            o.inSampleSize = sample;
+            return android.graphics.BitmapFactory.decodeByteArray(data, 0, data.length, o);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** 圆角占位块（略图加载前/失败后显示）。 */
+    public static GradientDrawable placeholder(Context c, boolean dark, float radiusDp) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(dark ? 0x1fffffff : 0x0f000000);
+        g.setCornerRadius(dp(c, radiusDp));
+        return g;
     }
 }

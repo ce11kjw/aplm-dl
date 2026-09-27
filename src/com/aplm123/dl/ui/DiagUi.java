@@ -89,7 +89,7 @@ public final class DiagUi {
                                  final DiagLog.Result saved) {
         float d = act.getResources().getDisplayMetrics().density;
         boolean dark = PanelKit.isDark(act.getWindow().getDecorView());
-        int cBg    = dark ? 0xff1f1f24 : 0xffffffff;
+        int cBg    = Theme.forDark(dark).bg;   // ★ v1.59h：与内容卡底统一
         int cTitle = dark ? PanelKit.DARK_PRIMARY : PanelKit.LIGHT_PRIMARY;
         int cBody  = dark ? 0xffb9bac2 : 0xff53545c;
         int cSub   = dark ? PanelKit.DARK_SECOND : PanelKit.LIGHT_SECOND;
@@ -99,10 +99,8 @@ public final class DiagUi {
         card.setOrientation(LinearLayout.VERTICAL);
         int pad = (int) (18 * d);
         card.setPadding(pad, (int) (16 * d), pad, pad);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(cBg);
-        bg.setCornerRadius(20 * d);
-        card.setBackground(bg);
+        // ★ v1.59h：统一浮层卡底（实色面 + 顶边品牌条 + 1px 描边）
+        Theme.forDark(dark).applyPanelBg(card, act);
 
         LinearLayout head = new LinearLayout(act);
         head.setOrientation(LinearLayout.HORIZONTAL);
@@ -201,20 +199,43 @@ public final class DiagUi {
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dlg.setContentView(card);
         Window w = dlg.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x00000000));
-            w.setGravity(Gravity.CENTER);
-            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            w.setDimAmount(0.45f);
-            w.setLayout((int) (act.getResources().getDisplayMetrics().widthPixels * 0.86f),
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-        }
+        // ★ v1.59g：模块设置同款窗口皮肤 + 错峰动效
+        Motion.applySheetWindow(act, w, cBg);
         View.OnClickListener close = new View.OnClickListener() {
-            @Override public void onClick(View v) { dlg.dismiss(); }
+            @Override public void onClick(View v) {
+                // ★ v1.59f：退场也走动效（原来直接 dismiss，生硬）
+                Motion.out(card, null, w, new Runnable() {
+                    @Override public void run() {
+                        try { dlg.dismiss(); } catch (Throwable ignored) { }
+                    }
+                });
+            }
         };
         x.setOnClickListener(close);
         closeBtn.setOnClickListener(close);
         dlg.show();
+        // ★ v1.59f：入场/退场动效
+        Motion.inStaggered(card, w);
+        // 点外部收起
+        dlg.setCanceledOnTouchOutside(true);
+        dlg.setOnCancelListener(new android.content.DialogInterface.OnCancelListener() {
+            @Override public void onCancel(android.content.DialogInterface d) {
+                Motion.out(card, null, w, new Runnable() {
+                    @Override public void run() {
+                        try { dlg.dismiss(); } catch (Throwable ignored) { }
+                    }
+                });
+            }
+        });
+        dlg.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+            @Override public void onDismiss(android.content.DialogInterface d) {
+                try {
+                    card.setAlpha(1f);
+                    card.setScaleX(1f);
+                    card.setScaleY(1f);
+                } catch (Throwable ignored) { }
+            }
+        });
     }
 
     /** 非 Activity 场景的兜底弹窗（原实现）。 */

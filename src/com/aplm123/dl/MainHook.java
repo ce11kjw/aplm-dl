@@ -42,6 +42,34 @@ public final class MainHook implements IXposedHookLoadPackage, IXposedHookZygote
             AwemeHook.install(lpp);
             SaveFlowProbe.install(lpp);   // v1.42 只观测
             com.aplm123.dl.hooks.WatermarkSwap.loader = lpp.classLoader;   // v1.48 方案 A
+
+            // ── ★ 原生下载无水印：源头替换（本版新增）──────────────
+            //
+            // 反编译实证（47.0.15）：
+            //   LX/14QZ.LIZ() 选下载地址时，优先取 downloadNoWatermarkAddr，
+            //   但该分支被 AB 开关 LX/08Hy.LIZ() 罩着（真机诊断：
+            //   downloadWithoutWatermark=false，分支被跳过）；
+            //   跳过之后就落到 getDownloadAddr() 兜底 —— 下到带水印版。
+            //
+            //   AwemeVideoDownloadAbilityProtocol 读 14QZ.LIZ 执行下载，
+            //   全库只有 AwemeVideoDownloadConfiguration 构造它，链路唯一。
+            //
+            // 两条腿一起走：
+            //   ① NativeWmSwitch —— 把宿主自己的开关扳到 true，让它走正路
+            //   ② VideoAddrSwap  —— 直接在 getter 层替换返回值（同类模块
+            //                       com.seepd.toki 用的就是这个办法）
+            // 二者互不冲突，任一成功即可下到无水印；都失败也只是回到原状
+            // （覆写链路 WatermarkSwap 仍在兜底）。
+            com.aplm123.dl.hooks.NativeWmSwitch.install(lpp.classLoader);   // ① 开关
+            com.aplm123.dl.hooks.VideoAddrSwap.install(lpp.classLoader);    // ② 视频源头替换
+            // ③ 图集（照片）源头替换。
+            //    反编译实证（47.0.15）：图集下载的取址逻辑在 LX/14XN.LIZIZ，
+            //    它只从 ownerWatermarkImage / userWatermarkImage 取地址，
+            //    **从不读** PhotoModeImageUrlModel.displayImageNoWatermark
+            //    ——所以视频干净了图集仍带水印。这里把两个带水印字段
+            //    直接指向无水印字段，下游任何取址路径都受益。
+            com.aplm123.dl.hooks.ImageWmSwap.install(lpp.classLoader);      // ③ 图集源头替换
+
             XposedBridge.log(TAG + ": ready " + lpp.packageName);
         } catch (Throwable t) {
             Diag.error("install", t);

@@ -22,6 +22,7 @@ import com.aplm123.dl.hooks.AwemeHook;
 import com.aplm123.dl.hooks.Diag;
 import com.aplm123.dl.hooks.MusicModel;
 import com.aplm123.dl.hooks.StatsModel;
+import com.aplm123.dl.util.Media;
 
 import de.robv.android.xposed.XposedBridge;
 
@@ -90,12 +91,14 @@ public final class VideoInfoSheet {
 
         LinearLayout root = new LinearLayout(act);
         root.setOrientation(LinearLayout.VERTICAL);
-        int pad = (int) (20 * d);
-        root.setPadding(pad, (int) (18 * d), pad, pad);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(sBg);
-        bg.setCornerRadius(20 * d);   // 悬浮卡四角全圆
-        root.setBackground(bg);
+        // v1.57-UI：内边距统一收紧到 v4.2 标准（左右 18dp / 上 16dp / 下 20dp）。
+        // 原来各浮层 18~20dp 不等，观感"卡片太大、四周太空"。
+        int pad = (int) (16 * d);
+        root.setPadding(pad, (int) (13 * d), pad, (int) (16 * d));
+        // v1.57-UI：改回**实色精致风**（Emil/Apple 原则：层次靠材质分层，
+        // 不靠描边与半透明）。玻璃在宿主浮层上功耗偏高，且宿主面板
+        // 底色不可控，实色反而更干净。
+        Theme.forDark(dark).applyPanelBg(root, act);   // ★ v1.59h：统一浮层卡底
 
         TextView title = text(act, "视频信息", 22, sTitle);
         title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -112,7 +115,8 @@ public final class VideoInfoSheet {
         // ---- 四列统计 ----
         LinearLayout stats = new LinearLayout(act);
         stats.setOrientation(LinearLayout.HORIZONTAL);
-        stats.setPadding(0, (int) (14 * d), 0, (int) (14 * d));
+        // ★ v1.59 紧凑化：14→10dp
+        stats.setPadding(0, (int) (10 * d), 0, (int) (10 * d));
         stats.addView(statCell(act, StatsModel.countText(StatsModel.diggCount(aweme)), "点赞"));
         stats.addView(statCell(act, StatsModel.countText(StatsModel.commentCount(aweme)), "评论"));
         stats.addView(statCell(act, StatsModel.countText(StatsModel.collectCount(aweme)), "收藏"));
@@ -122,49 +126,56 @@ public final class VideoInfoSheet {
         root.addView(divider(act));
 
         // ---- 三行下载入口 ----
-        root.addView(actionRow(act, "视频信息", null, new Runnable() {
+        // ★ v1.59c：前两行左侧加略图（用户要求）。
+        // 「视频信息」= 视频首帧位图地址；「封面图片」= 封面图地址。
+        // 地址在 UI 线程同步取（都是反射读已有字段，很快），
+        // 真正的网络下载在 thumb() 内部异步做。
+        final String coverU = AwemeHook.coverUrl(aweme);
+        final String videoU = AwemeHook.currentVideoUrl(act);
+        root.addView(actionRow(act, "视频信息", null, videoU, dark, new Runnable() {
             @Override public void run() { AwemeHook.saveCurrent(act); }
         }));
         root.addView(divider(act));
-        root.addView(actionRow(act, "封面图片", null, new Runnable() {
+        root.addView(actionRow(act, "封面图片", null, coverU, dark, new Runnable() {
             @Override public void run() { AwemeHook.saveCover(act); }
         }));
         root.addView(divider(act));
-        root.addView(actionRow(act, "音乐信息", MusicModel.title(aweme), new Runnable() {
+        root.addView(actionRow(act, "音乐信息", MusicModel.title(aweme), null, dark, new Runnable() {
             @Override public void run() { AwemeHook.saveMusic(act); }
         }));
         root.addView(divider(act));
 
         // ---- 完整文案 ----
         final String desc = nz(AwemeHook.currentDescription());
-        TextView body = text(act, desc, 15, sValue);
-        body.setLineSpacing(0f, 1.25f);
+        TextView body = text(act, desc, 14, sValue);
+        body.setLineSpacing(0f, 1.2f);
         body.setTextIsSelectable(true);
         // 悬浮卡高度随内容走（WRAP_CONTENT），不限行的话长文案会把卡撑过整屏。
-        // 折到 8 行，点击展开 —— 比"固定高度、短内容留一片空白"好看。
-        body.setMaxLines(8);
+        // ★ v1.59 紧凑化：折到 4 行（原 8 行）—— 用户反馈"卡片太长"。
+        // 4 行足够看出内容，看不全点一下展开。
+        body.setMaxLines(4);
         body.setEllipsize(android.text.TextUtils.TruncateAt.END);
         body.setOnClickListener(new View.OnClickListener() {
             boolean expanded;
             @Override public void onClick(View v) {
                 expanded = !expanded;
-                body.setMaxLines(expanded ? 1000 : 8);
+                body.setMaxLines(expanded ? 1000 : 4);
                 body.setEllipsize(expanded ? null : android.text.TextUtils.TruncateAt.END);
             }
         });
         LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        bLp.topMargin = (int) (14 * d);
+        bLp.topMargin = (int) (10 * d);
         root.addView(body, bLp);
 
         // ---- 复制文案 ----
         TextView copy = new TextView(act);
         copy.setText("复制文案");
-        copy.setTextSize(17);
+        copy.setTextSize(15);
         copy.setTypeface(Typeface.DEFAULT_BOLD);
         copy.setTextColor(Color.WHITE);
         copy.setGravity(Gravity.CENTER);
-        copy.setPadding(0, (int) (14 * d), 0, (int) (14 * d));
+        copy.setPadding(0, (int) (11 * d), 0, (int) (11 * d));
         GradientDrawable cbg = new GradientDrawable();
         cbg.setColor(0xfffe2c55);
         cbg.setCornerRadius(14 * d);
@@ -177,7 +188,7 @@ public final class VideoInfoSheet {
         });
         LinearLayout.LayoutParams cpLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cpLp.topMargin = (int) (18 * d);
+        cpLp.topMargin = (int) (12 * d);
         root.addView(copy, cpLp);
 
         // 文案可能很长，整体套滚动
@@ -188,28 +199,80 @@ public final class VideoInfoSheet {
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dlg.setContentView(scroll);
         Window w = dlg.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x00000000));
-            // 居中悬浮卡：周围留空 + 背景压暗，与贴底 BottomSheet 区分开
-            w.setGravity(Gravity.CENTER);
-            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            w.setDimAmount(0.45f);
-            w.setLayout((int) (act.getResources().getDisplayMetrics().widthPixels * 0.68f),   // v1.36 用户要求再缩小
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-        }
+        // ★ v1.59g：改用「模块设置」那套窗口皮肤 + 动效（原样复用，不再自造）
+        Motion.applySheetWindow(act, w, Theme.forDark(dark).bg);
         dlg.show();
+        Motion.inStaggered(root, w);
+
+        // ★ v1.59b：点卡片外的悬空处收起（用户要求）。
+        //
+        // 为什么不能只给 scroll 挂 onClick：窗口是 WRAP_CONTENT，
+        // **窗口本身就等于卡片大小**，ScrollView 没有任何"卡片之外"的空白，
+        // 那个 onClick 永远不会被触发。卡片外的压暗区属于系统窗口，
+        // 点击不会传进来。
+        //
+        // 正确做法：用 setCanceledOnTouchOutside(true) —— 这正是它存在的意义，
+        // 系统会在判定"点击落在窗口外"时触发 onCancel，
+        // 而我们把它接到 Motion.out 上，先播收拢动画再真正 dismiss。
+        dlg.setCanceledOnTouchOutside(true);
+        dlg.setOnCancelListener(new android.content.DialogInterface.OnCancelListener() {
+            @Override public void onCancel(android.content.DialogInterface d) {
+                // 动画播完再真正移除窗口，否则会先消失再动，很突兀。
+                Motion.out(root, null, w, new Runnable() {
+                    @Override public void run() {
+                        try { dlg.dismiss(); } catch (Throwable ignored) { }
+                    }
+                });
+            }
+        });
+        dlg.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+            @Override public void onDismiss(android.content.DialogInterface d) {
+                // dialog 已被系统关掉，把动画态复位，避免视图被复用时有残留。
+                try {
+                    root.setAlpha(1f);
+                    root.setScaleX(1f);
+                    root.setScaleY(1f);
+                } catch (Throwable ignored) { }
+            }
+        });
     }
 
     // ---------- 组件 ----------
+
+    /**
+     * ★ v1.59c：网络图略图。用于「视频信息」「封面图片」两行的左侧小图。
+     * ★ v1.59f：实际加载逻辑移到 PanelKit.loadThumb（与照片选择网格共用），
+     *   这里只负责搭 View 与占位块。
+     */
+    private static View thumb(Context ctx, String url, boolean dark, int sizeDp) {
+        float d = ctx.getResources().getDisplayMetrics().density;
+        int size = (int) (sizeDp * d);
+
+        ImageView iv = new ImageView(ctx);
+        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        iv.setBackground(PanelKit.placeholder(ctx, dark, 10));
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
+        lp.rightMargin = (int) (10 * d);
+        iv.setLayoutParams(lp);
+
+        if (url != null && !url.isEmpty()) {
+            PanelKit.loadThumb(iv, url, com.aplm123.dl.hooks.Hosts.current().referer, size);
+        }
+        return iv;
+    }
 
     private static View infoRow(Context ctx, String k, String v) {
         float d = ctx.getResources().getDisplayMetrics().density;
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setPadding(0, (int) (14 * d), 0, (int) (14 * d));
-        row.addView(text(ctx, k, 16, sTitle),
-                new LinearLayout.LayoutParams((int) (96 * d), ViewGroup.LayoutParams.WRAP_CONTENT));
-        row.addView(text(ctx, v, 16, sValue),
+        // ★ v1.59 紧凑化：行内上下留白 14→10dp，标签列 96→84dp。
+        // 用户反馈"卡片太长"，这里三行元信息各减 8dp、统计行减 8dp、
+        // 下载入口三行各减 4dp，累计约省下 60dp（≈ 8% 屏高）。
+        row.setPadding(0, (int) (10 * d), 0, (int) (10 * d));
+        row.addView(text(ctx, k, 15, sTitle),
+                new LinearLayout.LayoutParams((int) (84 * d), ViewGroup.LayoutParams.WRAP_CONTENT));
+        row.addView(text(ctx, v, 15, sValue),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         return row;
     }
@@ -219,11 +282,12 @@ public final class VideoInfoSheet {
         LinearLayout col = new LinearLayout(ctx);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER);
-        TextView num = text(ctx, n, 21, sTitle);
+        // ★ v1.59 紧凑化：数字 21→19sp、名称 12→11sp
+        TextView num = text(ctx, n, 19, sTitle);
         num.setTypeface(Typeface.DEFAULT_BOLD);
         num.setGravity(Gravity.CENTER);
         col.addView(num);
-        TextView lb = text(ctx, name, 12, sLabel);
+        TextView lb = text(ctx, name, 11, sLabel);
         lb.setGravity(Gravity.CENTER);
         col.addView(lb);
         col.setLayoutParams(new LinearLayout.LayoutParams(
@@ -231,19 +295,31 @@ public final class VideoInfoSheet {
         return col;
     }
 
-    /** 带右侧红色「下载」按钮的一行。sub 非空时显示为副标题。 */
-    private static View actionRow(Context ctx, String label, String sub, final Runnable action) {
+    /**
+     * 带右侧红色「下载」按钮的一行。sub 非空时显示为副标题。
+     *
+     * ★ v1.59c：新增 thumbUrl/dark 两个参数 —— thumbUrl 非空时在行首放一个略图。
+     * 略图尺寸固定，加载失败保持占位块，行高不会跳。
+     */
+    private static View actionRow(Context ctx, String label, String sub, String thumbUrl,
+                                  boolean dark, final Runnable action) {
         float d = ctx.getResources().getDisplayMetrics().density;
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, (int) (12 * d), 0, (int) (12 * d));
+        // ★ v1.59 紧凑化：12→8dp，三行共省 24dp
+        row.setPadding(0, (int) (8 * d), 0, (int) (8 * d));
+
+        // ★ v1.59c：行首略图（有地址才放）
+        if (thumbUrl != null && !thumbUrl.isEmpty()) {
+            row.addView(thumb(ctx, thumbUrl, dark, 44));
+        }
 
         LinearLayout labels = new LinearLayout(ctx);
         labels.setOrientation(LinearLayout.VERTICAL);
-        labels.addView(text(ctx, label, 16, sTitle));
+        labels.addView(text(ctx, label, 15, sTitle));
         if (sub != null && !sub.isEmpty()) {
-            TextView s = text(ctx, sub, 12, sLabel);
+            TextView s = text(ctx, sub, 11, sLabel);
             s.setMaxLines(1);
             s.setEllipsize(android.text.TextUtils.TruncateAt.END);
             labels.addView(s);

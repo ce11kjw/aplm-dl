@@ -64,6 +64,8 @@ public final class DownloadPanel {
 
     private static void build(Activity act) {
         float d = act.getResources().getDisplayMetrics().density;
+        // v1.57-UI：固定深色，与其余宿主内浮层统一（原来这里是白底）。
+        final boolean dark = true;
 
         final Dialog dlg = new Dialog(act);
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -71,12 +73,17 @@ public final class DownloadPanel {
 
         LinearLayout root = new LinearLayout(act);
         root.setOrientation(LinearLayout.VERTICAL);
+        // v1.57-UI：内边距统一收紧到 v4.2 标准（左右 18dp / 上 16dp / 下 20dp）。
+        // 原来各浮层 18~20dp 不等，观感"卡片太大、四周太空"。
         int pad = (int) (18 * d);
-        root.setPadding(pad, pad, pad, pad);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xf7ffffff);
-        bg.setCornerRadius(20 * d);
-        root.setBackground(bg);
+        root.setPadding(pad, (int) (16 * d), pad, (int) (20 * d));
+        // v1.57-UI：玻璃拟态。原为纯色圆角底，现改为「实底 + 玻璃渐变 + 棱线」。
+        // 宿主面板背景不可控，纯半透明会糊在任意底色上，故先铺一层
+        // 接近宿主面板色的实底保证可读，再叠玻璃层。
+        // 原底色 0xf7ffffff（近白）+ 深色文字 —— 这个面板固定浅色，
+        // 不跟随宿主主题，所以玻璃参数也固定用浅色一套。
+        // v1.57-UI：改回实色精致风。
+        Theme.forDark(dark).applyPanelBg(root, act);   // ★ v1.59h：统一浮层卡底
 
         // ---- 标题栏 ----
         LinearLayout bar = new LinearLayout(act);
@@ -202,13 +209,12 @@ public final class DownloadPanel {
 
         dlg.setContentView(root);
         Window w = dlg.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x00000000));
-            w.setLayout((int) (act.getResources().getDisplayMetrics().widthPixels * 0.86f),
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-        }
+        // ★ v1.59h：模块设置同款窗口皮肤（底色取主题 bg，与内容卡底一致）
+        Motion.applySheetWindow(act, w,
+                Theme.forDark(PanelKit.isDark(act.getWindow().getDecorView())).bg);
         dlg.show();
         current = dlg;
+        Motion.inStaggered(root, w);
 
         // ---- 轮询刷新 ----
         ticker = new Runnable() {

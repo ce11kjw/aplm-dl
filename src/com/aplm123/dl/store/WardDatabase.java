@@ -198,7 +198,14 @@ public abstract class WardDatabase {
     /** 表结构常量。 */
     static final class Schema {
         static final String NAME = "aplm_ward.db";
-        static final int VERSION = 1;
+        /**
+         * ★ v1.60b：1 → 2。
+         * v2 新增两列：`avatar`（作者头像 URL）与 `nick`（作者昵称）。
+         * 为什么加：列表要显示头像 + 统计页要按用户聚合，
+         * 而原先表里只有 title（作品描述前几字 / 作者昵称），
+         * 作者信息与作品标题**混在一个字段**里，无法区分。
+         */
+        static final int VERSION = 2;
         static final String TABLE = "ward";
         private Schema() {}
     }
@@ -260,16 +267,68 @@ public abstract class WardDatabase {
         }
 
         public boolean insert(String kind, String targetId, String title, String note) {
+            return insert(kind, targetId, title, note, null, null);
+        }
+
+        /**
+         * ★ v1.60b：带头像与昵称的插入。
+         *
+         * 用 `INSERT OR REPLACE`（CONFLICT_REPLACE）→ **重复插眼会覆盖整行**。
+         * 这带来一个坑：如果第二次插眼时没带 avatar/nick（比如从评论区长按），
+         * 会把已有的头像信息**抹成 NULL**。所以这里做一次显式保留：
+         * 新值为 null 且旧值存在时，沿用旧值。
+         */
+        public boolean insert(String kind, String targetId, String title, String note,
+                              String avatar, String nick) {
             if (kind == null || targetId == null || targetId.isEmpty()) return false;
-            ContentValues v = new ContentValues();
-            v.put("kind", kind);
-            v.put("target_id", targetId);
-            v.put("title", title);
-            v.put("note", note);
-            v.put("created_at", System.currentTimeMillis());
             try {
+                if (avatar == null || nick == null) {
+                    String[] old = existingProfile(kind, targetId);
+                    if (avatar == null && old != null) avatar = old[0];
+                    if (nick == null && old != null) nick = old[1];
+                }
+                ContentValues v = new ContentValues();
+                v.put("kind", kind);
+                v.put("target_id", targetId);
+                v.put("title", title);
+                v.put("note", note);
+                v.put("created_at", System.currentTimeMillis());
+                v.put("avatar", avatar);
+                v.put("nick", nick);
                 boolean ok = helper.getWritableDatabase().insertWithOnConflict(
                         Schema.TABLE, null, v, SQLiteDatabase.CONFLICT_REPLACE) >= 0;
+                if (ok) tracker.notifyChanged();
+                return ok;
+            } catch (Throwable t) {
+                return false;
+            }
+        }
+
+        /** 读已有的 (avatar, nick)；没有返回 null。 */
+        private String[] existingProfile(String kind, String targetId) {
+            Cursor c = null;
+            try {
+                c = helper.getReadableDatabase().query(Schema.TABLE,
+                        new String[]{"avatar", "nick"},
+                        "kind=? AND target_id=?", new String[]{kind, targetId},
+                        null, null, null, "1");
+                return c.moveToFirst() ? new String[]{c.getString(0), c.getString(1)} : null;
+            } catch (Throwable t) {
+                return null;
+            } finally {
+                if (c != null) c.close();
+            }
+        }
+
+        /** 只补头像/昵称，不动其他字段。老记录回来补全时用。 */
+        public boolean updateProfile(String kind, String targetId, String avatar, String nick) {
+            if (kind == null || targetId == null) return false;
+            ContentValues v = new ContentValues();
+            v.put("avatar", avatar);
+            v.put("nick", nick);
+            try {
+                boolean ok = helper.getWritableDatabase().update(Schema.TABLE, v,
+                        "kind=? AND target_id=?", new String[]{kind, targetId}) > 0;
                 if (ok) tracker.notifyChanged();
                 return ok;
             } catch (Throwable t) {
@@ -318,6 +377,26 @@ public abstract class WardDatabase {
             }
         }
 
+        /**
+         * ★ v1.60b：按主键改备注。
+         *
+         * 为什么需要：分类管理要**批量改备注**（重命名/删除标签）。
+         * 用主键定位比 (kind, targetId) 更直接 —— 遍历时已经拿到 id 了，
+         * 再回查一次 targetId 是多余的一跳。
+         */
+        public boolean updateNoteById(long id, String note) {
+            ContentValues v = new ContentValues();
+            v.put("note", note);
+            try {
+                boolean ok = helper.getWritableDatabase().update(Schema.TABLE, v,
+                        "_id=?", new String[]{String.valueOf(id)}) > 0;
+                if (ok) tracker.notifyChanged();
+                return ok;
+            } catch (Throwable t) {
+                return false;
+            }
+        }
+
         public String noteOf(String kind, String targetId) {
             if (kind == null || targetId == null) return null;
             Cursor c = null;
@@ -345,11 +424,37 @@ public abstract class WardDatabase {
                 String where = kind == null ? null : "kind=?";
                 String[] args = kind == null ? null : new String[]{kind};
                 c = helper.getReadableDatabase().query(Schema.TABLE,
+                        new String[]{"_id", "kind", "target_id", "title", "note",
+                                     "created_at", "avatar", "nick"},
+                        where, args, null, null, "created_at DESC", "500");
+                while (c.moveToNext()) {
+                    out.add(new WardEntity(c.getLong(0), c.getString(1), c.getString(2),
+                            c.getString(3), c.getString(4), c.getLong(5),
+                            c.getString(6), c.getString(7)));
+                }
+            } catch (Throwable ignored) {
+                // ★ v1.60b：老库若还没迁移成功（无 avatar/nick 列），退回旧查询，
+                // 保证列表至少能显示，不让迁移问题变成"列表空白"。
+                if (out.isEmpty()) out = queryLegacy(kind);
+            } finally {
+                if (c != null) c.close();
+            }
+            return out;
+        }
+
+        /** 不含 avatar/nick 的查询，仅作迁移未完成时的兜底。 */
+        private List<WardEntity> queryLegacy(String kind) {
+            List<WardEntity> out = new ArrayList<>();
+            Cursor c = null;
+            try {
+                String where = kind == null ? null : "kind=?";
+                String[] args = kind == null ? null : new String[]{kind};
+                c = helper.getReadableDatabase().query(Schema.TABLE,
                         new String[]{"_id", "kind", "target_id", "title", "note", "created_at"},
                         where, args, null, null, "created_at DESC", "500");
                 while (c.moveToNext()) {
                     out.add(new WardEntity(c.getLong(0), c.getString(1), c.getString(2),
-                            c.getString(3), c.getString(4), c.getLong(5)));
+                            c.getString(3), c.getString(4), c.getLong(5), null, null));
                 }
             } catch (Throwable ignored) {
             } finally {
@@ -402,13 +507,42 @@ public abstract class WardDatabase {
                     + "title TEXT,"
                     + "note TEXT,"
                     + "created_at INTEGER NOT NULL,"
+                    + "avatar TEXT,"
+                    + "nick TEXT,"
                     + "UNIQUE(kind, target_id))");
             db.execSQL("CREATE INDEX idx_ward_kind ON " + Schema.TABLE + "(kind)");
+            db.execSQL("CREATE INDEX idx_ward_nick ON " + Schema.TABLE + "(nick)");
             CALLBACK.onCreate(db);
         }
 
+        /**
+         * ★ v1.60b：v1 → v2 迁移。
+         *
+         * 用 ALTER TABLE ADD COLUMN 而不是重建表 —— 老用户的插眼记录必须保住。
+         * SQLite 的 ADD COLUMN 是 O(1)（只改元数据），新增列默认 NULL，
+         * 正好对应"老记录没有头像/昵称"的语义，UI 侧会退回占位图。
+         *
+         * 用 try/catch 包住：如果用户在迁移中途被杀进程导致列已存在，
+         * 再执行会抛 "duplicate column name"，此时忽略即可继续。
+         */
         @Override public void onUpgrade(SQLiteDatabase db, int from, int to) {
-            // v1 首版，暂无迁移
+            if (from < 2) {
+                addColumnIfMissing(db, "avatar", "TEXT");
+                addColumnIfMissing(db, "nick", "TEXT");
+                try {
+                    db.execSQL("CREATE INDEX IF NOT EXISTS idx_ward_nick ON "
+                            + Schema.TABLE + "(nick)");
+                } catch (Throwable ignored) { }
+            }
+        }
+
+        /** 加列；已存在则忽略（迁移可重入）。 */
+        private static void addColumnIfMissing(SQLiteDatabase db, String col, String type) {
+            try {
+                db.execSQL("ALTER TABLE " + Schema.TABLE + " ADD COLUMN " + col + " " + type);
+            } catch (Throwable ignored) {
+                // duplicate column name —— 已经加过了
+            }
         }
 
         @Override public void onOpen(SQLiteDatabase db) {

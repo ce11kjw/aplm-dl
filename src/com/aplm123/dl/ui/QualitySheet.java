@@ -72,12 +72,14 @@ public final class QualitySheet {
 
         LinearLayout root = new LinearLayout(act);
         root.setOrientation(LinearLayout.VERTICAL);
-        int pad = (int) (20 * d);
-        root.setPadding(pad, (int) (18 * d), pad, pad);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(cBg);
-        bg.setCornerRadius(20 * d);
-        root.setBackground(bg);
+        // v1.57-UI：内边距统一收紧到 v4.2 标准（左右 18dp / 上 16dp / 下 20dp）。
+        // 原来各浮层 18~20dp 不等，观感"卡片太大、四周太空"。
+        int pad = (int) (18 * d);
+        root.setPadding(pad, (int) (16 * d), pad, (int) (20 * d));
+        // v1.57-UI：改回**实色精致风**（Emil/Apple 原则：层次靠材质分层，
+        // 不靠描边与半透明）。玻璃在宿主浮层上功耗偏高，且宿主面板
+        // 底色不可控，实色反而更干净。
+        Theme.forDark(dark).applyPanelBg(root, act);   // ★ v1.59h：统一浮层卡底
 
         TextView title = text(act, "画质诊断", 22, cTitle);
         title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -124,15 +126,31 @@ public final class QualitySheet {
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dlg.setContentView(scroll);
         Window w = dlg.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x00000000));
-            w.setGravity(Gravity.CENTER);
-            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            w.setDimAmount(0.45f);
-            w.setLayout((int) (act.getResources().getDisplayMetrics().widthPixels * 0.86f),
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-        }
+        // ★ v1.59g：模块设置同款窗口皮肤 + 错峰动效
+        Motion.applySheetWindow(act, w, Theme.forDark(dark).bg);
         dlg.show();
+        Motion.inStaggered(root, w);
+
+        // ★ v1.59b：点卡片外收起，与 VideoInfoSheet / WardListSheet 一致。
+        dlg.setCanceledOnTouchOutside(true);
+        dlg.setOnCancelListener(new android.content.DialogInterface.OnCancelListener() {
+            @Override public void onCancel(android.content.DialogInterface d) {
+                Motion.out(root, null, w, new Runnable() {
+                    @Override public void run() {
+                        try { dlg.dismiss(); } catch (Throwable ignored) { }
+                    }
+                });
+            }
+        });
+        dlg.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+            @Override public void onDismiss(android.content.DialogInterface d) {
+                try {
+                    root.setAlpha(1f);
+                    root.setScaleX(1f);
+                    root.setScaleY(1f);
+                } catch (Throwable ignored) { }
+            }
+        });
     }
 
     private static String qualityText(Context ctx) {

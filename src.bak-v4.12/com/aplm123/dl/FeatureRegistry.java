@@ -1,0 +1,75 @@
+package com.aplm123.dl;
+
+import com.aplm123.dl.hooks.Hosts;
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * 功能卡片注册表 + 适配状态口径。
+ *
+ * 状态不是实时探测，而是代码里已验证到哪一步的记录：
+ *   OK      —— 真机验证过，数据源与 UI 挂载点都通了
+ *   PARTIAL —— 数据源已确认，UI 挂载点未验证（或反之）
+ *   UNKNOWN —— 代码路径存在但没在该宿主上跑过
+ *   NONE    —— 该宿主上没做
+ * 这样比假装"实时检测"更诚实，也避免误报可用。
+ */
+public final class FeatureRegistry {
+    public static final String OK = "✓";
+    public static final String PARTIAL = "⚠";
+    public static final String UNKNOWN = "?";
+    public static final String NONE = "×";
+
+    public static final class Feature {
+        public final String id;
+        public final String name;
+        public final String group;
+        public final String summary;
+        /** TikTok 状态。 */
+        final String tiktok;
+
+        Feature(String id, String name, String group, String summary, String tiktok) {
+            this.id = id; this.name = name; this.group = group;
+            this.summary = summary; this.tiktok = tiktok;
+        }
+    }
+    // TikTok 状态依据：模型类名沿用字节 aweme 代码库，
+    //                 但未在 TikTok 真机上验证过，故一律不高于 PARTIAL。
+    public static final List<Feature> ALL = Arrays.asList(
+        new Feature("video_download", "视频下载", "视频",
+                "解析 playAddr 取无水印地址", PARTIAL + " 模型同源，未真机验证"),
+        new Feature("video_info", "作品信息", "视频",
+                "aid / 作者 / 音乐 / 类型 / 描述", PARTIAL + " 模型同源，未真机验证"),
+        new Feature("music_download", "下载音乐", "视频",
+                "Aweme.music → Music → UrlModel", UNKNOWN + " 未验证"),
+        new Feature("photo_download", "图集下载", "图片",
+                "Aweme.images → ImageUrlStruct", PARTIAL + " 模型同源，未真机验证"),
+        new Feature("live_photo", "实况合成", "图片",
+                "图片 + 动态部分合成 Motion Photo", PARTIAL + " 模型同源，未真机验证"),
+        new Feature("cover_download", "主页背景图", "作者",
+                "User.coverUrl，UI 锚点 BannerViewPager", UNKNOWN + " 未验证"),
+        new Feature("comment_image", "评论图片", "评论",
+                "Comment → CommentImageStruct", NONE + " 未做"),
+        new Feature("batch_download", "批量下载", "作者",
+                "主页作品格子多选", NONE + " 未做"),
+        new Feature("author_note", "设置备注", "作者",
+                "备注写入 WardDatabase，列表优先显示", OK + " 与宿主无关"),
+        new Feature("host_ingest", "宿主接入", "系统",
+                "模块是否注入该宿主进程", UNKNOWN + " 待验证")
+    );
+
+    private FeatureRegistry() {}
+
+    public static Feature byId(String id) {
+        if (id == null) return null;
+        for (Feature f : ALL) if (f.id.equals(id)) return f;
+        return null;
+    }
+
+    /** 某功能在某宿主上的状态。未安装时直接说未安装，避免误导。 */
+    public static String stateOf(Feature f, Hosts.Profile p, boolean installed) {
+        if (f == null || p == null) return UNKNOWN;
+        if (!installed) return NONE + " 宿主未安装";
+        return f.tiktok;
+    }
+}

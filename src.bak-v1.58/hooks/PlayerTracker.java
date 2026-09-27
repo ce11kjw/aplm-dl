@@ -1,0 +1,371 @@
+package com.aplm123.dl.hooks;
+
+import java.lang.reflect.Method;
+import java.util.Collections;
+import java.util.List;
+
+import de.robv.android.xposed.XC_MethodHook;
+import de.robv.android.xposed.XposedBridge;
+
+import com.aplm123.dl.util.UrlUtil;
+
+/**
+ * 跟踪播放器正在播哪个视频。
+ *
+ * 为什么需要：宿主会预加载下一条作品，看 A 时 B 的 Aweme getter 已经被调用了
+ * （预取封面、预缓冲）。"最后调用 getter 的那条"不等于"屏幕上那条"。
+ * 播放器拿到的 videoId 才是真正在播的那条。
+ *
+ * 上一版为什么 hook 到 0 个：
+ *   1. 类名只试两个，TikTok 侧播放器封装类名不同
+ *   2. 方法名白名单太窄（7 个），字节各分支命名不一致
+ *   3. 只收第一个参数是 String 的，实际有 setVideoID(String, int) 这类重载
+ * 这版改成：多类名候选 + 名字前缀匹配 + 任意位置 String 参数，
+ * 全都落空时把候选类的方法名 dump 到日志，下次照名字加白名单，不再靠猜。
+ */
+final class PlayerTracker {
+    private PlayerTracker() {}
+
+    private static final String TAG = "aplm-dl/player";
+
+    /** 候选播放器类。前两个是字节自研 SDK，后面是各宿主的包装层。 */
+    private static final String[] ENGINE_CLASSES = {
+        "com.ss.ttvideoengine.TTVideoEngine",
+        "com.ss.ttvideoengine.TTVideoEngineInterface",
+        "com.ss.android.ugc.aweme.player.sdk.impl.TTPlayerImpl",
+        "com.ss.android.ugc.playerkit.simapicommon.SimContext",
+        "com.ss.android.ugc.aweme.simkit.impl.player.PlayerManager",
+    };
+
+    /**
+     * 方法名前缀。用 startsWith 而不是等值匹配 ——
+     * setVideoID / setVideoId / setVideoModel / setDirectURL / setDataSource
+     * 各分支拼写不同，前缀能一网打尽。
+     */
+    private static final String[] NAME_PREFIXES = {
+        "setVideoID", "setVideoId", "setVideoModel", "setDirect", "setLocalURL",
+        "setDataSource", "setPlayAuthToken", "setSource", "prepareWithVideoId",
+    };
+
+    private static volatile String playingId;
+    /**
+     * playingId 的写入时刻。
+     *
+     * 为什么需要：照片帖子（photo mode）**不经过播放器**，
+     * 于是 playingId 会一直停在上一条视频上。pickCurrent 无条件优先
+     * playingId 的话，看照片时会稳定返回那条陈旧的视频 ——
+     * v1.11 修好播放器 hook 后这个回归立刻暴露了。
+     * 有了时刻就能与"aweme 最后被 getter 触碰的时刻"比较，谁新用谁。
+     */
+    private static volatile long playingAt;
+    /** 播放器收到的完整地址。setDirectURL 的入参本身就是真实可用的播放地址，
+     *  旧版只从里面抠 video_id 就把它丢了 —— 字段被混淆时这是现成的取址通路。 */
+    private static volatile String playingUrl;
+    /** 最近一次看到的 mdl 代理地址原串，诊断用。 */
+    private static volatile String playingMdl;
+    /** 从 mdl 里解出的真实 CDN 地址，取址全落空时的兵家。 */
+    private static volatile List<String> playingCdnUrls = Collections.emptyList();
+    /** dump 只做一次，否则每次注入都刷日志。 */
+    private static volatile boolean dumped;
+
+    /** @return 是否成功装上 hook */
+    static boolean install(ClassLoader cl) {
+        int total = 0;
+        StringBuilder tried = new StringBuilder();
+
+        for (String name : ENGINE_CLASSES) {
+            Class<?> engine;
+            try {
+                engine = Class.forName(name, false, cl);
+            } catch (Throwable ignored) {
+                continue;
+            }
+            tried.append(name).append(' ');
+            int n = hookClass(engine);
+            total += n;
+            XposedBridge.log(TAG + ": " + engine.getName() + " -> hooked " + n);
+            if (n > 0 && Diag.playerClass.equals("-")) Diag.playerClass = engine.getName();
+        }
+
+        if (total == 0) {
+            // 真机日志（TikTok 46.6.3）证实：TTVideoEngine **类存在**（Class.forName 成功，
+            // 所以它出现在 tried 里），但 hookClass 返回 0 —— 即没有任何方法叫
+            // setVideoID / setDirectURL 之类。TikTok 的 R8 把方法名混淆了。
+            //
+            // 猜混淆后的名字是徒劳的。改换判据：**不看方法名，看参数值的形状**。
+            // setVideoID(String) / setDirectURL(String) 的签名不会因混淆改变，
+            // 而它们的入参一定是 videoId（v + 31 位字母数字）或 http/mdl 地址。
+            // 于是把所有带 String 参数的方法都 hook 上，在回调里按值形状过滤 ——
+            // 混淆改名它也躲不掉，因为值的样子不会变。
+            XposedBridge.log(TAG + ": 名字匹配全落空，改走值形状过滤");
+            total = hookByValueShape(cl, tried);
+            if (total == 0) {
+                Diag.error("player", "值形状过滤也落空: " + tried.toString().trim());
+                XposedBridge.log(TAG + ": 回退到 getter 热度判定");
+            } else {
+                Diag.playerMode = "值形状过滤（方法名被混淆）";
+            }
+        } else {
+            Diag.playerMode = "方法名匹配";
+        }
+        Diag.playerSetters = total;
+        Diag.playerMethods = collectMethodNames(cl);
+        return total > 0;
+    }
+
+    /**
+     * 兜底通路：hook 所有带 String 参数的方法，靠**值的形状**筛出视频源。
+     *
+     * 为什么可行：混淆改方法名，但不改方法签名，也不改入参的内容。
+     * videoId 形如 v14044g50000d9m6857og65jtbp45v6g（TikTok 真机实测），
+     * 旧版实测 v0300fg10000da9dmhvog65oenqla6ug —— 都是 v + 31 位字母数字。
+     * 地址则以 http 或 mdl:// 开头。这三种形状之外的字符串一律忽略。
+     *
+     * 代价：会 hook 到一批无关方法（setTag / setSubTag 这类）。
+     * 但 record() 只做两三次字符检查，开销可忽略，且不匹配就直接丢弃。
+     */
+    private static int hookByValueShape(ClassLoader cl, StringBuilder tried) {
+        int total = 0;
+        for (String name : ENGINE_CLASSES) {
+            Class<?> engine;
+            try {
+                engine = Class.forName(name, false, cl);
+            } catch (Throwable ignored) {
+                continue;
+            }
+            Method[] methods;
+            try {
+                methods = engine.getDeclaredMethods();
+            } catch (Throwable t) {
+                continue;
+            }
+            int n = 0;
+            for (Method m : methods) {
+                final int idx = firstStringParam(m);
+                if (idx < 0) continue;
+                try {
+                    XposedBridge.hookMethod(m, new XC_MethodHook() {
+                        @Override protected void beforeHookedMethod(MethodHookParam p) {
+                            Diag.playerCalls++;
+                            if (p.args == null || idx >= p.args.length) return;
+                            Object v = p.args[idx];
+                            if (v instanceof String && looksLikeSource((String) v)) {
+                                record((String) v);
+                            }
+                        }
+                    });
+                    n++;
+                } catch (Throwable ignored) {
+                    // 单个方法 hook 失败不影响其他
+                }
+            }
+            total += n;
+            XposedBridge.log(TAG + ": [值形状] " + engine.getName() + " -> hooked " + n);
+            if (n > 0 && Diag.playerClass.equals("-")) Diag.playerClass = engine.getName();
+        }
+        return total;
+    }
+
+    /** 是不是"视频源"形状的字符串：videoId / http 地址 / mdl 代理地址。 */
+    private static boolean looksLikeSource(String s) {
+        if (s == null || s.length() < 16) return false;
+        if (s.startsWith("http") || s.startsWith("mdl://")) return true;
+        // videoId：v 开头，其余全字母数字，长度 20 以上（实测 32）
+        if (s.charAt(0) != 'v' || s.length() < 20 || s.length() > 64) return false;
+        for (int i = 1; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * 候选类的方法清单，写进诊断报告。
+     *
+     * 原来只 dump 到 XposedBridge 日志 —— 而看 LSPosed 日志要另开 app、
+     * 还得从几万行里翻。方法名是下一轮精确适配的唯一依据，
+     * 必须落在能直接读到的地方。只取带 String 参数的，其余无关。
+     */
+    private static java.util.Map<String, String> collectMethodNames(ClassLoader cl) {
+        java.util.Map<String, String> out = new java.util.LinkedHashMap<>();
+        for (String name : ENGINE_CLASSES) {
+            Class<?> c;
+            try {
+                c = Class.forName(name, false, cl);
+            } catch (Throwable ignored) {
+                continue;
+            }
+            StringBuilder b = new StringBuilder();
+            int n = 0;
+            try {
+                for (Method m : c.getDeclaredMethods()) {
+                    if (firstStringParam(m) < 0) continue;
+                    if (b.length() > 0) b.append(", ");
+                    b.append(m.getName()).append('(');
+                    Class<?>[] ps = m.getParameterTypes();
+                    for (int i = 0; i < ps.length; i++) {
+                        if (i > 0) b.append(',');
+                        b.append(ps[i].getSimpleName());
+                    }
+                    b.append(')');
+                    n++;
+                    if (b.length() > 1200) { b.append(" …"); break; }
+                }
+            } catch (Throwable t) {
+                b.append("列举失败 ").append(t);
+            }
+            out.put(shortName(name), n == 0 ? "（无带 String 参的方法）" : (n + " 个: " + b));
+        }
+        if (out.isEmpty()) out.put("(无)", "候选类在本宿主中都不存在");
+        return out;
+    }
+
+    private static String shortName(String fq) {
+        int i = fq.lastIndexOf('.');
+        return i < 0 ? fq : fq.substring(i + 1);
+    }
+
+    /** hook 一个类里所有形似"设置视频源"的方法。 */
+    private static int hookClass(Class<?> engine) {
+        int n = 0;
+        Method[] methods;
+        try {
+            methods = engine.getDeclaredMethods();
+        } catch (Throwable t) {
+            return 0;
+        }
+        for (Method m : methods) {
+            if (!nameMatches(m.getName())) continue;
+            final int idx = firstStringParam(m);
+            if (idx < 0) continue;
+            try {
+                XposedBridge.hookMethod(m, new XC_MethodHook() {
+                    @Override protected void beforeHookedMethod(MethodHookParam p) {
+                        if (p.args != null && idx < p.args.length && p.args[idx] instanceof String) {
+                            record((String) p.args[idx]);
+                        }
+                    }
+                });
+                n++;
+            } catch (Throwable ignored) {
+                // 单个方法 hook 失败不影响其他
+            }
+        }
+        return n;
+    }
+
+    /** 任意位置的 String 参数下标；没有返回 -1。 */
+    private static int firstStringParam(Method m) {
+        Class<?>[] ps;
+        try {
+            ps = m.getParameterTypes();
+        } catch (Throwable t) {
+            return -1;
+        }
+        for (int i = 0; i < ps.length; i++) {
+            if (ps[i] == String.class) return i;
+        }
+        return -1;
+    }
+
+    private static boolean nameMatches(String name) {
+        for (String p : NAME_PREFIXES) {
+            if (name.startsWith(p)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * 全落空时把候选类的方法名打出来。
+     * 这不是修复，是为下一版提供事实依据 —— 有真名字再加白名单，不猜。
+     */
+    private static void dumpCandidates(ClassLoader cl) {
+        if (dumped) return;
+        dumped = true;
+        for (String name : ENGINE_CLASSES) {
+            Class<?> c;
+            try {
+                c = Class.forName(name, false, cl);
+            } catch (Throwable ignored) {
+                continue;
+            }
+            XposedBridge.log(TAG + ": --- methods of " + name + " ---");
+            try {
+                for (Method m : c.getDeclaredMethods()) {
+                    Class<?>[] ps = m.getParameterTypes();
+                    StringBuilder sb = new StringBuilder("  ").append(m.getName()).append('(');
+                    for (int i = 0; i < ps.length; i++) {
+                        if (i > 0) sb.append(", ");
+                        sb.append(ps[i].getSimpleName());
+                    }
+                    sb.append(") -> ").append(m.getReturnType().getSimpleName());
+                    XposedBridge.log(TAG + ":" + sb);
+                }
+            } catch (Throwable t) {
+                XposedBridge.log(TAG + ": dump " + name + " failed " + t);
+            }
+        }
+    }
+
+    /**
+     * 入参可能是裸 videoId、完整 http 地址，也可能是 mdl:// 代理地址。
+     *
+     * 旧版只判 startsWith("http")，于是整串 mdl 地址被当成 videoId 存进 playingId，
+     * CACHE.get(playingId) 永远未命中 —— “按正在播的 id 精确取作品”彻底失效，
+     * 一直在走“退回最后见到的”路径，而那可能是预加载的下一条。
+     */
+    private static void record(String arg) {
+        if (arg == null || arg.isEmpty()) return;
+
+        if (UrlUtil.isMdl(arg)) {
+            playingMdl = arg;
+            List<String> cdn = UrlUtil.mdlUrls(arg);
+            if (!cdn.isEmpty()) {
+                playingCdnUrls = cdn;
+                playingUrl = cdn.get(0);      // u0 是宿主选定的优先线
+            }
+            String id = UrlUtil.mdlVideoId(arg);
+            if (id != null) {
+                playingId = id;
+                playingAt = System.currentTimeMillis();
+                Diag.playingId = id;
+            }
+            return;
+        }
+
+        String id = arg.startsWith("http") ? UrlUtil.videoIdFrom(arg) : arg;
+        if (arg.startsWith("http")) playingUrl = arg;
+        if (id != null && !id.isEmpty()) {
+            playingId = id;
+            playingAt = System.currentTimeMillis();
+            Diag.playingId = id;
+        }
+    }
+
+    /** 正在播放的 videoId；拿不到返回 null。 */
+    static String playingId() {
+        return playingId;
+    }
+
+    /** playingId 的写入时刻（epoch ms）；从未写过返回 0。 */
+    static long playingAt() {
+        return playingAt;
+    }
+
+    /** 播放器拿到的完整播放地址；反射取址全部落空时用它兜底。 */
+    static String playingUrl() {
+        return playingUrl;
+    }
+
+    /** mdl 代理地址原串，诊断用。 */
+    static String playingMdl() {
+        return playingMdl;
+    }
+
+    /** mdl 里解出的全部真实 CDN 地址，按优先级。 */
+    static List<String> playingCdnUrls() {
+        return playingCdnUrls;
+    }
+}

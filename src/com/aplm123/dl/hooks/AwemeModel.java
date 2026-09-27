@@ -4,7 +4,10 @@ import com.aplm123.dl.util.Refl;
 import com.aplm123.dl.util.UrlUtil;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 从 Aweme 对象读媒体地址（字节 aweme 代码库，TikTok 用）。
@@ -148,8 +151,189 @@ public final class AwemeModel {
         } catch (Throwable ignored) { }
     }
 
-    /** images() 实际取自哪条路径，写进诊断。空串表示还没调用过。 */
+    /**
+     * images() 实际取自哪条路径，写进诊断。
+     *
+     * ★ v1.59e 修：原来是**单一静态**，每调一次 images() 就被覆盖一次。
+     * 而 images() 在视频上也会被调（预加载、绑定视图都会问"有没有图集"），
+     * 于是诊断里常常看到「全部候选路径落空」—— 那是**最后一次调用的结果**
+     * （往往是一条视频），而不是"当前作品"的结果。
+     * 真机上就出现过这种自相矛盾的一对：
+     *     图集取自  全部候选路径落空
+     *     图集项数  14
+     *
+     * 现在改成 key = awemeId 的映射，并记录成功路径的次数，
+     * 诊断里按"当前作品"的 awemeId 去取，不再串台。
+     */
+    /**
+     * 最近一次**成功**解出图集的路径。仅用于兼容老诊断字段。
+     *
+     * ★ v1.59e：它曾经是唯一的来源标记，但因为是全局静态、每调一次 images()
+     * 就被覆盖（视频作品也调，会把结果写成"落空"），造成过
+     * `图集取自 全部候选路径落空` 与 `图集项数 14` 并存的自相矛盾。
+     * 现在按 awemeId 记在 IMAGES_FROM 里，本字段只作兜底显示。
+     */
     public static volatile String imagesFrom = "-";
+
+    private static final Map<String, String> IMAGES_FROM =
+            Collections.synchronizedMap(new LinkedHashMap<String, String>(64, 0.75f, true) {
+                @Override protected boolean removeEldestEntry(Map.Entry<String, String> e) {
+                    return size() > 64;
+                }
+            });
+
+    /** 每种候选路径的成功/尝试计数，用来看哪条路真有数据。诊断用。 */
+    private static final Map<String, int[]> PATH_HITS =
+            Collections.synchronizedMap(new LinkedHashMap<String, int[]>());
+
+    private static void notePath(String label, boolean ok, int raw, int resolved) {
+        synchronized (PATH_HITS) {
+            int[] c = PATH_HITS.get(label);
+            if (c == null) { c = new int[3]; PATH_HITS.put(label, c); }
+            c[0]++;                       // 尝试次数
+            if (ok) { c[1]++; c[2] = resolved; }  // 命中次数 + 最近解出数
+        }
+    }
+
+    /** 某个作品的图集取自哪条路径。找不到记录返回"-"。 */
+    public static String imagesFromFor(Object aweme) {
+        String id = null;
+        try { id = awemeId(aweme); } catch (Throwable ignored) { }
+        if (id == null) return "-";
+        String v = IMAGES_FROM.get(id);
+        return v == null ? "-" : v;
+    }
+
+    /** 各候选路径的命中统计，诊断用。 */
+    public static String pathStats() {
+        StringBuilder b = new StringBuilder();
+        synchronized (PATH_HITS) {
+            if (PATH_HITS.isEmpty()) return "（无调用）";
+            for (Map.Entry<String, int[]> e : PATH_HITS.entrySet()) {
+                int[] c = e.getValue();
+                b.append(e.getKey()).append(": 尝试 ").append(c[0])
+                 .append(" / 命中 ").append(c[1]);
+                if (c[1] > 0) b.append("（最近解出 ").append(c[2]).append(" 项）");
+                b.append('\n');
+            }
+        }
+        return b.toString().trim();
+    }
+
+    /** ★ v1.59 探针：aweme 上所有"疑似图集"字段的转储，给诊断用。只算一次。 */
+    private static volatile String imageProbe = null;
+
+    /**
+     * ★ v1.59 诊断探针：把 aweme 上**所有**与图集有关的字段名 dump 出来。
+     *
+     * 为什么需要：images() 的 4 条候选路径（顶层 images / photoModeImageInfo.imageList /
+     * photoModeImageInfo.photoModeImageList / imagePostStruct.images）在真机上
+     * **全部落空**（诊断："图集取自 全部候选路径落空"）。这说明真实字段名不在候选里 ——
+     * 继续加候选就是猜。先把真实结构 dump 出来，照名字改，不猜。
+     *
+     * 判据：字段名含 image/pic/photo/album/cover 任一，或类型是 List/数组。
+     * 命中就记录 名字 + 类型 + 取值摘要。
+     */
+    public static String probeImageFields(Object aweme) {
+        // ★ v1.59d：只缓存**有内容**的结果。若上次什么都没找到（说明当时那条不是图集），
+        // 这次换了作品要重新探 —— 否则永远停在"没有任何名字像图集的字段"上。
+        if (imageProbe != null && !imageProbe.startsWith("（")) return imageProbe;
+        if (aweme == null) return "（无作品对象）";
+
+        StringBuilder b = new StringBuilder();
+        try {
+            java.util.LinkedHashSet<String> seen = new java.util.LinkedHashSet<>();
+            for (Class<?> c = aweme.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+                java.lang.reflect.Field[] fs;
+                try {
+                    fs = c.getDeclaredFields();
+                } catch (Throwable t) {
+                    continue;
+                }
+                for (java.lang.reflect.Field f : fs) {
+                    if (f.isSynthetic()) continue;
+                    String nm = f.getName();
+                    String low = nm.toLowerCase(java.util.Locale.US);
+                    if (!(low.contains("image") || low.contains("pic") || low.contains("photo")
+                          || low.contains("album") || low.contains("awemetype")
+                          || low.contains("cover"))) continue;
+                    if (!seen.add(nm)) continue;
+                    Object v;
+                    try {
+                        f.setAccessible(true);
+                        v = f.get(aweme);
+                    } catch (Throwable t) {
+                        v = "<取值失败>";
+                    }
+                    b.append(nm).append(" : ")
+                     .append(f.getType().getSimpleName()).append(" = ")
+                     .append(briefOf(v)).append('\n');
+
+                    // List 字段再往里钻一层，显示元素类型
+                    if (v instanceof java.util.List) {
+                        java.util.List<?> l = (java.util.List<?>) v;
+                        b.append("    └ 元素 ").append(l.size()).append(" 个");
+                        if (!l.isEmpty() && l.get(0) != null) {
+                            Object e = l.get(0);
+                            b.append("，类型 ").append(e.getClass().getSimpleName());
+                            b.append("，字段: ").append(fieldNames(e));
+                        }
+                        b.append('\n');
+                    } else if (isHost(v)) {
+                        b.append("    └ 字段: ").append(fieldNames(v)).append('\n');
+                    }
+                }
+            }
+            if (b.length() == 0) b.append("（没有任何名字像图集的字段）");
+            b.append("\nawemeType = ").append(String.valueOf(Refl.field(aweme, "awemeType")));
+        } catch (Throwable t) {
+            imageProbe = "探针异常: " + t;
+            return imageProbe;
+        }
+        imageProbe = b.toString();
+        return imageProbe;
+    }
+
+    /** 宿主对象的字段名清单（截断）。 */
+    private static String fieldNames(Object o) {
+        if (o == null) return "-";
+        StringBuilder b = new StringBuilder();
+        int n = 0;
+        for (Class<?> c = o.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+            try {
+                for (java.lang.reflect.Field f : c.getDeclaredFields()) {
+                    if (f.isSynthetic()) continue;
+                    if (b.length() > 0) b.append(", ");
+                    b.append(f.getName());
+                    if (++n > 30) return b.append(" …").toString();
+                }
+            } catch (Throwable ignored) { }
+        }
+        return b.length() == 0 ? "-" : b.toString();
+    }
+
+    private static boolean isHost(Object v) {
+        if (v == null) return false;
+        String n = v.getClass().getName();
+        return n.startsWith("com.ss.") || n.startsWith("com.bytedance.");
+    }
+
+    /** 取值摘要：List 显示大小，String 截断，其余给类名。 */
+    private static String briefOf(Object v) {
+        if (v == null) return "null";
+        if (v instanceof String) {
+            String s = (String) v;
+            return s.length() > 60 ? '"' + s.substring(0, 60) + "…\"" : '"' + s + '"';
+        }
+        if (v instanceof java.util.List) return "List[" + ((java.util.List<?>) v).size() + "]";
+        if (v instanceof java.util.Map) return "Map[" + ((java.util.Map<?, ?>) v).size() + "]";
+        if (v.getClass().isArray()) {
+            try { return "Array[" + java.lang.reflect.Array.getLength(v) + "]"; }
+            catch (Throwable ignored) { return "Array"; }
+        }
+        return v.getClass().getSimpleName();
+    }
+
 
     /**
      * 图集/实况列表。带动态部分的项是实况。
@@ -170,39 +354,56 @@ public final class AwemeModel {
      * 每项的地址照旧交给 UrlFinder：项内 UrlModel 字段名会混淆，按名字取不可靠。
      */
     public static List<Item> images(Object aweme) {
-        // 顶层 → photoModeImageInfo 下。
-        // TikTok 的两个平行列表都试：都是 12 项，哪个能解出地址用哪个。
-        // 不写死 awemeType==150 做判断 —— 版本相关常量正是参考项目锁死 46.0.3 的原因。
-        List<Item> out = tryList(Refl.list(aweme, "images", "imageList", "image_list"), "顶层 images");
+        final String id = idOf(aweme);
+        // ★ v1.59e：真实字段名来自探针 dump —— 顶层是 `imageInfos`（不是 images/imageList）。
+        // 探针输出（真机）：
+        //     imageInfos          : List = ...   ← ★ 图集真正的挂载点
+        //     photoModeImageInfo  : PhotoModeImageInfo = ...
+        // 旧候选名 `images` / `imageList` / `image_list` 在 TikTok 46.8.3 上都不存在，
+        // 这正是"全部候选路径落空"的来源。把 imageInfos 放在最前。
+        List<Item> out = tryList(Refl.list(aweme, "imageInfos", "image_infos",
+                                           "images", "imageList", "image_list"),
+                                 "顶层 imageInfos", id);
         if (!out.isEmpty()) return out;
 
         Object info = Refl.field(aweme, "photoModeImageInfo", "photo_mode_image_info");
         if (info != null) {
-            out = tryList(Refl.list(info, "imageList", "image_list"),
-                          "photoModeImageInfo.imageList");
+            // ★ v1.59e：imageInfos 同样要在 info 这层试
+            out = tryList(Refl.list(info, "imageInfos", "image_infos",
+                                    "imageList", "image_list"),
+                          "photoModeImageInfo.imageInfos", id);
             if (!out.isEmpty()) return out;
 
             out = tryList(Refl.list(info, "photoModeImageList", "photo_mode_image_list"),
-                          "photoModeImageInfo.photoModeImageList");
+                          "photoModeImageInfo.photoModeImageList", id);
             if (!out.isEmpty()) return out;
         }
 
-        // 兜底：imagePostStruct（部分分支用这个名字挂图集）
+        // 兜底：imagePostStruct / imagePost（部分分支用这两个名字挂图集）
         Object post = Refl.field(aweme, "imagePostStruct", "image_post_struct", "imagePost");
         if (post != null) {
-            out = tryList(Refl.list(post, "images", "imageList", "image_list"),
-                          "imagePostStruct.images");
+            out = tryList(Refl.list(post, "imageInfos", "image_infos",
+                                    "images", "imageList", "image_list"),
+                          "imagePostStruct.imageInfos", id);
             if (!out.isEmpty()) return out;
         }
 
-        imagesFrom = "全部候选路径落空";
+        if (id != null) IMAGES_FROM.put(id, "全部候选路径落空");
         return new ArrayList<>();
     }
 
+    /** awemeId，失败返回 null。 */
+    private static String idOf(Object aweme) {
+        try { return awemeId(aweme); } catch (Throwable ignored) { return null; }
+    }
+
     /** 把一个候选列表解成 Item；解不出地址就返回空表，交由调用方试下一条路径。 */
-    private static List<Item> tryList(List<?> imgs, String label) {
+    private static List<Item> tryList(List<?> imgs, String label, String awemeId) {
         List<Item> out = new ArrayList<>();
-        if (imgs == null || imgs.isEmpty()) return out;
+        if (imgs == null || imgs.isEmpty()) {
+            notePath(label, false, imgs == null ? -1 : imgs.size(), 0);
+            return out;
+        }
 
         for (Object img : imgs) {
             if (img == null) continue;
@@ -211,8 +412,11 @@ public final class AwemeModel {
             String live = UrlFinder.video(img, false);
             out.add(new Item(pic, live));
         }
+        notePath(label, !out.isEmpty(), imgs.size(), out.size());
         if (!out.isEmpty()) {
-            imagesFrom = label + "（" + imgs.size() + " 项，解出 " + out.size() + "）";
+            String desc = label + "（" + imgs.size() + " 项，解出 " + out.size() + "）";
+            imagesFrom = desc;                       // 兼容老字段：最近一次成功
+            if (awemeId != null) IMAGES_FROM.put(awemeId, desc);   // ★ 按作品记，不串台
         }
         return out;
     }

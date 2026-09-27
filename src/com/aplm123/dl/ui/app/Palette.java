@@ -61,7 +61,11 @@ public final class Palette {
 
     // ───────────── 兼容旧字段 ─────────────
 
-    public static final int CARD = 0xff111820;
+    // v1.57-UI: 由不透明实灰 0xff111820 改为**半透明**。
+    // 原先它不透底，玻璃层的纵向渐变叠在它上等于叠在实色上，
+    // 看不出透光；改成半透明后背景光晕才透得出来
+    // （Apple/Emil 原则：层次靠材质本身，而不是描边）。
+    public static final int CARD = 0xcc111820;
     public static final int CARD_HI = 0xff10241f;
 
     // ───────────── 语义色 ─────────────

@@ -1,0 +1,339 @@
+package com.aplm123.dl.ui;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.content.Context;
+import android.view.ContextThemeWrapper;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.os.Build;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.view.animation.AccelerateInterpolator;
+import android.view.animation.DecelerateInterpolator;
+import android.view.animation.OvershootInterpolator;
+import android.widget.ScrollView;
+
+import com.aplm123.dl.hooks.Diag;
+
+/**
+ * v2.03 面板动效 + 弹窗皮肤。
+ *
+ * 两件事：
+ *   1) 进出场动画。**从被点击的那个按钮长出来**，收回时缩回同一点。
+ *      用户明确要的："我点作品信息，他就从作品信息那个按键弹出来，收回去也一样"。
+ *   2) 弹窗皮肤统一。此前 AwemeHook / SharePanelHook 用裸
+ *      `new AlertDialog.Builder(ctx)`（单参构造，走系统默认主题）→ 白底黑字，
+ *      与模块深色卡完全脱节。这里提供 dialogTheme() 产出深色包装 Context。
+ *
+ * ── 为什么锚点要换算坐标系 ──
+ * 面板是 Dialog，它有**自己的窗口**。触发按钮在宿主 Activity 的窗口里。
+ * 两个窗口的坐标系原点不同，不能把按钮的 getX() 直接当 pivot 用。
+ * 必须：按钮位置 → 屏幕坐标（getLocationOnScreen）→ 本 Dialog 窗口位置
+ * （也是 getLocationOnScreen）→ 相减得到 Dialog 内的局部坐标。
+ *
+ * ── 为什么动画前要等下一次布局 ──
+ * 视图刚 attach 时 getWidth()/getHeight() 还是 0，此时设 pivot 无效
+ * （pivot 会被当成 0,0 → 从左上角缩放）。必须 post 到下一帧，
+ * 让窗口完成首次 layout 后再设 pivot 起动画。这与 v1.92 踩的坑同源：
+ * onAttachedToWindow 时 layout 未完成。
+ */
+public final class Motion {
+
+    private Motion() {}
+
+    /** 进场时长。比出场长，让"弹出"有从容感。 */
+    private static final long IN_MS  = 300;
+    /** 出场时长。必须短于进场，收起要干脆，拖沓会显卡。 */
+    private static final long OUT_MS = 190;
+
+    /** 进场起始缩放。0.86 配 overshoot 回弹，幅度明显但不夸张。 */
+    private static final float IN_SCALE = 0.86f;
+    /** 出场终止缩放。收到略小于 1 而非 0 —— 到 0 会看起来像"被吞掉"。 */
+    private static final float OUT_SCALE = 0.88f;
+
+    // ------------------------------------------------------------------
+    // 动画
+    // ------------------------------------------------------------------
+
+    /**
+     * 进场：从 anchor 处放大 + 淡入 + 轻微上浮。
+     *
+     * @param card   要动画的卡片根视图
+     * @param anchor 触发它的控件；为 null 时退化为居中缩放（居中卡片）
+     * @param window 卡片所在的 Dialog 窗口；为 null 时按居中处理
+     */
+    public static void in(final View card, final View anchor, final Window window) {
+        if (card == null) return;
+
+        // 先设初始状态并隐藏，避免动画开始前闪一帧原尺寸。
+        card.setAlpha(0f);
+        card.setScaleX(IN_SCALE);
+        card.setScaleY(IN_SCALE);
+
+        card.post(new Runnable() {
+            @Override public void run() {
+                try {
+                    applyPivot(card, anchor, window);
+
+                    card.setAlpha(1f);
+                    card.setScaleX(1f);
+                    card.setScaleY(1f);
+                    card.animate()
+                        .setDuration(IN_MS)
+                        // 轻回弹：略冲过 1 再落回。0.5 是"能看出弹性"的下限，
+                        // 低于 0.3 基本察觉不到，高于 0.8 会显得晃。
+                        .setInterpolator(new OvershootInterpolator(0.6f))
+                        .start();
+                } catch (Throwable t) {
+                    Diag.error("motionIn", t);
+                    // 动画失败不能让卡片停在透明态 —— 那等于功能坏了。
+                    card.setAlpha(1f);
+                    card.setScaleX(1f);
+                    card.setScaleY(1f);
+                }
+            }
+        });
+    }
+
+    /**
+     * 出场：缩回 anchor 并淡出，结束后再真正 dismiss。
+     *
+     * @param onEnd 动画结束回调 —— 在这里 dismiss，不能提前。
+     */
+    public static void out(final View card, final View anchor, final Window window,
+                           final Runnable onEnd) {
+        if (card == null) {
+            if (onEnd != null) onEnd.run();
+            return;
+        }
+        try {
+            applyPivot(card, anchor, window);
+            card.animate()
+                .setDuration(OUT_MS)
+                // 出场用加速：起步慢、收尾快，读起来像"收回去"而不是"淡掉"。
+                .setInterpolator(new AccelerateInterpolator(1.6f))
+                .alpha(0f)
+                .scaleX(OUT_SCALE)
+                .scaleY(OUT_SCALE)
+                .withEndAction(new Runnable() {
+                    @Override public void run() {
+                        if (onEnd != null) onEnd.run();
+                    }
+                })
+                .start();
+        } catch (Throwable t) {
+            Diag.error("motionOut", t);
+            if (onEnd != null) onEnd.run();
+        }
+    }
+
+    /**
+     * 把 anchor 在屏幕上的位置，换算成 card 所在窗口内的局部坐标，
+     * 设为 card 的缩放中心。
+     *
+     * 拿不到 anchor（长按菜单、无触发源）时退回卡片中心 —— 居中卡片
+     * 从自身中心缩放是正确表现。绝不退回 (0,0)：那是左上角，
+     * 视觉上像卡片"从屏幕角落飞出来"，比不做动画还糟。
+     */
+    private static void applyPivot(View card, View anchor, Window window) {
+        float pivotX = card.getWidth()  / 2f;
+        float pivotY = card.getHeight() / 2f;
+
+        if (anchor != null && window != null && anchor.isAttachedToWindow()) {
+            try {
+                int[] a = new int[2];
+                int[] w = new int[2];
+                anchor.getLocationOnScreen(a);
+                window.getDecorView().getLocationOnScreen(w);
+
+                // anchor 中心点（屏幕坐标）→ Dialog 窗口内局部坐标
+                float ax = a[0] + anchor.getWidth()  / 2f - w[0];
+                float ay = a[1] + anchor.getHeight() / 2f - w[1];
+
+                // 触发点若落在卡片范围内，用触发点；否则夹到卡片边缘。
+                // 不夹的话，按钮在屏幕底部而卡片在上方时，pivot 会跑到卡外
+                // 很远，缩放看起来像"平移"而不是"长出"。
+                pivotX = clamp(ax, 0f, Math.max(0f, card.getWidth()));
+                pivotY = clamp(ay, 0f, Math.max(0f, card.getHeight()));
+            } catch (Throwable ignored) {
+                // 坐标系换算失败就用中心，不报错 —— 动画降级不影响功能。
+            }
+        }
+        card.setPivotX(pivotX);
+        card.setPivotY(pivotY);
+    }
+
+    private static float clamp(float v, float lo, float hi) {
+        return v < lo ? lo : (v > hi ? hi : v);
+    }
+
+    /**
+     * 贴底 sheet 的进场动画。
+     *
+     * 与居中卡不同：贴底 sheet 的 pivot 固定在**下缘中心**，表现为
+     * "从屏幕底部升起"，不使用触发按钮坐标 —— 贴底容器从按钮那点缩放
+     * 会让整块卡片在水平方向偏移，看起来像在乱窜。
+     *
+     * @param card 要动画的内容视图
+     * @param win  所在窗口（设 pivot 用，可为 null）
+     * @param host 窗口级容器；窗口背景已自带顶部圆角，这里只淡入它
+     */
+    public static void bindSheet(final View card, final Window win, final View host) {
+        final View target = (host != null) ? host : card;
+        if (target == null) return;
+        target.setAlpha(0f);
+        target.post(new Runnable() {
+            @Override public void run() {
+                try {
+                    card.setPivotX(card.getWidth() / 2f);
+                    card.setPivotY(Math.max(0f, card.getHeight()));  // 下缘
+                    target.animate().setDuration(IN_MS)
+                            .setInterpolator(new DecelerateInterpolator(1.6f))
+                            .alpha(1f).start();
+                } catch (Throwable t) {
+                    Diag.error("motionSheet", t);
+                    target.setAlpha(1f);
+                }
+            }
+        });
+    }
+
+    // ------------------------------------------------------------------
+    // 弹窗皮肤
+    // ------------------------------------------------------------------
+
+    /**
+     * 给 AlertDialog 包一层深色主题，解决"白底黑字"。
+     *
+     * 为什么用 ContextThemeWrapper 而不是在 Builder 里传样式资源：
+     * 模块 APK 走的是 aapt2 手写构建，加自定义 style 需要在 res/values
+     * 里新增条目并确保 aapt2 链接正确。而系统自带的
+     * Theme.DeviceDefault.Dialog.Alert 已存在，直接引用零构建风险。
+     *
+     * 深浅取自实际主题 —— 宿主深色时给深色弹窗，浅色时给浅色，
+     * 不写死。
+     */
+    public static Context dialogTheme(Context ctx) {
+        if (ctx == null) return null;
+        try {
+            int style = Theme.of(ctx).dark
+                    ? android.R.style.Theme_DeviceDefault_Dialog_Alert
+                    : android.R.style.Theme_DeviceDefault_Light_Dialog_Alert;
+            return new ContextThemeWrapper(ctx, style);
+        } catch (Throwable t) {
+            Diag.error("dialogTheme", t);
+            return ctx;
+        }
+    }
+
+    /**
+     * 弹出对话框并给它加同样的进出场动画。
+     *
+     * AlertDialog 是系统组件，拿不到"触发按钮"引用，所以 pivot 走卡片中心，
+     * 但淡入 + 缩放依然让它不再是硬切出现。窗口位置在 show() 之后才确定，
+     * 因此动画挂在 show() 之后。
+     */
+    public static void showAnimated(final android.app.AlertDialog dlg, final Window window) {
+        if (dlg == null) return;
+        try {
+            dlg.show();
+        } catch (Throwable t) {
+            Diag.error("dlgShow", t);
+            return;
+        }
+        // 系统弹窗自带窗口动画，这里只补内容视图的缩放/淡入，
+        // 避免与窗口动画叠加成"双重动画"的抖动感。
+        try {
+            View content = window == null ? null : window.getDecorView();
+            if (content != null) {
+                content.setAlpha(0f);
+                content.animate().setDuration(200)
+                        .setInterpolator(new DecelerateInterpolator(1.4f))
+                        .alpha(1f).start();
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    // ------------------------------------------------------------------
+    // Dialog 统一构建（5 个面板共用）
+    // ------------------------------------------------------------------
+
+    /**
+     * 建一个无标题、透明背景、居中、带遮罩的 Dialog，并挂上进出场动画。
+     *
+     * 抽出来的原因：5 个面板各写一遍这段（VideoInfoSheet / SettingsSheet /
+     * QualitySheet / DiagUi / DownloadPanel），参数已经漂移过（遮罩 0.45 /
+     * 0.5、宽度 0.84 / 0.88 都有）。一份定义避免继续分叉，也保证动画
+     * 只在**一个地方**接入 —— 否则改一处漏四处。
+     *
+     * @param content     卡片内容视图
+     * @param widthRatio  宽度占屏比
+     * @param heightRatio 高度占屏比，<=0 表示 WRAP_CONTENT
+     * @param anchor      触发按钮，决定从哪长出来
+     *
+     * 注意：滚动容器由调用方自理（见下方注释），本方法只管窗口与动画。
+     */
+    public static Dialog panel(Activity act, View content, float widthRatio,
+                               float heightRatio, View anchor) {
+        Dialog dlg = new Dialog(act);
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+        // ⚠️ 不要在这里再包一层 ScrollView。
+        //
+        // v2.03 初版就是这样写的，结果三个面板全崩：
+        //   IllegalStateException: The specified child already has a parent.
+        // 原因：VideoInfoSheet / QualitySheet / SettingsSheet 在**调用本方法
+        // 之前**就已经建好 ScrollView 并 addView(root) 了，root 的父已经存在。
+        // 再塞进新 ScrollView 必然抛异常。滚动由调用方按需自理。
+        dlg.setContentView(content);
+
+        Window w = dlg.getWindow();
+        final float wr = widthRatio <= 0 ? 0.84f : widthRatio;
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            w.setGravity(android.view.Gravity.CENTER);
+            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            w.setDimAmount(0.45f);
+            int screenW = act.getResources().getDisplayMetrics().widthPixels;
+            w.setLayout((int) (screenW * wr), ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+
+        dlg.show();
+
+        // show() 之后窗口真实尺寸才确定，heightRatio 与 pivot 都必须在此时设。
+        Window shown = dlg.getWindow();
+        if (shown != null) {
+            try {
+                int screenW = act.getResources().getDisplayMetrics().widthPixels;
+                int screenH = act.getResources().getDisplayMetrics().heightPixels;
+                shown.setLayout((int) (screenW * wr),
+                        heightRatio > 0 ? (int) (screenH * heightRatio)
+                                        : ViewGroup.LayoutParams.WRAP_CONTENT);
+            } catch (Throwable ignored) { }
+            in(content, anchor, shown);
+        } else {
+            in(content, anchor, null);
+        }
+        return dlg;
+    }
+
+    /**
+     * 关闭面板：先播出场动画，动画结束再 dismiss。
+     *
+     * 注意不能在动画里直接 dlg.dismiss() —— 窗口一销毁动画就中断，
+     * 看起来是"啪地消失"，等于没做。
+     */
+    public static void closePanel(final Dialog dlg, View card, View anchor, Window window) {
+        if (dlg == null) return;
+        out(card, anchor, window, new Runnable() {
+            @Override public void run() {
+                try {
+                    dlg.dismiss();
+                } catch (Throwable ignored) { }
+            }
+        });
+    }
+}

@@ -54,6 +54,8 @@ public class AwemeHook {
     private static boolean activityHookInstalled;
     private static volatile boolean modelHooksInstalled;
     private static volatile boolean playerHookAttempted;
+    /** 渲染探针只装一次。 */
+    private static volatile boolean renderHookAttempted;
 
     /**
      * 探针 getter 数量上限。命中任一即认为该 Aweme 正在展示。
@@ -67,15 +69,51 @@ public class AwemeHook {
     /**
      * 见过的作品，按 videoId 存。容量有限防内存涨。
      * 用 LinkedHashMap 的 LRU 模式：新的挤掉最老的。
+     *
+     * ★ v1.59d：16 → 48。真机诊断显示，屏幕那条**常常不在**这 16 条里
+     * （256 个 getter 探针不保证覆盖到当前播放项，尤其预加载抢调用时），
+     * 导致 RenderTracker 点名了却查不到对象。48 条仍是很小的内存开销
+     * （每条只是个引用），但覆盖率高得多。
      */
+    private static final int CACHE_MAX = 48;
     private static final Map<String, Object> CACHE =
-        Collections.synchronizedMap(new LinkedHashMap<String, Object>(24, 0.75f, true) {
+        Collections.synchronizedMap(new LinkedHashMap<String, Object>(CACHE_MAX, 0.75f, true) {
             @Override protected boolean removeEldestEntry(Map.Entry<String, Object> e) {
-                return size() > 16;
+                return size() > CACHE_MAX;
             }
         });
     /** 播放器 hook 失败时的退路：最后见到的那条 */
     private static volatile Object lastSeen;
+
+    /**
+     * ★ 诊断用：lastSeen 的变化轨迹（最近 N 条）。
+     *
+     * 要查的问题："下载期间滑动 → 下到滑动后那条"。
+     * 怀疑链条：覆写在下载**完成时**才执行，而 pickCurrent() 取的是
+     * lastSeen（"最后被 getter 触碰的作品"）—— 滑动会把它改成新作品。
+     * 所以需要看清：从"登记待覆写目标"到"真正覆写"之间，
+     * lastSeen 到底变了几次、变成了谁。
+     */
+    private static final java.util.ArrayDeque<String> SEEN_TRACE =
+            new java.util.ArrayDeque<>();
+    /** 记录一条 lastSeen 变化。 */
+    static void traceSeen(String vid) {
+        synchronized (SEEN_TRACE) {
+            String t = new java.text.SimpleDateFormat("HH:mm:ss.SSS",
+                    java.util.Locale.US).format(new java.util.Date());
+            SEEN_TRACE.addLast(t + " " + vid);
+            while (SEEN_TRACE.size() > 12) SEEN_TRACE.removeFirst();
+        }
+    }
+    /** 给诊断用。 */
+    static String seenTrace() {
+        synchronized (SEEN_TRACE) {
+            if (SEEN_TRACE.isEmpty()) return "（无）";
+            StringBuilder b = new StringBuilder();
+            for (String x : SEEN_TRACE) b.append(x).append('\n');
+            return b.toString().trim();
+        }
+    }
     /**
      * lastSeen 的写入时刻，与 PlayerTracker.playingAt() 比较用。
      *
@@ -85,9 +123,9 @@ public class AwemeHook {
     private static volatile long lastSeenAt;
     /** 每条 aweme 最后被 getter 触碰的时刻，key 与 CACHE 一致。诊断要按此排序。 */
     private static final Map<String, Long> TOUCH =
-        Collections.synchronizedMap(new LinkedHashMap<String, Long>(24, 0.75f, true) {
+        Collections.synchronizedMap(new LinkedHashMap<String, Long>(CACHE_MAX, 0.75f, true) {
             @Override protected boolean removeEldestEntry(Map.Entry<String, Long> e) {
-                return size() > 16;
+                return size() > CACHE_MAX;
             }
         });
     /** dump 只做一次，否则反复点悬浮球会把日志刷爆 */
@@ -101,8 +139,58 @@ public class AwemeHook {
             playerHookAttempted = true;
             PlayerTracker.install(loader);
         }
+        if (!renderHookAttempted) {
+            renderHookAttempted = true;
+            try {
+                RenderTracker.install(loader);
+            } catch (Throwable t) {
+                // 渲染探针失败不得影响既有功能
+                XposedBridge.log(TAG + ": RenderTracker 安装失败 " + t);
+            }
+        }
         SharePanelHook.install();
         hookActivityLifecycle();
+        installExtraEngines();
+    }
+
+    /**
+     * ★ v1.61：安装全部扩展引擎（净化 / 伪装 / 界面）。
+     *
+     * 全部包 try/catch —— 任何一个引擎失败都不能影响既有的下载/插眼功能。
+     * 而且每个引擎**自己内部也判断开关**：没开的引擎几乎零开销
+     * （净化引擎在没有开关时第一行就 return）。
+     *
+     * 为什么用 Activity 做 Context 而不是 lpp：LSPosed 的 LoadPackageParam
+     * 不直接给 Context，得等 Activity attach。但 Settings 读 SharedPreferences
+     * 需要 Context —— 所以这里传 null，各引擎在第一次 onResume 时再拿到真实 Context
+     * （它们内部都有 `appCtx` 字段，onResume 路径会补上）。
+     */
+    private static void installExtraEngines() {
+        try {
+            PurifyEngine.install(loader);
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + ": PurifyEngine 安装失败 " + t);
+        }
+        try {
+            SpoofEngine.install(null, loader);
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + ": SpoofEngine 安装失败 " + t);
+        }
+        try {
+            DeviceSpoof.install(null, loader);
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + ": DeviceSpoof 安装失败 " + t);
+        }
+        try {
+            GpsSpoof.install(null, loader);
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + ": GpsSpoof 安装失败 " + t);
+        }
+        try {
+            UiEngine.install(null, loader);
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + ": UiEngine 安装失败 " + t);
+        }
     }
 
     /** 宿主 ClassLoader，给 ClassFinder 用。 */
@@ -210,6 +298,7 @@ public class AwemeHook {
         }
         lastSeen = aweme;
         lastSeenAt = now;
+        try { traceSeen(String.valueOf(AwemeModel.videoId(aweme))); } catch (Throwable ignored) { }
         try {
             String vid = ID_CACHE.get(aweme);
             if (vid == null) {
@@ -230,17 +319,25 @@ public class AwemeHook {
     /**
      * 挑出屏幕上那条。
      *
-     * ❌ 旧版无条件优先 playingId。TikTok 真机日志（v1.11）暴露了回归：
-     * 用户停在**照片帖子**上，报告却给出一条视频（awemeType 0、imageInfos 空）。
-     * 原因是照片帖子不经过播放器，playingId 一直停在上一条视频上 ——
-     * v1.11 修好播放器 hook 之前 playingId 是空的、走 lastSeen 兜底，
-     * 修好之后反而稳定返回陈旧的视频。修一个 bug 引入的回归。
+     * ===== v1.58：改用「渲染信号」，弃用 lastSeen =====
      *
-     * 改为按**时刻新旧**决定：
-     *   - 播放器时刻更新  → 视频在播，用 playingId 命中的那条
-     *   - getter 时刻更新 → 照片/图集（无播放器活动），用 lastSeen
-     * 容差 GRACE_MS：视频场景下 getter 与播放器几乎同时活动，
-     * 若不给容差会因毫秒级抖动误判成照片。取播放器优先。
+     * ❌ v1.37 的 lastSeen 优先是错的。真机诊断（2026-09-25 18:12）证明：
+     *   作品切换轨迹里，两条视频的 getter 在**同一毫秒内交替**：
+     *     18:12:47.739 v14044g…（在播）
+     *     18:12:47.739 v24044gl…（预加载目标）
+     *     18:12:47.740 v14044g…
+     *     18:12:47.740 v24044gl…
+     *   lastSeen 是"最近被 256 个无参 getter 读过的对象"，**没有"正在播"
+     *   的语义**。预加载下一条时宿主同样狂调它的 getter，于是 lastSeen
+     *   在两条之间来回跳 —— 最终落哪条纯看线程调度，时而对时而错。
+     *   这是设计缺陷，不是概率问题；加"稳定门槛"（v4.25）只会让**错的那条更稳定**。
+     *
+     * ✅ 新判据按可信度排序：
+     *   1. RenderTracker.renderAid()  —— 真正上屏的 awemeId（onRenderFirstFrame）
+     *   2. 没有任何渲染信息时，才退回 lastSeen（老设备/新宿主兜底）
+     *
+     * 为什么渲染信号可信：预加载**不会**触发 onRenderFirstFrame ——
+     * 那是"第一帧真的画到屏幕上"的回调。它只在用户肉眼看到的切换时发生。
      */
     private static final long GRACE_MS = 1500L;
 
@@ -250,22 +347,72 @@ public class AwemeHook {
     }
 
     private static Object pickCurrent() {
-        // v1.37：一律优先 lastSeen。
-        // ❌ 原逻辑视频优先 playingId —— 但值形状过滤 hook 了**所有**带 String
-        // 参的方法，预加载下一条时宿主也会调 setVideoID，playingId 因此常指向
-        // "下一条"。真机反馈：图片对（走 lastSeen）、视频错（走 playingId），
-        // 正好印证。lastSeen 是"最后被 getter 触碰的作品"，打开分享面板时
-        // 当前作品的 getter 必然刚跑过（面板要渲染它的数据），它才是屏幕上那条。
+        // ① 首选：真正上屏的那条（onRenderFirstFrame 记下的 awemeId 反查）
+        //
+        // ❌ v1.58 这里在"渲染说得出 aid、但 CACHE 里查不到"时**直接返回 null**，
+        // 我当时的理由是"退回 lastSeen 就是退回那条错的"。真机证明这是**过度修正**：
+        // 诊断出现 `当前作品判据 render 命中但 CACHE 无此条(7687902327973432583)`
+        // 与 `取到作品 否（滑动一下再试）` —— 卡片直接空了，比给错更糟。
+        //
+        // 根因：CACHE 上限只有 16 条，而 256 个 getter 探针**不保证**覆盖到
+        // 屏幕那条（上一次诊断的缓存清单里同样找不到用户在看的那条）。
+        // 渲染信号能**点名**它，但没有对象引用就取不到地址。
+        //
+        // 正确策略：渲染是**优先级**，不是**否决权**。
+        // 查得到就用（最可信）；查不到就退回旧逻辑，至少给出东西 ——
+        // 且把原因写进诊断，让"为什么退回了"可见。
+        String aid = RenderTracker.renderAid();
+        if (aid != null) {
+            Object hit = findByAwemeId(aid);
+            if (hit != null) {
+                Diag.pickReason = "render（上屏 awemeId 命中）";
+                return hit;
+            }
+            Diag.pickReason = "render 点名✓ 但 CACHE 无此条(" + aid + ") → 退回";
+        }
+
+        // ② 播完了：屏幕上可能停在已播完的条上，退回 lastSeen 更合理
+        if (aid == null && RenderTracker.justCompleted()) {
+            Object cur = lastSeen;
+            Diag.pickReason = "刚播完 → lastSeen";
+            return cur;
+        }
+
+        // ③ 兜底：lastSeen → playingId。每一步都记明原因，便于下次定位。
         Object cur = lastSeen;
         if (cur != null) {
-            Diag.pickReason = "lastSeen（优先）";
+            if (aid == null) Diag.pickReason = "无渲染信号 → lastSeen（兜底）";
             return cur;
         }
         String playing = PlayerTracker.playingId();
         Object hit = (playing == null) ? null : CACHE.get(playing);
-        Diag.pickReason = hit != null ? "lastSeen 为空 → playingId 兜底命中"
-                                      : "lastSeen 与 playingId 均无";
+        if (hit != null) {
+            Diag.pickReason = "lastSeen 空 → playingId 兜底命中";
+        } else if (aid == null) {
+            Diag.pickReason = "三者均无";
+        }
         return hit;
+    }
+
+    /**
+     * 用 awemeId 在 CACHE 里反查作品对象。
+     *
+     * CACHE 是 videoId → Aweme，而渲染回调给的是 awemeId，两者不同，
+     * 所以要遍历比对。CACHE 上限 16 条，遍历代价可忽略。
+     */
+    private static Object findByAwemeId(String aid) {
+        if (aid == null) return null;
+        java.util.List<Object> vals;
+        synchronized (CACHE) {
+            vals = new java.util.ArrayList<>(CACHE.values());
+        }
+        for (Object a : vals) {
+            if (a == null) continue;
+            try {
+                if (aid.equals(AwemeModel.awemeId(a))) return a;
+            } catch (Throwable ignored) { }
+        }
+        return null;
     }
 
     /**
@@ -328,6 +475,14 @@ public class AwemeHook {
                 ensureFinder(a);
                 mountDiagBall(a);
                 WatermarkSwap.installOnce(a);   // v1.48 方案 A：有 Context 后才装
+                // ★ v1.61：把真实 Context 喂给各扩展引擎（安装时还拿不到）
+                try {
+                    Context app = a.getApplicationContext();
+                    SpoofEngine.setContext(app);
+                    DeviceSpoof.setContext(app);
+                    GpsSpoof.setContext(app);
+                    UiEngine.setContext(app);
+                } catch (Throwable ignored) { }
             }
         });
     }
@@ -339,6 +494,18 @@ public class AwemeHook {
      * 开关关掉时主动 detach，不然已经贴上去的那个要等 Activity 重建才消失。
      * 整体包 try —— 诊断 UI 出任何问题都不得影响保存功能。
      */
+    /**
+     * v1.57-UI：供设置浮层**立即**挂/拆悬浮球用。
+     *
+     * 为什么需要：设置面板是 Dialog，关它不会走宿主 Activity 的
+     * onPause→onResume，所以挂在 onResume 上的挂载点永远等不到 ——
+     * 用户改了开关但界面不生效（v4.2 SettingsSheet 里记的坑）。
+     * 这里把已有的 mountDiagBall 暴露出来，改完开关立刻调用。
+     */
+    public static void mountDiagBallNow(Activity a) {
+        try { mountDiagBall(a); } catch (Throwable ignored) { }
+    }
+
     private static void mountDiagBall(final Activity a) {
         try {
             if (!Settings.diagBall(a)) {
@@ -556,9 +723,18 @@ public class AwemeHook {
 
     /** 当前作品是否取得到。给面板判断按钮文案用。 */
     public static boolean hasCurrent() { return pickCurrent() != null; }
-
     /** 供 UI 层取当前作品；没有就是 null。 */
     public static Object current() { return pickCurrent(); }
+
+    /**
+     * ★ v1.59d：给探针专用 —— 绕过 pickCurrent() 的判定，直接给"最后见到的作品"。
+     *
+     * 为什么需要：图集字段探针的目的是**看真实字段结构**，它不关心"这条是不是
+     * 屏幕上那条"。而 pickCurrent() 在 render 点名但 CACHE 未覆盖时会走兜底，
+     * 极端情况下可能返回 null —— 那正是最需要探针的时候反而拿不到对象。
+     * 这里直接返回 lastSeen，保证探针永远有东西可 dump。
+     */
+    public static Object lastSeenForProbe() { return lastSeen; }
 
     public static String currentAwemeId() {
         Object a = pickCurrent();
@@ -611,21 +787,57 @@ public class AwemeHook {
      * 所以直接按名取，不必走 UrlFinder 的打分 ——
      * 那套打分反而**故意给 cover 降权 60**（找播放地址时封面是干扰项）。
      */
+    /**
+     * ★ v1.59c：作品封面地址（供 UI 略图复用）。
+     *
+     * 与 saveCover 用同一套取值顺序：originCover（最清晰）→ cover → dynamicCover。
+     * 抽成公开方法是为了让「视频信息」面板里的略图与"保存封面"共用一条通路，
+     * 避免两处各写一遍取值逻辑、日后改一处漏一处。
+     *
+     * @return 封面地址；读不到返回 null（调用方据此决定要不要放略图）。
+     */
+    public static String coverUrl(Object aweme) {
+        if (aweme == null) return null;
+        try {
+            Object video = com.aplm123.dl.util.Refl.field(aweme, "video");
+            if (video == null) return null;
+            for (String[] names : new String[][]{
+                    {"originCover", "origin_cover"},
+                    {"cover"},
+                    {"dynamicCover", "dynamic_cover"}}) {
+                String url = Urls.from(com.aplm123.dl.util.Refl.field(video, names));
+                if (url != null) return url;
+            }
+        } catch (Throwable ignored) {
+            // 读不到就当没有，UI 侧会退回"无略图"布局
+        }
+        return null;
+    }
+
+    /**
+     * ★ v1.59c：当前作品的高清播放地址（供 UI 略图复用）。
+     *
+     * 优先高清、退回省流 —— 与「视频信息」行里那个下载按钮点下去拿到的
+     * 是同一条地址，保证略图所见即所得。
+     */
+    public static String currentVideoUrl(Context ctx) {
+        try {
+            Object aweme = pickCurrent();
+            if (aweme == null) return null;
+            boolean small = Settings.preferSmall(ctx);
+            return UrlFinder.video(aweme, small);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
     public static void saveCover(final Context ctx) {
         final Object aweme = pickCurrent();
         if (aweme == null) { toast(ctx, "还没读到作品数据，滑一下再试"); return; }
         new Thread(new Runnable() { @Override public void run() {
             try {
-                Object video = com.aplm123.dl.util.Refl.field(aweme, "video");
-                String url = null;
-                // 动态封面(dynamicCover)是 webp 动图，原图(originCover)清晰度最高
-                for (String[] names : new String[][]{
-                        {"originCover", "origin_cover"},
-                        {"cover"},
-                        {"dynamicCover", "dynamic_cover"}}) {
-                    url = Urls.from(com.aplm123.dl.util.Refl.field(video, names));
-                    if (url != null) break;
-                }
+                // ★ v1.59c：取值逻辑抽到 coverUrl()，与 UI 略图共用一条通路。
+                String url = coverUrl(aweme);
                 if (url == null) throw new Exception("这条作品读不到封面地址");
                 String id = AwemeModel.awemeId(aweme);
                 Media.saveImage(ctx, Hosts.current().filePrefix + "cover_" + id + ".jpg",
@@ -671,7 +883,17 @@ public class AwemeHook {
             db.delete(WardEntity.KIND_VIDEO, aid);
             toast(ctx, "已取消视频插眼");
         } else {
-            db.insert(WardEntity.KIND_VIDEO, aid, title, null);
+            // ★ v1.60b：一并存作者头像与昵称 —— 列表要显示头像，统计页要按作者聚合。
+            // 读不到（老宿主/字段变动）就传 null，UI 侧退回占位图。
+            String avatar = null, nick = null;
+            try {
+                Object user = UserModel.of(a);
+                if (user != null) {
+                    avatar = UserModel.avatarUrl(user);
+                    nick = UserModel.nickname(user);
+                }
+            } catch (Throwable ignored) { }
+            db.insert(WardEntity.KIND_VIDEO, aid, title, null, avatar, nick);
             toast(ctx, "已插眼：" + title);
         }
     }
@@ -684,20 +906,71 @@ public class AwemeHook {
         String uid = UserModel.uid(user);
         if (uid == null) { toast(ctx, "读不到作者 id"); return; }
         String nick = UserModel.nickname(user);
+        String avatar = UserModel.avatarUrl(user);
         WardDatabase.Dao db = Ward.dao(ctx);
         if (db.exists(WardEntity.KIND_AUTHOR, uid)) {
             db.delete(WardEntity.KIND_AUTHOR, uid);
             toast(ctx, "已取消主页插眼");
         } else {
-            db.insert(WardEntity.KIND_AUTHOR, uid, nick, null);
+            // ★ v1.60b：title 存昵称（作者没有"作品描述"），nick/avatar 各归其位
+            db.insert(WardEntity.KIND_AUTHOR, uid, nick, null, avatar, nick);
             toast(ctx, "已插眼作者：" + (nick == null ? uid : nick));
         }
     }
 
-    /** 插眼列表文本。 */
-    public static String pickListText(Context ctx) {
-        return Ward.dao(ctx).listText();
+    /**
+     * ★ v1.60b：给老记录补全头像/昵称。
+     *
+     * 用途：v1 时期插入的记录 avatar/nick 都是 NULL（当时还没这两列）。
+     * 用户停在某条作品上时，如果它**已在库里但缺头像**，顺手补上 ——
+     * 用户不需要做任何操作，用几次列表就自然全了。
+     *
+     * 只在两个字段**都为空**时才写，避免覆盖用户可能已手动改过的值。
+     *
+     * @return 是否补到了（给诊断计数用，不影响 UI）
+     */
+    public static boolean backfillProfile(Context ctx) {
+        try {
+            Object a = pickCurrent();
+            if (a == null) return false;
+            Object user = UserModel.of(a);
+            if (user == null) return false;
+            final String avatar = UserModel.avatarUrl(user);
+            final String nick = UserModel.nickname(user);
+            if (avatar == null && nick == null) return false;
+
+            WardDatabase.Dao db = Ward.dao(ctx);
+            boolean did = false;
+            String aid = AwemeModel.awemeId(a);
+            if (aid != null && db.exists(WardEntity.KIND_VIDEO, aid)
+                    && needsProfile(db, WardEntity.KIND_VIDEO, aid)) {
+                db.updateProfile(WardEntity.KIND_VIDEO, aid, avatar, nick);
+                did = true;
+            }
+            String uid = UserModel.uid(user);
+            if (uid != null && db.exists(WardEntity.KIND_AUTHOR, uid)
+                    && needsProfile(db, WardEntity.KIND_AUTHOR, uid)) {
+                db.updateProfile(WardEntity.KIND_AUTHOR, uid, avatar, nick);
+                did = true;
+            }
+            return did;
+        } catch (Throwable t) {
+            return false;
+        }
     }
+
+    /** 该条是否缺头像/昵称（两个都空才需要补）。 */
+    private static boolean needsProfile(WardDatabase.Dao db, String kind, String targetId) {
+        try {
+            for (WardEntity e : db.query(kind)) {
+                if (!targetId.equals(e.targetId)) continue;
+                return isBlank(e.avatar) && isBlank(e.nick);
+            }
+        } catch (Throwable ignored) { }
+        return false;
+    }
+
+    private static boolean isBlank(String s) { return s == null || s.isEmpty(); }
 
     /** 作者备注：对应 参考实现「设置备注」。 */
     public static void setAuthorNote(Context ctx, String note) {
@@ -708,11 +981,17 @@ public class AwemeHook {
         if (uid == null) { toast(ctx, "读不到作者 id"); return; }
         WardDatabase.Dao db = Ward.dao(ctx);
         if (!db.exists(WardEntity.KIND_AUTHOR, uid)) {
-            db.insert(WardEntity.KIND_AUTHOR, uid, UserModel.nickname(user), note);
+            db.insert(WardEntity.KIND_AUTHOR, uid, UserModel.nickname(user), note,
+                    UserModel.avatarUrl(user), UserModel.nickname(user));
         } else {
             db.updateNote(WardEntity.KIND_AUTHOR, uid, note);
         }
         toast(ctx, note == null || note.isEmpty() ? "已清除备注" : "备注已保存：" + note);
+    }
+
+    /** 插眼列表文本。 */
+    public static String pickListText(Context ctx) {
+        return Ward.dao(ctx).listText();
     }
 
     /** 当前作者已存的备注，供输入框回填。 */
@@ -762,34 +1041,25 @@ public class AwemeHook {
         }
         final java.util.List<AwemeModel.Item> list = items;
         final String id = AwemeModel.awemeId(aweme);
-        new android.os.Handler(android.os.Looper.getMainLooper()).post(new Runnable() {
-            @Override public void run() {
-                try {
-                    String[] opts = new String[list.size() + 1];
-                    for (int i = 0; i < list.size(); i++) opts[i] = "照片 " + (i + 1);
-                    opts[list.size()] = "全部";
-                    new android.app.AlertDialog.Builder(act)
-                        .setTitle("选择照片")
-                        .setItems(opts, new android.content.DialogInterface.OnClickListener() {
-                            @Override public void onClick(android.content.DialogInterface d, int w) {
-                                final int which = w;
-                                new Thread(new Runnable() {
-                                    @Override public void run() {
-                                        java.util.List<AwemeModel.Item> pick =
-                                                which >= list.size() ? list
-                                                : java.util.Collections.singletonList(list.get(which));
-                                        saveItems(ctx, aweme, id, pick);
-                                    }
-                                }, "aplm-dl-photo").start();
-                            }
-                        })
-                        .show();
-                } catch (Throwable t) {
-                    Diag.error("pickPhoto", t);
-                    saveCurrent(ctx);   // 弹框失败兜底：全下
-                }
-            }
-        });
+        // ★ v1.59f：改用缩略图网格面板（原来是 AlertDialog 的「照片 1/2/3」文字列表，
+        // 用户反馈盲选 + 风格割裂）。选择语义与下载逻辑完全不变：
+        // 选中后仍交给 saveItems 落盘，本方法不碰下载。
+        try {
+            com.aplm123.dl.ui.PhotoPickSheet.show(act, list,
+                    new com.aplm123.dl.ui.PhotoPickSheet.Picker() {
+                        @Override public void onPick(java.util.List<AwemeModel.Item> chosen) {
+                            final java.util.List<AwemeModel.Item> pick = chosen;
+                            new Thread(new Runnable() {
+                                @Override public void run() {
+                                    saveItems(ctx, aweme, id, pick);
+                                }
+                            }, "aplm-dl-photo").start();
+                        }
+                    });
+        } catch (Throwable t) {
+            Diag.error("pickPhoto", t);
+            saveCurrent(ctx);   // 面板失败兜底：全下（与旧实现同策略）
+        }
     }
 
     /**
