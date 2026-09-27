@@ -335,11 +335,15 @@ public final class SettingsSheet {
         @Override protected void onDraw(android.graphics.Canvas canvas) {
             float w = getWidth(), h = getHeight(), r = h / 2f;
             android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-            p.setColor(on ? Theme.ACCENT : (th.dark ? 0xff3a3d46 : 0xffd9dade));
+            // v6.1：开关轨道色改走 Theme 的次级面（原来是就地硬编码的两个灰）
+            p.setColor(on ? Theme.ACCENT
+                          : (th.dark ? Theme.COUI_SURFACE_ALT_DARK
+                                     : Theme.COUI_SURFACE_ALT_LIGHT));
             canvas.drawRoundRect(0, 0, w, h, r, r, p);
 
             float kr = r - Theme.dp(getContext(), 2);
             float cx = on ? (w - r) : r;
+            // 滑块永远是白 —— 这是 ColorOS / 原生都遵守的（与主题无关）。
             p.setColor(0xffffffff);
             canvas.drawCircle(cx, h / 2f, kr, p);
         }

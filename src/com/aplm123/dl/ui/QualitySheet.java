@@ -64,11 +64,12 @@ public final class QualitySheet {
         }
         float d = act.getResources().getDisplayMetrics().density;
         boolean dark = PanelKit.isDark(act.getWindow().getDecorView());
-        int cBg    = dark ? 0xff1f1f24 : 0xffffffff;
-        int cTitle = dark ? 0xffe8e8ec : 0xff161823;
-        int cValue = dark ? 0xffb9bac2 : 0xff53545c;
-        int cLabel = dark ? 0xff9a9aa2 : 0xff8a8b91;
-        int cDiv   = dark ? 0x1fffffff : 0x14000000;
+        // ★ v6.1：改走 Theme（原为本文件硬编码，与 VideoInfoSheet/PhotoPickSheet 重复）
+        int cBg    = dark ? Theme.COUI_SURFACE_DARK : Theme.COUI_SURFACE_LIGHT;
+        int cTitle = dark ? Theme.COUI_TEXT_DARK    : Theme.COUI_TEXT_LIGHT;
+        int cValue = dark ? Theme.COUI_TEXT2_DARK   : Theme.COUI_TEXT2_LIGHT;
+        int cLabel = dark ? Theme.COUI_TEXT3_DARK   : Theme.COUI_TEXT3_LIGHT;
+        int cDiv   = dark ? Theme.COUI_HAIR_DARK    : Theme.COUI_HAIR_LIGHT;
 
         LinearLayout root = new LinearLayout(act);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -81,12 +82,12 @@ public final class QualitySheet {
         // 底色不可控，实色反而更干净。
         Theme.forDark(dark).applyPanelBg(root, act);   // ★ v1.59h：统一浮层卡底
 
-        TextView title = text(act, "画质诊断", 22, cTitle);
+        TextView title = text(act, "画质诊断", Theme.T_DISPLAY, cTitle);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(title);
 
         // ---- 当前画质 + 切换 ----
-        final TextView qualityValue = text(act, qualityText(act), 16, cValue);
+        final TextView qualityValue = text(act, qualityText(act), Theme.T_BODY, cValue);
         root.addView(row(act, "当前画质", qualityValue, cTitle));
         root.addView(actionPill(act, Settings.preferSmall(act) ? "切换到高清" : "切换到省流",
                 new Runnable() {
@@ -106,8 +107,8 @@ public final class QualitySheet {
             Object h = video == null ? null : Refl.field(video, "height");
             if (w != null && h != null) res = w + " × " + h;
         } catch (Throwable ignored) { }
-        root.addView(row(act, "分辨率", text(act, res, 16, cValue), cTitle));
-        root.addView(row(act, "视频时长", text(act, StatsModel.durationText(aweme), 16, cValue), cTitle));
+        root.addView(row(act, "分辨率", text(act, res, Theme.T_BODY, cValue), cTitle));
+        root.addView(row(act, "视频时长", text(act, StatsModel.durationText(aweme), Theme.T_BODY, cValue), cTitle));
 
         // ---- 两档地址（点击复制全文）----
         final String hq = AwemeModel.videoUrl(aweme, false);
@@ -164,7 +165,7 @@ public final class QualitySheet {
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.setPadding(0, (int) (13 * d), 0, (int) (13 * d));
-        r.addView(text(ctx, label, 16, cTitle),
+        r.addView(text(ctx, label, Theme.T_BODY, cTitle),
                 new LinearLayout.LayoutParams((int) (96 * d), ViewGroup.LayoutParams.WRAP_CONTENT));
         r.addView(value, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -178,8 +179,8 @@ public final class QualitySheet {
         LinearLayout col = new LinearLayout(ctx);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(0, (int) (10 * d), 0, (int) (10 * d));
-        col.addView(text(ctx, label, 14, cLabel));
-        TextView u = text(ctx, brief(url), 13, cValue);
+        col.addView(text(ctx, label, Theme.T_BODY, cLabel));
+        TextView u = text(ctx, brief(url), Theme.T_CAP, cValue);
         u.setMaxLines(1);
         u.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         col.addView(u);
@@ -205,7 +206,7 @@ public final class QualitySheet {
         btn.setGravity(Gravity.CENTER);
         btn.setPadding(0, (int) (12 * d), 0, (int) (12 * d));
         GradientDrawable bbg = new GradientDrawable();
-        bbg.setColor(0xfffe2c55);
+        bbg.setColor(Theme.ACCENT);
         bbg.setCornerRadius(14 * d);
         btn.setBackground(bbg);
         btn.setClickable(true);
@@ -239,7 +240,7 @@ public final class QualitySheet {
         return v;
     }
 
-    private static TextView text(Context ctx, String s, int sp, int color) {
+    private static TextView text(Context ctx, String s, float sp, int color) {
         TextView t = new TextView(ctx);
         t.setText(s);
         t.setTextSize(sp);

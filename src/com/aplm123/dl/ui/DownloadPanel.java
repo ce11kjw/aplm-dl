@@ -94,13 +94,13 @@ public final class DownloadPanel {
         title.setText("文件下载");
         title.setTextSize(19);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setTextColor(0xff161823);
+        title.setTextColor(Theme.COUI_TEXT_LIGHT);
         bar.addView(title);
 
         final TextView badge = new TextView(act);
         badge.setTextSize(12);
         badge.setTypeface(Typeface.DEFAULT_BOLD);
-        badge.setTextColor(0xfffe2c55);
+        badge.setTextColor(Theme.ACCENT);
         LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         badgeLp.leftMargin = (int) (12 * d);
@@ -129,16 +129,16 @@ public final class DownloadPanel {
         int fp = (int) (14 * d);
         fileBox.setPadding(fp, fp, fp, fp);
         GradientDrawable fbg = new GradientDrawable();
-        fbg.setColor(0x0d000000);
+        fbg.setColor(Theme.COUI_HAIR_LIGHT);
         fbg.setCornerRadius(14 * d);
         fileBox.setBackground(fbg);
 
-        fileBox.addView(label(act, "保存文件", 12, 0xff8a8b91));
-        final TextView fname = label(act, "-", 16, 0xff161823);
+        fileBox.addView(label(act, "保存文件", Theme.T_MICRO, Theme.COUI_TEXT3_LIGHT));
+        final TextView fname = label(act, "-", Theme.T_BODY, Theme.COUI_TEXT_LIGHT);
         fname.setMaxLines(1);
         fname.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         fileBox.addView(fname);
-        final TextView fpath = label(act, "-", 11, 0xff8a8b91);
+        final TextView fpath = label(act, "-", Theme.T_MICRO, Theme.COUI_TEXT3_LIGHT);
         fpath.setMaxLines(1);
         fpath.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         fileBox.addView(fpath);
@@ -152,9 +152,9 @@ public final class DownloadPanel {
         LinearLayout pRow = new LinearLayout(act);
         pRow.setOrientation(LinearLayout.HORIZONTAL);
         pRow.setGravity(Gravity.CENTER_VERTICAL);
-        pRow.addView(label(act, "下载进度", 15, 0xff161823),
+        pRow.addView(label(act, "下载进度", Theme.T_BODY, Theme.COUI_TEXT_LIGHT),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        final TextView pct = label(act, "0%", 26, 0xfffe2c55);
+        final TextView pct = label(act, "0%", Theme.T_DISPLAY, Theme.ACCENT);
         pct.setTypeface(Typeface.DEFAULT_BOLD);
         pRow.addView(pct);
         LinearLayout.LayoutParams prLp = new LinearLayout.LayoutParams(
@@ -171,13 +171,13 @@ public final class DownloadPanel {
         root.addView(pb, pbLp);
 
         // ---- 字节与速度 ----
-        final TextView bytes = label(act, "已下载 0 B / 未知", 15, 0xff161823);
+        final TextView bytes = label(act, "已下载 0 B / 未知", Theme.T_BODY, Theme.COUI_TEXT_LIGHT);
         LinearLayout.LayoutParams byLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         byLp.topMargin = (int) (14 * d);
         root.addView(bytes, byLp);
 
-        final TextView speed = label(act, "速度 -- /s · 剩余 --", 12, 0xff8a8b91);
+        final TextView speed = label(act, "速度 -- /s · 剩余 --", Theme.T_MICRO, Theme.COUI_TEXT3_LIGHT);
         root.addView(speed);
 
         // ---- 取消按钮 ----
@@ -189,7 +189,7 @@ public final class DownloadPanel {
         cancel.setGravity(Gravity.CENTER);
         cancel.setPadding(0, (int) (14 * d), 0, (int) (14 * d));
         GradientDrawable cbg = new GradientDrawable();
-        cbg.setColor(0xfffe2c55);
+        cbg.setColor(Theme.ACCENT);
         cbg.setCornerRadius(14 * d);
         cancel.setBackground(cbg);
         cancel.setClickable(true);
@@ -271,7 +271,12 @@ public final class DownloadPanel {
         });
     }
 
-    private static TextView label(Context ctx, String s, int sp, int color) {
+    /**
+     * v6.1：{@code sp} 由 int 放宽为 float —— Theme 的字号 token（T_BODY 等）
+     * 是 float，原来 int 形参会逼着每个调用点写强制转换，或者干脆继续用裸字面量。
+     * 放宽后调用点可以直接传 token，字号体系才真的收得拢。
+     */
+    private static TextView label(Context ctx, String s, float sp, int color) {
         TextView t = new TextView(ctx);
         t.setText(s);
         t.setTextSize(sp);
@@ -284,7 +289,7 @@ public final class DownloadPanel {
         TextView t = new TextView(ctx);
         t.setText(s);
         t.setTextSize(20);
-        t.setTextColor(0xff8a8b91);
+        t.setTextColor(Theme.COUI_TEXT3_LIGHT);
         t.setGravity(Gravity.CENTER);
         t.setClickable(true);
         int w = (int) (34 * d);

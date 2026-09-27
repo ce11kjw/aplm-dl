@@ -46,23 +46,26 @@ public final class GlassHost {
     public static final long PRESS_MS = 120L;
 
     // ───────────── 玻璃参数（浅色宿主）─────────────
+    // ★ v6.1：强调色从 Theme 取（原来是就地写死的 0xfffe2c55）。
+    // 玻璃棱线/受光面仍保留各自 alpha —— 它们表达的是**光照**，
+    // 与强调色的色相绑定，但明度由玻璃材质本身决定。
     private static final int L_TOP = 0x14ffffff;   // 顶面（受光）
     private static final int L_BOT = 0x08ffffff;   // 底面（背光）
     private static final int L_EDGE = 0x14000000;  // 棱线：浅底上用暗色
-    private static final int L_TOP_ACC = 0x1ffe2c55;
-    private static final int L_BOT_ACC = 0x0afe2c55;
-    private static final int L_EDGE_ACC = 0x33fe2c55;
+    private static final int L_TOP_ACC = 0x1f000000 | (Theme.ACCENT & 0xffffff);
+    private static final int L_BOT_ACC = 0x0a000000 | (Theme.ACCENT & 0xffffff);
+    private static final int L_EDGE_ACC = 0x33000000 | (Theme.ACCENT & 0xffffff);
 
     // ───────────── 玻璃参数（深色宿主）─────────────
     private static final int D_TOP = 0x1affffff;
     private static final int D_BOT = 0x0affffff;
     private static final int D_EDGE = 0x1fffffff;  // 深底上用亮色
-    private static final int D_TOP_ACC = 0x26fe2c55;
-    private static final int D_BOT_ACC = 0x0dfe2c55;
-    private static final int D_EDGE_ACC = 0x40fe2c55;
+    private static final int D_TOP_ACC = 0x26000000 | (Theme.ACCENT & 0xffffff);
+    private static final int D_BOT_ACC = 0x0d000000 | (Theme.ACCENT & 0xffffff);
+    private static final int D_EDGE_ACC = 0x40000000 | (Theme.ACCENT & 0xffffff);
 
     /** 强调色：沿用宿主自己的红，玻璃上更亮一档才拉得开对比。 */
-    public static final int ACCENT = 0xfffe2c55;
+    public static final int ACCENT = Theme.ACCENT;
 
     // ───────────── 玻璃面板 ─────────────
 
@@ -174,7 +177,8 @@ public final class GlassHost {
         if (radius <= 0) return;
         try {
             Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-            int center = dark ? 0x1afe2c55 : 0x0dfe2c55;
+            int center = dark ? (0x1a000000 | (Theme.ACCENT & 0xffffff))
+                              : (0x0d000000 | (Theme.ACCENT & 0xffffff));
             p.setShader(new RadialGradient(cx, cy, radius,
                     center, 0x00000000, Shader.TileMode.CLAMP));
             c.drawCircle(cx, cy, radius, p);
@@ -231,7 +235,9 @@ public final class GlassHost {
     }
 
     /** 浅色宿主的面板底色（供 glassOverBase 用）。 */
-    public static int panelColorLight() { return 0xfff6f6f7; }
+    // v6.1：改走 Theme 的 surfaceAlt —— 与 PanelKit.card() 同源，
+    // 避免"玻璃面板底色"与"普通卡片底色"各是一个灰。
+    public static int panelColorLight() { return Theme.COUI_SURFACE_ALT_LIGHT; }
     /** 深色宿主的面板底色。 */
-    public static int panelColorDark()  { return 0xff232328; }
+    public static int panelColorDark()  { return Theme.COUI_SURFACE_ALT_DARK; }
 }

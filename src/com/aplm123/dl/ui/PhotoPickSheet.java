@@ -89,8 +89,9 @@ public final class PhotoPickSheet {
         if (act == null) return;
         float d = act.getResources().getDisplayMetrics().density;
         boolean dark = PanelKit.isDark(act.getWindow().getDecorView());
-        int cTitle = dark ? 0xffe8e8ec : 0xff161823;
-        int cLabel = dark ? 0xff9a9aa2 : 0xff8a8b91;
+        // ★ v6.1：改走 Theme（原为硬编码，与 VideoInfoSheet/QualitySheet 重复）
+        int cTitle = dark ? Theme.COUI_TEXT_DARK  : Theme.COUI_TEXT_LIGHT;
+        int cLabel = dark ? Theme.COUI_TEXT3_DARK : Theme.COUI_TEXT3_LIGHT;
 
         LinearLayout root = new LinearLayout(act);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -270,8 +271,9 @@ public final class PhotoPickSheet {
         sb.append(index);
         if (item.isLive()) sb.append(" · 实况");
         tag.setText(sb.toString());
-        tag.setTextSize(11);
-        tag.setTextColor(dark ? 0xffb9bac2 : 0xff53545c);
+        // v6.1：字号归到 T_MICRO，色值走 Theme
+        tag.setTextSize(Theme.T_MICRO);
+        tag.setTextColor(dark ? Theme.COUI_TEXT2_DARK : Theme.COUI_TEXT2_LIGHT);
         tag.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);

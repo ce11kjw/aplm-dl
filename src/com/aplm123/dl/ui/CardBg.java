@@ -74,7 +74,7 @@ public final class CardBg extends Drawable {
 
         edge.setStyle(Paint.Style.STROKE);
         edge.setStrokeWidth(Math.max(1f, dp(1f)));
-        edge.setColor(dark ? 0x1fffffff : 0x14000000);
+        edge.setColor(dark ? Theme.COUI_HAIR_DARK : Theme.COUI_HAIR_LIGHT);
     }
 
     private float dp(float v) {

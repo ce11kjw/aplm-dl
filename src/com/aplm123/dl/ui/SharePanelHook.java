@@ -78,12 +78,21 @@ public final class SharePanelHook {
      * 拖到底部的分享面板在亮色与深色主题下背景差很大，
      * 写死近黑色文字在深色面板上基本看不见。运行时采样背景后选。
      */
-    private static final int LIGHT_PRIMARY = 0xff161823;
-    private static final int LIGHT_SECOND = 0xff8a8b91;
-    private static final int LIGHT_DIVIDER = 0x14000000;
-    private static final int DARK_PRIMARY = 0xffe8e8ec;
-    private static final int DARK_SECOND = 0xff9a9aa2;
-    private static final int DARK_DIVIDER = 0x1fffffff;
+    // ★ v6.1：改为 Theme 的别名（原本是本文件硬编码的第二套调色板）。
+    //
+    // 保留常量名是因为方法体内有引用；但它们现在与 PanelKit / Theme 同源，
+    // 不会再出现"分享面板与长按菜单色值不一样"的情况。
+    //
+    // ⚠️ 注意：这个面板是**注入到宿主原生分享面板内部**的，
+    // 邻近的就是 TikTok 自己的行（实测其文字色 #ff000000 / 图标描边 #ffffcb22）。
+    // 所以这里的 PRIMARY 仍取宿主同源的深色文字，而不是 ColorOS 的纯黑 ——
+    // 改向 ColorOS 会让我们的行在原生行旁边显得突兀。
+    private static final int LIGHT_PRIMARY = Theme.COUI_TEXT_LIGHT;
+    private static final int LIGHT_SECOND = Theme.COUI_TEXT3_LIGHT;
+    private static final int LIGHT_DIVIDER = Theme.COUI_HAIR_LIGHT;
+    private static final int DARK_PRIMARY = Theme.COUI_TEXT_DARK;
+    private static final int DARK_SECOND = Theme.COUI_TEXT3_DARK;
+    private static final int DARK_DIVIDER = Theme.COUI_HAIR_DARK;
 
     private SharePanelHook() {}
 

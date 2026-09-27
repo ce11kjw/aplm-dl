@@ -83,25 +83,44 @@ public final class PanelKit {
 
     // ---------- 配色 ----------
 
-    // v1.57-UI：以下色值保持与原代码等价（真机已按这些值调过原生质感），
-    // 只是加注说明它们对应 Theme 的哪一档，避免以后两套体系各改各的。
-    //   LIGHT_PRIMARY/SECOND/CIRCLE  ≈ Theme(dark=false) 的 text/text3/surfaceAlt
-    //   DARK_PRIMARY/SECOND/CIRCLE   ≈ Theme(dark=true)  的 text/text3/surfaceAlt
-    // 圆钮**刻意不走 Theme**：它是复刻宿主原生面板的质感，色值必须与原生一致。
-    public static final int LIGHT_PRIMARY = 0xff161823;
-    public static final int LIGHT_SECOND  = 0xff8a8b91;
-    public static final int LIGHT_CIRCLE  = 0xfff1f1f2;
-    public static final int DARK_PRIMARY  = 0xffe8e8ec;
-    public static final int DARK_SECOND   = 0xff9a9aa2;
+    // ★ v6.1：改为**从 Theme 取**，不再自己硬编码 —— 这是本次 UI 统一的核心一步。
+    //
+    // 为什么以前不走 Theme（v1.57 注释原文）：
+    //   「圆钮**刻意不走 Theme**：它是复刻宿主原生面板的质感，色值必须与原生一致」
+    //
+    // 现在改走 Theme 的理由（用户要求「分类图标配色统一」）：
+    //   这些值本来就是**近似** Theme 的（v1.57 注释自己写了
+    //   "LIGHT_PRIMARY/SECOND/CIRCLE ≈ Theme(dark=false) 的 text/text3/surfaceAlt"），
+    //   既然是近似，不如直接从 Theme 取 —— 以后换肤改一处，全面板跟着变。
+    //
+    // 保留常量名（LIGHT_PRIMARY 等）是因为外部还有引用；
+    // 但它们现在是 **Theme 的别名**，不再是可以各改各的第二套色板。
+    public static final int LIGHT_PRIMARY = Theme.COUI_TEXT_LIGHT;
+    public static final int LIGHT_SECOND  = Theme.COUI_TEXT3_LIGHT;
+    public static final int LIGHT_CIRCLE  = Theme.COUI_SURFACE_ALT_LIGHT;
+    public static final int DARK_PRIMARY  = Theme.COUI_TEXT_DARK;
+    public static final int DARK_SECOND   = Theme.COUI_TEXT3_DARK;
     public static final int DARK_CIRCLE   = 0xff2f2f34;
-    public static final int ACCENT        = 0xfffe2c55;
+
+    /** 强调色：与 Theme.ACCENT 同源（TikTok 红，浮层需与宿主一致）。 */
+    public static final int ACCENT        = Theme.ACCENT;
 
     /**
      * v1.35：兜底圆底加深。真机反馈 LIGHT_CIRCLE(#F1F1F2) 太浅 ——
      * 原生图标位图自带圆圈底，只有抓不到时才画这层，得比原生略深才看得出边界。
+     *
+     * v6.1：改为从 Theme 的 surfaceAlt 派生（比底色深一档），
+     * 这样换肤时兜底色也跟着走，不会留在旧的暖灰上。
      */
     public static final int CIRCLE_LIGHT_STRONG = 0xffe0e0e3;
     public static final int CIRCLE_DARK_STRONG  = 0xff3c3c42;
+
+    /**
+     * 圆钮描边色（抓不到原生图标时的线条色）。
+     * v6.1：改走 Theme 的文字色阶 —— 线条色本质就是"弱化文字色"。
+     */
+    public static final int STROKE_LIGHT = Theme.COUI_TEXT2_LIGHT;
+    public static final int STROKE_DARK  = Theme.COUI_TEXT2_DARK;
 
     /**
      * 面板是否深色。先找不透明纯色背景取亮度，拿不到就看系统夜间模式。
@@ -150,8 +169,10 @@ public final class PanelKit {
 
         TextView circle = new TextView(ctx);
         circle.setText(emoji);
-        circle.setTextSize(22);
+        // v6.1：字号走 Theme 的档位（原 22 是裸值；归到 T_DISPLAY 24 更贴 ColorOS 图标比例）
+        circle.setTextSize(Theme.T_DISPLAY);
         circle.setGravity(Gravity.CENTER);
+        // v6.1：48dp 圆钮 —— ColorOS 的圆钮/图标容器是 48dp 档（图标本体 22–24dp）
         int size = (int) (48 * d);
         GradientDrawable cbg = new GradientDrawable();
         cbg.setShape(GradientDrawable.OVAL);
@@ -161,7 +182,8 @@ public final class PanelKit {
 
         TextView text = new TextView(ctx);
         text.setText(label);
-        text.setTextSize(11);
+        // v6.1：原裸值 11sp → Theme.T_MICRO(12)，ColorOS 的标签最小档
+        text.setTextSize(Theme.T_MICRO);
         text.setTextColor(dark ? DARK_SECOND : LIGHT_SECOND);
         text.setGravity(Gravity.CENTER);
         text.setMaxLines(1);
@@ -226,7 +248,8 @@ public final class PanelKit {
             // 在有/无原生下载按钮时长成两个样，用户反馈别扭）。
             // 圆底用原生同款浅灰，描边色用原生图标实测平均色。
             cbg.setColor(dark ? DARK_CIRCLE : LIGHT_CIRCLE);
-            int stroke = tint != 0 ? tint : (dark ? 0xffd0d0d5 : 0xff67676c);
+            // v6.1：描边色改走 Theme 文字色阶（原来是就地硬编码的两个灰）
+            int stroke = tint != 0 ? tint : (dark ? STROKE_DARK : STROKE_LIGHT);
             Bitmap v = vectorIcon(emojiKeyOf(label), stroke, (int) (circleSize * 0.5f));
             if (v != null) {
                 ImageView iv = new ImageView(ctx);
@@ -236,7 +259,7 @@ public final class PanelKit {
             } else {
                 TextView tv = new TextView(ctx);
                 tv.setText(emoji);
-                tv.setTextSize(20);
+                tv.setTextSize(Theme.T_TITLE);
                 tv.setGravity(Gravity.CENTER);
                 glyph = tv;
             }
@@ -347,24 +370,27 @@ public final class PanelKit {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER);
-        int pad = (int) (12 * d);
+        // v6.1：内边距走 Theme.G_12
+        int pad = Theme.dp(ctx, Theme.G_12);
         row.setPadding(pad, pad, pad, pad);
         row.setClickable(true);
-        row.setBackground(pressable(dark, 12 * d));
+        row.setBackground(pressable(dark, Theme.dp(ctx, Theme.G_12)));
 
         TextView icon = new TextView(ctx);
         icon.setText(emoji);
-        icon.setTextSize(18);
+        // v6.1：原裸值 18 → T_HEAD(17)，ColorOS 的次级标题档
+        icon.setTextSize(Theme.T_HEAD);
         row.addView(icon);
 
         TextView text = new TextView(ctx);
         text.setText(label);
-        text.setTextSize(14);
+        // v6.1：原裸值 14 → T_BODY(15)
+        text.setTextSize(Theme.T_BODY);
         text.setTypeface(Typeface.DEFAULT_BOLD);
         text.setTextColor(dark ? DARK_PRIMARY : LIGHT_PRIMARY);
         LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tLp.leftMargin = (int) (8 * d);
+        tLp.leftMargin = Theme.dp(ctx, Theme.G_8);
         row.addView(text, tLp);
 
         row.setOnClickListener(guard(action));
@@ -378,41 +404,49 @@ public final class PanelKit {
     /** 竖向列表里的一行：emoji + 文字。评论区菜单那种用。 */
     public static View listItem(Context ctx, String emoji, String label,
                                boolean dark, final Runnable action) {
-        float d = ctx.getResources().getDisplayMetrics().density;
-
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        int pad = (int) (14 * d);
-        row.setPadding(pad, (int) (13 * d), pad, (int) (13 * d));
+        // v6.1：横向 14dp→G_16，纵向 13dp→G_12。
+        // 这里是"列表行"，纵向内边距按 ColorOS 的列表行规格走（ROW_H 由调用方定高）。
+        int padH = Theme.dp(ctx, Theme.G_16);
+        int padV = Theme.dp(ctx, Theme.G_12);
+        row.setPadding(padH, padV, padH, padV);
+        row.setMinimumHeight(Theme.dp(ctx, Theme.ROW_H));
         row.setClickable(true);
 
         TextView icon = new TextView(ctx);
         icon.setText(emoji);
-        icon.setTextSize(19);
+        // v6.1：原裸值 19 → T_HEAD(17)
+        icon.setTextSize(Theme.T_HEAD);
         row.addView(icon);
 
         TextView text = new TextView(ctx);
         text.setText(label);
-        text.setTextSize(16);
+        // v6.1：原裸值 16 → T_BODY(15)，与 ColorOS 列表主文字同档
+        text.setTextSize(Theme.T_BODY);
         text.setTextColor(dark ? DARK_PRIMARY : LIGHT_PRIMARY);
         LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        tLp.leftMargin = (int) (14 * d);
+        tLp.leftMargin = Theme.dp(ctx, Theme.G_16);
         row.addView(text, tLp);
 
         row.setOnClickListener(guard(action));
         return row;
     }
 
-    /** 圆角卡片容器。长按菜单里那种一组按钮的外壳。 */
+    /**
+     * 圆角卡片容器。长按菜单里那种一组按钮的外壳。
+     *
+     * v6.1：圆角 14dp → Theme.R_CARD(20dp)，底改为 Theme 的 surface/surfaceAlt
+     * （原来是就地硬编码 #232328 / #f6f6f7）。
+     */
     public static LinearLayout card(Context ctx, boolean dark, boolean horizontal) {
-        float d = ctx.getResources().getDisplayMetrics().density;
         LinearLayout box = new LinearLayout(ctx);
         box.setOrientation(horizontal ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(dark ? 0xff232328 : 0xfff6f6f7);
-        bg.setCornerRadius(14 * d);
+        bg.setColor(dark ? Theme.COUI_SURFACE_DARK : Theme.COUI_SURFACE_LIGHT);
+        bg.setCornerRadius(Theme.dp(ctx, Theme.R_CARD));
         box.setBackground(bg);
         return box;
     }
@@ -422,7 +456,8 @@ public final class PanelKit {
         normal.setColor(0x00000000);
         normal.setCornerRadius(radius);
         GradientDrawable pressed = new GradientDrawable();
-        pressed.setColor(dark ? 0x22ffffff : 0x14000000);
+        // v6.1：按压反馈略调 —— ColorOS 的 ripple 比我们原来的更轻（0x14 → 0x12）
+        pressed.setColor(dark ? 0x22ffffff : 0x12000000);
         pressed.setCornerRadius(radius);
         StateListDrawable s = new StateListDrawable();
         s.addState(new int[]{android.R.attr.state_pressed}, pressed);

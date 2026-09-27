@@ -91,9 +91,9 @@ public final class DiagUi {
         boolean dark = PanelKit.isDark(act.getWindow().getDecorView());
         int cBg    = Theme.forDark(dark).bg;   // ★ v1.59h：与内容卡底统一
         int cTitle = dark ? PanelKit.DARK_PRIMARY : PanelKit.LIGHT_PRIMARY;
-        int cBody  = dark ? 0xffb9bac2 : 0xff53545c;
+        int cBody  = dark ? Theme.COUI_TEXT2_DARK : Theme.COUI_TEXT2_LIGHT;
         int cSub   = dark ? PanelKit.DARK_SECOND : PanelKit.LIGHT_SECOND;
-        int cDiv   = dark ? 0x1fffffff : 0x14000000;
+        int cDiv   = dark ? Theme.COUI_HAIR_DARK : Theme.COUI_HAIR_LIGHT;
 
         LinearLayout card = new LinearLayout(act);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -142,7 +142,7 @@ public final class DiagUi {
         int tpad = (int) (12 * d);
         tv.setPadding(tpad, tpad, tpad, tpad);
         GradientDrawable tbg = new GradientDrawable();
-        tbg.setColor(dark ? 0x14ffffff : 0x0d000000);
+        tbg.setColor(dark ? Theme.COUI_HAIR_DARK : Theme.COUI_HAIR_LIGHT);
         tbg.setCornerRadius(12 * d);
         tv.setBackground(tbg);
         ScrollView sv = new ScrollView(act);

@@ -47,15 +47,177 @@ public final class Motion {
     private Motion() {}
 
     /**
+     * 把 Theme 里的 cubic-bezier 控制点变成 Android 插值器。
+     *
+     * ★ v6.1 新增。ColorOS 17 固件用 6 位小数的贝塞尔控制点定义缓动
+     * （m3_sys_motion_easing_*），Android 的 PathInterpolator 正好吃同样的
+     * 参数，所以能**一比一还原**，不需要近似。
+     *
+     * 为什么值得单独抽一个方法：固件里这些曲线是**成对**定义的
+     * （accelerate/decelerate），进场出场必须配成一对方向才顺。
+     * 集中在一处，改曲线时不会漏掉另一半。
+     *
+     * @param cp {@code {x1, y1, x2, y2}}，来自 Theme.EASE_*
+     */
+    private static android.view.animation.Interpolator couiEase(float[] cp) {
+        try {
+            return new android.view.animation.PathInterpolator(
+                    cp[0], cp[1], cp[2], cp[3]);
+        } catch (Throwable t) {
+            // 极端情况下 PathInterpolator 构造失败（控制点非法）——
+            // 退回 Android 自带的减速曲线，动画仍完整，只是曲线不精确。
+            Diag.error("couiEase", t);
+            return new DecelerateInterpolator(2.0f);
+        }
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    // ★ v6.1：ColorOS 17「双轨弹簧」—— 真正带物理感的那一档
+    // ════════════════════════════════════════════════════════════════════
+    //
+    // 为什么不能直接用 Android 的 ViewPropertyAnimator：
+    //   它是**定长插值**，没有物理模型，做不出 ColorOS 那种"受力挤压、
+    //   惯性回摆"的手感。Android 侧的弹簧有两条路：
+    //     (a) androidx.dynamicanimation（SpringAnimation）—— 需引库，
+    //         而我们的构建链是 aapt2+javac+d8，没有 Gradle，引不进来。
+    //     (b) 手写阻尼谐振子积分器 —— **本类采用这条**，零依赖。
+    //
+    // 物理模型（标准二阶阻尼系统）：
+    //     a = (-k·(x - target) - c·v) / m
+    //   其中 k=stiffness, c=阻尼系数, m=质量(取 1)。
+    // 阻尼系数由**阻尼比**换算：
+    //     c = 2·ζ·√(k·m)
+    //   ζ=1.0 → 临界阻尼，零过冲（对应 ColorOS 的 effects 档）
+    //   ζ=0.9 → 轻微过冲，有回弹（对应 ColorOS 的 spatial 档）
+    //
+    // ColorOS 固件真值（m3_sys_motion_standard_spring_*）：
+    //     spatial: ζ=0.9, k=700/1400/300  (default/fast/slow)
+    //     effects: ζ=1.0, k=1600/3800/800 (default/fast/slow)
+
+    /** 弹簧动画的默认帧间隔上限（防止掉帧时步长过大导致数值爆炸）。 */
+    private static final float SPRING_MAX_DT = 0.032f;
+
+    /**
+     * 用 ColorOS 的 spatial 弹簧驱动一个数值属性。
+     *
+     * 用途：位置移动（translationX/Y）—— ColorOS 规定这一档**允许轻微过冲**，
+     * 因为它表达的是"物体被推动"，有惯性才自然。
+     *
+     * @param target  目标值
+     * @param current 当前值（必须读**屏幕上真实的值**，不是逻辑目标值 ——
+     *                这样动画被打断时能从中途平滑接上，Apple 的 interruptibility 原则）
+     * @param apply   每帧回调，把当前值写回 View
+     * @param onEnd   结束回调（可为 null）
+     */
+    public static void springSpatial(final float current, final float target,
+                                     final SpringApply apply, final Runnable onEnd) {
+        springRun(current, target, Theme.SPRING_SPATIAL_DAMPING,
+                  Theme.SPRING_SPATIAL_STIFFNESS, apply, onEnd);
+    }
+
+    /**
+     * 用 ColorOS 的 effects 弹簧驱动一个数值属性。
+     *
+     * 用途：缩放/透明度 —— ColorOS 规定这一档**严格临界阻尼**，零过冲。
+     * 理由：形状变化时回弹会让人觉得"界面在抖"，位置变化时反而觉得自然。
+     */
+    public static void springEffects(final float current, final float target,
+                                     final SpringApply apply, final Runnable onEnd) {
+        springRun(current, target, Theme.SPRING_EFFECTS_DAMPING,
+                  Theme.SPRING_EFFECTS_STIFFNESS, apply, onEnd);
+    }
+
+    /** 每帧写入回调。 */
+    public interface SpringApply {
+        void apply(float value);
+    }
+
+    /**
+     * 阻尼谐振子积分器（半隐式欧拉）。
+     *
+     * 为什么用半隐式欧拉而不是显式欧拉：显式欧拉在刚度 3800 这种大 k 下
+     * 会数值发散（值越算越大直接飞走），半隐式先更新速度再更新位置，
+     * 同样的步长下稳定得多。这是弹簧模拟的常规做法。
+     *
+     * 静止判定（两条同时满足才算停）：
+     *   ① |x - target| < 阈值
+     *   ② |v| < 阈值
+     * 只判其一会在"速度已很小但还没到位"时提前收尾，留下几像素误差。
+     */
+    private static void springRun(float current, float target, float damping,
+                                  float stiffness, final SpringApply apply,
+                                  final Runnable onEnd) {
+        if (apply == null) { if (onEnd != null) onEnd.run(); return; }
+
+        final float m = 1f;
+        final float k = stiffness;
+        // ζ → 阻尼系数
+        final float c = (float) (2.0 * damping * Math.sqrt(k * m));
+
+        final float[] state = {current, 0f};   // [位置, 速度]
+        final long[]  last  = {0L};
+        final boolean[] done = {false};
+
+        // 位置阈值保守取 0.5（像素级不可见），速度阈值 5（目测已停）
+        final float POS_EPS = 0.5f, VEL_EPS = 5f;
+        final float MAX_MS = 1500f;            // 安全阀：无论如何 1.5s 内收尾
+
+        final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+        final long startAt = android.os.SystemClock.uptimeMillis();
+
+        h.post(new Runnable() {
+            @Override public void run() {
+                if (done[0]) return;
+                long now = android.os.SystemClock.uptimeMillis();
+                if (last[0] == 0L) last[0] = now;
+                float dt = (now - last[0]) / 1000f;
+                last[0] = now;
+                if (dt <= 0f) dt = 1f / 60f;
+                if (dt > SPRING_MAX_DT) dt = SPRING_MAX_DT;   // 掉帧保护
+
+                float x = state[0], v = state[1];
+                // 半隐式欧拉：先更新速度，再用**新速度**更新位置
+                float a = (-k * (x - target) - c * v) / m;
+                v = v + a * dt;
+                x = x + v * dt;
+                state[0] = x; state[1] = v;
+
+                try {
+                    apply.apply(x);
+                } catch (Throwable t) {
+                    Diag.error("springApply", t);
+                    done[0] = true;
+                    if (onEnd != null) onEnd.run();
+                    return;
+                }
+
+                boolean settled = Math.abs(x - target) < POS_EPS && Math.abs(v) < VEL_EPS;
+                boolean timedOut = (now - startAt) > MAX_MS;
+                if (settled || timedOut) {
+                    done[0] = true;
+                    try { apply.apply(target); } catch (Throwable ignored) { }
+                    if (onEnd != null) onEnd.run();
+                    return;
+                }
+                h.post(this);
+            }
+        });
+    }
+
+    /**
      * 进场时长。
      *
      * ★ v1.61b：300 → 220ms。
      * 依据 Emil 的 sub-300ms 铁律 + Apple 的 response 0.4s 折算。
      * 300ms 在 Android 上是"能感觉到在等"的临界点，浮层这种高频交互应更快。
+     *
+     * ★ v6.1：改读 Theme.MS_MOVE_FAST —— ColorOS 实测值 coui_animation_time_move_fast
+     * 就是 240ms。与 v1.61b 的 220ms 只差 20ms，方向一致（都是 sub-300ms），
+     * 但既然要"和 ColorOS 一样"，就用它的官方值。
      */
-    private static final long IN_MS  = 220;
+    private static final long IN_MS  = Theme.MS_MOVE_FAST;
     /** 出场时长。必须短于进场，收起要干脆，拖沓会显卡。 */
-    private static final long OUT_MS = 160;
+    private static final long OUT_MS = Theme.MS_SLIDE;
 
     /**
      * 进场起始缩放。
@@ -120,10 +282,20 @@ public final class Motion {
                     card.setScaleY(1f);
                     card.animate()
                         .setDuration(IN_MS)
-                        // ★ 临界阻尼：无回弹。DecelerateInterpolator(2.0f) 是
-                        // Android 上最接近 Apple "damping 1.0" 的曲线 ——
-                        // 起步即最快、随后平缓落定，中途不越界。
-                        .setInterpolator(new DecelerateInterpolator(2.0f))
+                        // ★ v6.1：换成 ColorOS 17 的官方强调减速曲线。
+                        //
+                        // 真值来自固件 m3_sys_motion_easing_emphasized_decelerate_*：
+                        //   cubic-bezier(0.1, 0.7, 0.1, 1)
+                        //
+                        // 为什么进场用 emphasized-decelerate 而不是 standard-decelerate：
+                        //   固件的两套曲线里，emphasized 系列是给"有存在感的浮层"
+                        //   用的（standard 是给页面内小元素用的）。我们的 Sheet
+                        //   是整屏级浮层，用 emphasized 才对得上 ColorOS 的观感。
+                        //
+                        // 这条曲线同时满足 v1.61b 的诉求：起步快（x1=0.1 很小，
+                        // 前段陡）、落定缓（y2=1 收尾平滑），且**全程不越界**
+                        // —— 与 Apple 的 damping 1.0 语义一致，无回弹。
+                        .setInterpolator(couiEase(Theme.EASE_EMPHASIZED_DECEL))
                         .start();
                 } catch (Throwable t) {
                     Diag.error("motionIn", t);
@@ -151,8 +323,15 @@ public final class Motion {
             applyPivot(card, anchor, window);
             card.animate()
                 .setDuration(OUT_MS)
-                // 出场用加速：起步慢、收尾快，读起来像"收回去"而不是"淡掉"。
-                .setInterpolator(new AccelerateInterpolator(1.6f))
+                // ★ v6.1：换成 ColorOS 17 的官方强调加速曲线。
+                //
+                // 真值：m3_sys_motion_easing_emphasized_accelerate_*
+                //   cubic-bezier(0.3, 0, 0.8, 0.2)
+                //
+                // 与进场形成**镜像**：进 = emphasized-decel（0.1,0.7,0.1,1），
+                // 出 = emphasized-accel（0.3,0,0.8,0.2）。这正是固件里成对定义的
+                // 那两条曲线，Apple 也强调"reversible transitions 要镜像缓动"。
+                .setInterpolator(couiEase(Theme.EASE_EMPHASIZED_ACCEL))
                 .alpha(0f)
                 .scaleX(OUT_SCALE)
                 .scaleY(OUT_SCALE)

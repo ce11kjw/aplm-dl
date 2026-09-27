@@ -83,11 +83,14 @@ public final class VideoInfoSheet {
         // 用户要的是**居中悬浮卡**（参照图：四角圆角 + 周围留空 + 背景压暗），
         // 贴底样式在深色 TikTok 里还刺眼 —— 白卡是从宿主深色界面上突然弹出的。
         boolean dark = PanelKit.isDark(act.getWindow().getDecorView());
-        sBg     = dark ? 0xff1f1f24 : 0xffffffff;
-        sTitle  = dark ? 0xffe8e8ec : 0xff161823;
-        sValue  = dark ? 0xffb9bac2 : 0xff53545c;
-        sLabel  = dark ? 0xff9a9aa2 : 0xff8a8b91;
-        sDiv    = dark ? 0x1fffffff : 0x14000000;
+        // ★ v6.1：这五个色原本是本文件就地硬编码的局部调色板（与 QualitySheet
+        // / PhotoPickSheet 三处复制粘贴了同一组值）。现统一改走 Theme ——
+        // 换肤只改 Theme 一处，三个面板同时生效，不会再各飘各的。
+        sBg     = dark ? Theme.COUI_SURFACE_DARK  : Theme.COUI_SURFACE_LIGHT;
+        sTitle  = dark ? Theme.COUI_TEXT_DARK     : Theme.COUI_TEXT_LIGHT;
+        sValue  = dark ? Theme.COUI_TEXT2_DARK    : Theme.COUI_TEXT2_LIGHT;
+        sLabel  = dark ? Theme.COUI_TEXT3_DARK    : Theme.COUI_TEXT3_LIGHT;
+        sDiv    = dark ? Theme.COUI_HAIR_DARK     : Theme.COUI_HAIR_LIGHT;
 
         LinearLayout root = new LinearLayout(act);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -100,7 +103,7 @@ public final class VideoInfoSheet {
         // 底色不可控，实色反而更干净。
         Theme.forDark(dark).applyPanelBg(root, act);   // ★ v1.59h：统一浮层卡底
 
-        TextView title = text(act, "视频信息", 22, sTitle);
+        TextView title = text(act, "视频信息", Theme.T_DISPLAY, sTitle);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(title);
 
@@ -147,7 +150,7 @@ public final class VideoInfoSheet {
 
         // ---- 完整文案 ----
         final String desc = nz(AwemeHook.currentDescription());
-        TextView body = text(act, desc, 14, sValue);
+        TextView body = text(act, desc, Theme.T_BODY, sValue);
         body.setLineSpacing(0f, 1.2f);
         body.setTextIsSelectable(true);
         // 悬浮卡高度随内容走（WRAP_CONTENT），不限行的话长文案会把卡撑过整屏。
@@ -177,7 +180,7 @@ public final class VideoInfoSheet {
         copy.setGravity(Gravity.CENTER);
         copy.setPadding(0, (int) (11 * d), 0, (int) (11 * d));
         GradientDrawable cbg = new GradientDrawable();
-        cbg.setColor(0xfffe2c55);
+        cbg.setColor(Theme.ACCENT);
         cbg.setCornerRadius(14 * d);
         copy.setBackground(cbg);
         copy.setClickable(true);
@@ -270,9 +273,9 @@ public final class VideoInfoSheet {
         // 用户反馈"卡片太长"，这里三行元信息各减 8dp、统计行减 8dp、
         // 下载入口三行各减 4dp，累计约省下 60dp（≈ 8% 屏高）。
         row.setPadding(0, (int) (10 * d), 0, (int) (10 * d));
-        row.addView(text(ctx, k, 15, sTitle),
+        row.addView(text(ctx, k, Theme.T_BODY, sTitle),
                 new LinearLayout.LayoutParams((int) (84 * d), ViewGroup.LayoutParams.WRAP_CONTENT));
-        row.addView(text(ctx, v, 15, sValue),
+        row.addView(text(ctx, v, Theme.T_BODY, sValue),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         return row;
     }
@@ -283,11 +286,11 @@ public final class VideoInfoSheet {
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER);
         // ★ v1.59 紧凑化：数字 21→19sp、名称 12→11sp
-        TextView num = text(ctx, n, 19, sTitle);
+        TextView num = text(ctx, n, Theme.T_HEAD, sTitle);
         num.setTypeface(Typeface.DEFAULT_BOLD);
         num.setGravity(Gravity.CENTER);
         col.addView(num);
-        TextView lb = text(ctx, name, 11, sLabel);
+        TextView lb = text(ctx, name, Theme.T_MICRO, sLabel);
         lb.setGravity(Gravity.CENTER);
         col.addView(lb);
         col.setLayoutParams(new LinearLayout.LayoutParams(
@@ -317,9 +320,9 @@ public final class VideoInfoSheet {
 
         LinearLayout labels = new LinearLayout(ctx);
         labels.setOrientation(LinearLayout.VERTICAL);
-        labels.addView(text(ctx, label, 15, sTitle));
+        labels.addView(text(ctx, label, Theme.T_BODY, sTitle));
         if (sub != null && !sub.isEmpty()) {
-            TextView s = text(ctx, sub, 11, sLabel);
+            TextView s = text(ctx, sub, Theme.T_MICRO, sLabel);
             s.setMaxLines(1);
             s.setEllipsize(android.text.TextUtils.TruncateAt.END);
             labels.addView(s);
@@ -334,7 +337,7 @@ public final class VideoInfoSheet {
         btn.setGravity(Gravity.CENTER);
         btn.setPadding((int) (22 * d), (int) (8 * d), (int) (22 * d), (int) (8 * d));
         GradientDrawable bbg = new GradientDrawable();
-        bbg.setColor(0xfffe2c55);
+        bbg.setColor(Theme.ACCENT);
         bbg.setCornerRadius(8 * d);
         btn.setBackground(bbg);
         btn.setClickable(true);
@@ -359,7 +362,7 @@ public final class VideoInfoSheet {
         return v;
     }
 
-    private static TextView text(Context ctx, String s, int sp, int color) {
+    private static TextView text(Context ctx, String s, float sp, int color) {
         TextView t = new TextView(ctx);
         t.setText(s);
         t.setTextSize(sp);

@@ -574,9 +574,10 @@ public final class WardListSheet {
         kind.setTextColor(Color.WHITE);
         kind.setPadding((int) (10 * d), (int) (3 * d), (int) (10 * d), (int) (3 * d));
         // 视频=橙渐变，主页=品牌色（照 yyds 的 bg_ward_type_video.xml）
+        // v6.1：橙渐变改走 ColorOS 色板（COUI_ORANGE 系），徽章圆角统一用 R_NOTIF(16)
         kind.setBackground(e.isVideo()
-                ? grad(0xffff6b35, 0xffff8c42, 12 * d)
-                : round(Theme.ACCENT, 12 * d, null, d));
+                ? grad(Theme.COUI_ORANGE, 0xffff8c42, Theme.dp(act, Theme.R_NOTIF))
+                : round(Theme.ACCENT, Theme.dp(act, Theme.R_NOTIF), null, d));
         tagRow.addView(kind);
 
         // 备注里的 #标签以小 chip 展示（最多 2 个，多了挤）
@@ -803,7 +804,8 @@ public final class WardListSheet {
     private static View handle(Activity act, boolean dark, float d) {
         View v = new View(act);
         GradientDrawable g = new GradientDrawable();
-        g.setColor(dark ? 0x33ffffff : 0x22000000);
+        // v6.1：改用 Theme token（三处 Ward*Sheet 此前各自硬编码了同一个值）
+        g.setColor(dark ? Theme.COUI_HANDLE_DARK : Theme.COUI_HANDLE_LIGHT);
         g.setCornerRadius(3 * d);
         v.setBackground(g);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(

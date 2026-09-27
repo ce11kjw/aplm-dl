@@ -368,7 +368,8 @@ public final class WardTagSheet {
     private static View handle(Activity act, boolean dark, float d) {
         View v = new View(act);
         GradientDrawable g = new GradientDrawable();
-        g.setColor(dark ? 0x33ffffff : 0x22000000);
+        // v6.1：改用 Theme token（与 WardListSheet / WardStatsSheet 统一）
+        g.setColor(dark ? Theme.COUI_HANDLE_DARK : Theme.COUI_HANDLE_LIGHT);
         g.setCornerRadius(3 * d);
         v.setBackground(g);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
