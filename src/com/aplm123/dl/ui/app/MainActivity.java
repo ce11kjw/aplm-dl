@@ -617,16 +617,19 @@ public final class MainActivity extends Activity {
                 new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         masterSwitch = new Switch(this);
         // v1.57-UI：把系统默认紫色开关染成主色，与整体配色统一
+        // v6.1：未选中轨道的 #2a3441 改走 Palette.TRACK（ColorOS #333333）——
+        //       原来那个蓝灰是青绿配色时代的遗留，换成品牌蓝后不搭。
         try {
             android.content.res.ColorStateList on =
                     android.content.res.ColorStateList.valueOf(Palette.ACCENT);
             android.content.res.ColorStateList off =
-                    android.content.res.ColorStateList.valueOf(0xff2a3441);
+                    android.content.res.ColorStateList.valueOf(Palette.TRACK);
             masterSwitch.setThumbTintList(on);
             masterSwitch.setTrackTintList(
                     new android.content.res.ColorStateList(
                             new int[][]{ {android.R.attr.state_checked}, {}},
-                            new int[]{ GlassKit.withAlpha(Palette.ACCENT, 0.45f), 0xff2a3441 }));
+                            new int[]{ GlassKit.withAlpha(Palette.ACCENT, 0.45f),
+                                       Palette.TRACK }));
         } catch (Throwable ignored) { }
         masterSwitch.setChecked(isMasterEnabled());
         masterSwitch.setOnClickListener(new View.OnClickListener() {

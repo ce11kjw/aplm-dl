@@ -231,6 +231,22 @@ public final class Motion {
     /** 出场终止缩放。收到略小于 1 而非 0 —— 到 0 会看起来像"被吞掉"。 */
     private static final float OUT_SCALE = 0.96f;
 
+    /**
+     * 进场时卡片的初始 Y 偏移（dp）。
+     *
+     * ★ v6.2 新增。为什么需要：
+     *   只做缩放，浮层是"原地长大"；加上一点向下的初始偏移再升到位，
+     *   才有 ColorOS 那种"从触发点推上来"的空间感。
+     *
+     * 取值依据：ColorOS 的 spatial 弹簧（k=700, ζ=0.9）在 8dp 这种小位移下
+     * 过冲量约 0.5~1dp —— 肉眼刚好能感到"落下时微微一沉"，但不会明显弹跳。
+     * 位移再大就会有"甩进来"的廉价感，所以刻意压在 8dp。
+     */
+    private static final float IN_OFFSET_DP = 8f;
+
+    /** 出场时的终止 Y 偏移（dp）。比进场更小且方向相同，构成"原路退回"。 */
+    private static final float OUT_OFFSET_DP = 6f;
+
     // ------------------------------------------------------------------
     // 动画
     // ------------------------------------------------------------------
@@ -271,38 +287,57 @@ public final class Motion {
         card.setAlpha(0f);
         card.setScaleX(IN_SCALE);
         card.setScaleY(IN_SCALE);
+        // ★ v6.2：位置也从偏移开始 —— 这是 ColorOS「spatial 弹簧」的作用对象。
+        // 只看缩放进场是"原地长大"，加了 Y 位移才是"从触发点升上来"，
+        // 这正是 Apple「origin-aware」+ ColorOS「spatial 位移」两条原则的交点。
+        card.setTranslationY(Theme.dp(card.getContext(), IN_OFFSET_DP));
 
         card.post(new Runnable() {
             @Override public void run() {
                 try {
                     applyPivot(card, anchor, window);
 
-                    card.setAlpha(1f);
-                    card.setScaleX(1f);
-                    card.setScaleY(1f);
+                    // ★ v6.2：拆成两条轨 —— 这是「和 ColorOS 一样」的关键。
+                    //
+                    // ColorOS 固件把进场拆成**两套独立弹簧**：
+                    //   spatial（位移）: damping 0.9, k=700 —— 允许轻微过冲
+                    //   effects（缩放/淡出）: damping 1.0, k=1600 —— 严格临界阻尼
+                    //
+                    // 为什么必须拆开：
+                    //   用一条 ViewPropertyAnimator 同时驱动 alpha/scale/translation
+                    //   只能给一条插值器，做不出"位移有惯性、缩放不抖"的分化。
+                    //   ColorOS 的卡片之所以"活"，正是因为这个分化。
+                    //
+                    // 分工：
+                    //   alpha + scale → effects 弹簧（ζ=1.0，绝不越界，形状不能抖）
+                    //   translationY  → spatial 弹簧（ζ=0.9，落定时有极轻微回弹）
+                    //
+                    // pivot 已设好，两条轨共用同一个缩放中心，不会错位。
+
+                    // ── 轨 1：effects（形状）──
                     card.animate()
+                        .alpha(1f)
+                        .scaleX(1f)
+                        .scaleY(1f)
                         .setDuration(IN_MS)
-                        // ★ v6.1：换成 ColorOS 17 的官方强调减速曲线。
-                        //
-                        // 真值来自固件 m3_sys_motion_easing_emphasized_decelerate_*：
-                        //   cubic-bezier(0.1, 0.7, 0.1, 1)
-                        //
-                        // 为什么进场用 emphasized-decelerate 而不是 standard-decelerate：
-                        //   固件的两套曲线里，emphasized 系列是给"有存在感的浮层"
-                        //   用的（standard 是给页面内小元素用的）。我们的 Sheet
-                        //   是整屏级浮层，用 emphasized 才对得上 ColorOS 的观感。
-                        //
-                        // 这条曲线同时满足 v1.61b 的诉求：起步快（x1=0.1 很小，
-                        // 前段陡）、落定缓（y2=1 收尾平滑），且**全程不越界**
-                        // —— 与 Apple 的 damping 1.0 语义一致，无回弹。
                         .setInterpolator(couiEase(Theme.EASE_EMPHASIZED_DECEL))
                         .start();
+
+                    // ── 轨 2：spatial（位置）──
+                    // 用弹簧积分器驱动 translationY，起始值取**屏幕上的实际值**
+                    // （刚设为 IN_OFFSET_DP），保证从中途打断也能平滑接上。
+                    springSpatial(card.getTranslationY(), 0f, new SpringApply() {
+                        @Override public void apply(float v) {
+                            card.setTranslationY(v);
+                        }
+                    }, null);
                 } catch (Throwable t) {
                     Diag.error("motionIn", t);
                     // 动画失败不能让卡片停在透明态 —— 那等于功能坏了。
                     card.setAlpha(1f);
                     card.setScaleX(1f);
                     card.setScaleY(1f);
+                    card.setTranslationY(0f);
                 }
             }
         });
@@ -321,16 +356,10 @@ public final class Motion {
         }
         try {
             applyPivot(card, anchor, window);
+            // ★ v6.2：形状轨（alpha/scale）走 emphasized-accel —— 与进场镜像。
+            // 位置轨单独用弹簧收回，与进场的 spatial 弹簧对称。
             card.animate()
                 .setDuration(OUT_MS)
-                // ★ v6.1：换成 ColorOS 17 的官方强调加速曲线。
-                //
-                // 真值：m3_sys_motion_easing_emphasized_accelerate_*
-                //   cubic-bezier(0.3, 0, 0.8, 0.2)
-                //
-                // 与进场形成**镜像**：进 = emphasized-decel（0.1,0.7,0.1,1），
-                // 出 = emphasized-accel（0.3,0,0.8,0.2）。这正是固件里成对定义的
-                // 那两条曲线，Apple 也强调"reversible transitions 要镜像缓动"。
                 .setInterpolator(couiEase(Theme.EASE_EMPHASIZED_ACCEL))
                 .alpha(0f)
                 .scaleX(OUT_SCALE)
@@ -341,6 +370,17 @@ public final class Motion {
                     }
                 })
                 .start();
+
+            // ── 位置轨：spatial 弹簧收回 ──
+            // 起始值取**当前屏幕值**（不是 0）—— 若卡片刚进场就被关闭，
+            // 它会从"正在上升的中途位置"继续走完，不会跳一下再收。
+            springSpatial(card.getTranslationY(),
+                          Theme.dp(card.getContext(), OUT_OFFSET_DP),
+                          new SpringApply() {
+                              @Override public void apply(float v) {
+                                  card.setTranslationY(v);
+                              }
+                          }, null);
         } catch (Throwable t) {
             Diag.error("motionOut", t);
             if (onEnd != null) onEnd.run();
