@@ -397,8 +397,11 @@ public final class MainActivity extends Activity {
     }
 
     public void refreshHeader() {
-        if (titleText != null) titleText.setText("aplm下载");
-        if (subtitleText != null) subtitleText.setText("TikTok 无水印与实况保存");
+        // ★ v6.3：标题从「aplm下载」改为「aplm设置」——
+        // 本页已不再承载下载功能（那在宿主浮层里），叫"下载"会误导用户
+        // 以为这里是下载入口。
+        if (titleText != null) titleText.setText("aplm设置");
+        if (subtitleText != null) subtitleText.setText("开关与运行状态");
         if (accentBar != null) accentBar.setBackground(barBackground(accentColor));
     }
 
@@ -430,17 +433,15 @@ public final class MainActivity extends Activity {
     }
 
     public void refreshList() {
+        // ★ v6.3：功能列表不再渲染（见 build() 里的说明）。
+        //
+        // 保留这个方法而不是删掉，是因为 refreshAll() 仍在调用它，
+        // 且 FutureFeature 的分组快照（cards()/flatten()）仍被 refreshVersion()
+        // 用来统计功能项数。方法体改为空实现 —— 独立 App 只呈现
+        // 「设置 + 只读状态」，不呈现功能入口。
         if (listColumn == null) return;
         listColumn.removeAllViews();
-        listColumn.setOrientation(carouselMode ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
-        List<FeatureCard> items = cards();
-        for (int i = 0; i < items.size(); i++) {
-            FeatureCard c = items.get(i);
-            FeatureCard added = addRow(listColumn, c.title, c.subtitle, c.accent);
-            if (i == 0) primaryCard = added;
-            else if (i == 1) secondaryCard = added;
-            else if (i == 2) tertiaryCard = added;
-        }
+        listColumn.setVisibility(View.GONE);
     }
 
     public void refreshWard() {
@@ -465,13 +466,15 @@ public final class MainActivity extends Activity {
         String v = "-";
         try { v = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
         catch (Throwable ignored) {}
-        versionText.setText("版本 " + v + "  ·  功能 " + registry.size() + " 项");
+        // v6.3：去掉「功能 N 项」——功能数对设置页没有意义（且已被移出本页），
+        // 改为显示模块版本，这才是用户排查问题时要看的。
+        versionText.setText("模块版本 " + v);
     }
 
     public void refreshFooter() {
         if (footerText != null) {
             footerText.setText(iconVisible
-                    ? "本页只读。下载与插眼在宿主内的分享面板里。"
+                    ? "本页仅设置与状态。下载与插眼在宿主内的浮层里。"
                     : "桌面图标已隐藏，可从 LSPosed 模块列表进入。");
         }
     }
@@ -551,7 +554,8 @@ public final class MainActivity extends Activity {
         barLp.bottomMargin = dp(12);
         rootColumn.addView(accentBar, barLp);
 
-        titleText = makeTitle(this, "aplm下载", true, 28);
+        // v6.3：与 refreshHeader() 保持一致（本页是设置页，不是下载页）
+        titleText = makeTitle(this, "aplm设置", true, 28);
         rootColumn.addView(titleText);
         subtitleText = makeBody(this, "", 13, Palette.TEXT_SUB, null, false);
         rootColumn.addView(subtitleText);
@@ -658,33 +662,21 @@ public final class MainActivity extends Activity {
         switchCard.addView(switchColumn);
         rootColumn.addView(switchCard, cardLp());
 
-        // 功能列表卡
-        listCard = new CustomCardView(this);
-        // v1.57-UI：玻璃拟态。不再设实心底色与投影 ——
-        // CustomCardView.setRadius() 内部会装配半透明渐变 + 棱线 + 顶边高光。
-        // 投影改由渐变层次表达（厚投影会显"塑料"，破坏玻璃感）。
-        listCard.setRadius(dpf(16));
-        listCard.setPreventCornerOverlap(false);
-        listCard.setUseCompatPadding(false);
-        listColumn = new LinearLayout(this);
-        listColumn.setOrientation(LinearLayout.VERTICAL);
-        listColumn.setPadding(pad, pad, pad, pad);
-        // 轮播模式下 listColumn 改横向，13 张 dp(160) 的卡共 ~2080dp，远超屏宽：
-        // 不包横向滚动容器时，第三张之后全被裁在屏外。
-        // HorizontalScrollView 是 FrameLayout 子类，直接用 listHolder 字段接，不新增字段
-        //（字段数与参考实现保持 40 对齐）。
-        // fillViewport 使竖列模式下 listColumn 仍能拿到整个视口宽，行的 MATCH_PARENT 不会塌缩。
-        HorizontalScrollView listScroll = new HorizontalScrollView(this);
-        listScroll.setFillViewport(true);
-        listScroll.setHorizontalScrollBarEnabled(false);
-        listScroll.addView(listColumn, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT));
-        listHolder = listScroll;
-        listCard.addView(listHolder);
-        rootColumn.addView(listCard, cardLp());
-
+        // ★ v6.3：此处原为「功能列表卡」—— 把 FeatureRegistry 的 13 个功能
+        // （视频下载/作品信息/图集下载/插眼列表…）在独立 App 里又铺了一遍。
+        //
+        // 用户明确要求：**这些功能只属于宿主内的浮层，独立 App 不得重复呈现**。
+        // 独立 App 的定位是「设置 + 只读状态」：
+        //   状态卡（上）→ 宿主是否接入 / 已装版本 / 插眼条数   ← 只读
+        //   开关卡（中）→ 主开关 + 画质等                     ← 可操作
+        //   版本/页脚（下）→ 版本号与说明
+        // 功能入口一律留在宿主里（长按菜单 / 分享面板 / 侧边栏）。
+        //
+        // 注意：listColumn / listCard / listHolder / listDivider 这几个字段
+        // 保留声明（字段数与参考实现 40 对齐，且 cards()/flatten() 等
+        // 快照方法仍引用它们），但不再往屏幕上挂任何东西。
         listDivider = new View(this); listDivider.setBackground(dividerBackground());
+        listDivider.setVisibility(View.GONE);
         rootColumn.addView(listDivider, dividerLp());
         versionText = makeBody(this, "", 12, Palette.TEXT_SUB, null, false);
         rootColumn.addView(versionText);
