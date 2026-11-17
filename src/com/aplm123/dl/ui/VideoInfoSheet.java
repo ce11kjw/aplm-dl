@@ -107,7 +107,22 @@ public final class VideoInfoSheet {
         title.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(title);
 
-        // ---- 三行元信息 ----
+        // ---- 元信息 ----
+        // ★ v6.3（C5）：补上「作者」与「播放量」。
+        // 原本只有地址/时间/时长 —— 看不出这是谁发的、红不红。
+        String authorName = "-";
+        try {
+            Object au = com.aplm123.dl.hooks.UserModel.of(aweme);
+            if (au != null) {
+                String nick = com.aplm123.dl.hooks.UserModel.nickname(au);
+                if (nick != null && !nick.isEmpty()) authorName = nick;
+            }
+        } catch (Throwable ignored) { }
+        root.addView(infoRow(act, "作者", authorName));
+        root.addView(divider(act));
+        root.addView(infoRow(act, "播放量",
+                StatsModel.countText(StatsModel.playCount(aweme))));
+        root.addView(divider(act));
         root.addView(infoRow(act, "发布地址", StatsModel.ipLocationText(aweme)));
         root.addView(divider(act));
         root.addView(infoRow(act, "发布时间", StatsModel.createTimeText(aweme)));
@@ -123,7 +138,9 @@ public final class VideoInfoSheet {
         stats.addView(statCell(act, StatsModel.countText(StatsModel.diggCount(aweme)), "点赞"));
         stats.addView(statCell(act, StatsModel.countText(StatsModel.commentCount(aweme)), "评论"));
         stats.addView(statCell(act, StatsModel.countText(StatsModel.collectCount(aweme)), "收藏"));
-        stats.addView(statCell(act, StatsModel.countText(StatsModel.shareCount(aweme)), "分享"));
+        // ★ v6.3（C5）：第四列由「分享」换为「播放」。
+        // 分享数对下载场景几乎无意义，而播放量是用户判断要不要存的主要依据。
+        stats.addView(statCell(act, StatsModel.countText(StatsModel.playCount(aweme)), "播放"));
         root.addView(stats, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(divider(act));
@@ -136,7 +153,7 @@ public final class VideoInfoSheet {
         final String coverU = AwemeHook.coverUrl(aweme);
         final String videoU = AwemeHook.currentVideoUrl(act);
         root.addView(actionRow(act, "视频信息", null, videoU, dark, new Runnable() {
-            @Override public void run() { AwemeHook.saveCurrent(act); }
+            @Override public void run() { AwemeHook.saveCurrent(act, aweme); }
         }));
         root.addView(divider(act));
         root.addView(actionRow(act, "封面图片", null, coverU, dark, new Runnable() {

@@ -142,16 +142,66 @@ public final class Settings {
     // ══════════════════ 原有开关 ══════════════════
 
     /**
-     * 省流模式。true 时取址优先 playAddrLowbr（540p h264），
-     * false 取 _playAddr（1080p bytevc1）。默认 false。
+     * ★ v6.3（C2）：画质三档，并记住上次选择。
+     *
+     * 原实现只有一个 boolean（省流/高清），且靠 toggle 切换 ——
+     * 每次都得重新点一遍，且无法表达「中等」。
+     * 现在存整数档位，且附带一个 「本次下载不询问」的语义。
      */
-    public static boolean preferSmall(Context ctx) {
-        return bool(ctx, KEY_PREFER_SMALL);
+    public static final int Q_AUTO  = 0;   // 自动：优先最高码率，失败逐档回退
+    public static final int Q_HIGH  = 1;   // 高清（1080p）
+    public static final int Q_MID   = 2;   // 中等（720p 左右）
+    public static final int Q_SMALL = 3;   // 省流（540p）
+
+    private static final String KEY_QUALITY = "quality_level";
+
+    /** 当前画质档位（默认自动）。 */
+    public static int qualityLevel(Context ctx) {
+        SharedPreferences p = of(ctx);
+        return p == null ? Q_AUTO : p.getInt(KEY_QUALITY, Q_AUTO);
     }
 
-    /** 切换省流模式，返回切换后的值。 */
+    public static void setQualityLevel(Context ctx, int level) {
+        SharedPreferences p = of(ctx);
+        if (p != null) p.edit().putInt(KEY_QUALITY, level).apply();
+    }
+
+    /** 档位中文名，UI 与 toast 共用。 */
+    public static String qualityName(int level) {
+        switch (level) {
+            case Q_HIGH:  return "高清";
+            case Q_MID:   return "中等";
+            case Q_SMALL: return "省流";
+            default:      return "自动";
+        }
+    }
+
+    /** 档位下一档（循环），返回切换后的值。 */
+    public static int cycleQuality(Context ctx) {
+        int next = (qualityLevel(ctx) + 1) % 4;
+        setQualityLevel(ctx, next);
+        return next;
+    }
+
+    /**
+     * 是否只要小文件。供传统路径（UrlFinder）使用 ——
+     * 它只认 boolean，所以 Q_AUTO/Q_HIGH 都归为高清、Q_MID/Q_SMALL 归为省流。
+     */
+    public static boolean preferSmall(Context ctx) {
+        int q = qualityLevel(ctx);
+        // 旧开关仍作为兼容读取：之前用过省流的人升级后不被静默改回高清
+        if (q == Q_AUTO && bool(ctx, KEY_PREFER_SMALL)) return true;
+        return q == Q_MID || q == Q_SMALL;
+    }
+
+    /** 兼容旧调用：切换「省流 / 高清」两档，返回切换后是否省流。 */
     public static boolean togglePreferSmall(Context ctx) {
-        return toggle(ctx, KEY_PREFER_SMALL);
+        boolean next = !preferSmall(ctx);
+        setQualityLevel(ctx, next ? Q_SMALL : Q_HIGH);
+        // 同时写回旧键，保证回退到旧版本也能读到
+        SharedPreferences p = of(ctx);
+        if (p != null) p.edit().putBoolean(KEY_PREFER_SMALL, next).apply();
+        return next;
     }
 
     /**

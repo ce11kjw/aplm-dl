@@ -558,7 +558,7 @@ public final class SharePanelHook {
     /** 副标题反映当前状态：拿不到作品要直说，别让用户点了才发现。 */
     private static String subtitleText(Context ctx) {
         if (!AwemeHook.hasCurrent()) return "尚未读到作品数据，滑动一下再试";
-        String quality = Settings.preferSmall(ctx) ? "省流" : "高清";
+        String quality = Settings.qualityName(Settings.qualityLevel(ctx));
         return AwemeHook.currentHasImages()
                 ? ("图集 · 实况合成 Motion Photo · " + quality)
                 : ("视频 · 无水印 · " + quality);
@@ -572,7 +572,7 @@ public final class SharePanelHook {
     private static void showDiagnostics(final Context ctx, final TextView subtitle) {
         final String[] items = {
             "运行诊断",
-            Settings.preferSmall(ctx) ? "画质：省流（点击切高清）" : "画质：高清（点击切省流）",
+            "画质：" + Settings.qualityName(Settings.qualityLevel(ctx)) + "（点击切下一档）",
             "保存背景音乐",
             Settings.diagBall(ctx) ? "诊断悬浮球：开（点击关）" : "诊断悬浮球：关（点击开）",
             "按钮位置：" + Config.rowPositionText(Config.rowPosition(ctx)) + "（点击切换）",
@@ -587,11 +587,12 @@ public final class SharePanelHook {
                             case 0:
                                 DiagUi.showReport(ctx);
                                 break;
-                            case 1:
-                                boolean small = Settings.togglePreferSmall(ctx);
+                            case 1: {
+                                int lv = Settings.cycleQuality(ctx);
                                 subtitle.setText(subtitleText(ctx));
-                                DiagUi.toast(ctx, small ? "已切到省流画质" : "已切到高清画质");
+                                DiagUi.toast(ctx, "画质已设为：" + Settings.qualityName(lv));
                                 break;
+                            }
                             case 2:
                                 AwemeHook.saveMusic(ctx);
                                 break;

@@ -39,6 +39,12 @@ public final class Progress {
     /** 取消标志。Media.fetch 的读循环每片检查一次。 */
     private static volatile boolean canceled;
 
+    /** ★ v6.3（C3）：进度外部接收者（通知栏用）。null 表示未接。 */
+    private static volatile Sink notifier;
+
+    /** 装/卸进度外部接收者。传 null 卸掉。 */
+    public static void setNotifier(Sink s) { notifier = s; }
+
     /** 测速用：上一次采样的时刻与字节数。 */
     private static volatile long lastSampleAt;
     private static volatile long lastSampleBytes;
@@ -74,6 +80,14 @@ public final class Progress {
             bytesPerSec = (d - lastSampleBytes) * 1000L / dt;
             lastSampleAt = now;
             lastSampleBytes = d;
+        }
+        // ★ v6.3（C3）：进度同步到通知栏。
+        // 通知自己有节流（百分比变化或 700ms），这里直接转发不再判。
+        // 用 notifier 而不直接引 DownloadNotify：Progress 不应依赖 Android 类型，
+        // 它也被非 UI 路径使用。
+        Sink n = notifier;
+        if (n != null) {
+            try { n.onProgress(d, t); } catch (Throwable ignored) { }
         }
     }
 

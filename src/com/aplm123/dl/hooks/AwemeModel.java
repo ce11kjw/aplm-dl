@@ -35,10 +35,22 @@ public final class AwemeModel {
     public static final class Item {
         public final String image;   // 图集/实况的静态图
         public final String video;   // 实况的动态部分
+        /**
+         * ★ v6.3（C1）：该项在原始图集里的序号（1 基）。
+         * 多选下载时用它命名，保证只勾第 3、7 张时仍是
+         * _3 / _7，而不是被重编成 _1 / _2。
+         * 0 表示未知（旧调用方按遍历序号兜底）。
+         */
+        public final int index;
 
         Item(String image, String video) {
+            this(image, video, 0);
+        }
+
+        Item(String image, String video, int index) {
             this.image = image;
             this.video = video;
+            this.index = index;
         }
 
         public boolean isLive() { return image != null && video != null; }
@@ -405,12 +417,14 @@ public final class AwemeModel {
             return out;
         }
 
+        int seq = 0;
         for (Object img : imgs) {
             if (img == null) continue;
+            seq++;
             String pic = UrlFinder.image(img);
             if (pic == null) continue;
             String live = UrlFinder.video(img, false);
-            out.add(new Item(pic, live));
+            out.add(new Item(pic, live, seq));
         }
         notePath(label, !out.isEmpty(), imgs.size(), out.size());
         if (!out.isEmpty()) {

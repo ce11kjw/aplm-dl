@@ -1030,13 +1030,24 @@ public class AwemeHook {
      * 用户明确要求保留这个选择环节；单图/视频直接下。
      */
     public static void saveCurrentUnified(final Context ctx) {
-        final Object aweme = pickCurrent();
+        saveCurrentUnified(ctx, pickCurrent());
+    }
+
+    /**
+     * ★ v6.3：带快照的重载。
+     *
+     * 信息卡显示的作品与真正要下载的作品必须是同一条。
+     * 调用方手里已经握着打开面板那一刻的 aweme，传进来就不必再
+     * pickCurrent() 一次 —— 那次重新选取会被预加载带偏，
+     * 导致「信息卡显示 A、存下来的是 B」。
+     */
+    public static void saveCurrentUnified(final Context ctx, final Object aweme) {
         if (aweme == null) { toast(ctx, "还没读到作品数据，滑一下再试"); return; }
         java.util.List<AwemeModel.Item> items = null;
         try { items = AwemeModel.images(aweme); } catch (Throwable ignored) { }
         final android.app.Activity act = activityOf(ctx);
         if (items == null || items.size() <= 1 || act == null) {
-            saveCurrent(ctx);
+            saveCurrent(ctx, aweme);
             return;
         }
         final java.util.List<AwemeModel.Item> list = items;
@@ -1058,7 +1069,7 @@ public class AwemeHook {
                     });
         } catch (Throwable t) {
             Diag.error("pickPhoto", t);
-            saveCurrent(ctx);   // 面板失败兜底：全下（与旧实现同策略）
+            saveCurrent(ctx, aweme);   // 面板失败兜底：全下（与旧实现同策略）
         }
     }
 
@@ -1093,7 +1104,11 @@ public class AwemeHook {
     }
 
     public static void saveCurrent(final Context ctx) {
-        final Object aweme = pickCurrent();
+        saveCurrent(ctx, pickCurrent());
+    }
+
+    /** ★ v6.3：带快照的重载，理由同 saveCurrentUnified。 */
+    public static void saveCurrent(final Context ctx, final Object aweme) {
         if (aweme == null) {
             toast(ctx, "还没读到作品数据，滑一下再试");
             return;
@@ -1126,6 +1141,17 @@ public class AwemeHook {
             //（用户参照图：球上红弧 + 百分比）。
             String name = Hosts.current().filePrefix + id + ".mp4";
             Progress.begin(name, "Movies/aplm-dl/" + name);
+            com.aplm123.dl.util.DownloadNotify.start(ctx, name);   // ★ v6.3 C3
+            // 通知栏同步进度；完了立即卸掉，不让后续下载误用旧 ctx
+            final android.content.Context nctx = ctx;
+            com.aplm123.dl.util.Progress.setNotifier(
+                    new com.aplm123.dl.util.Progress.Sink() {
+                        @Override public void onProgress(long d, long t) {
+                            com.aplm123.dl.util.DownloadNotify.update(
+                                    nctx, com.aplm123.dl.util.Progress.percent(),
+                                    com.aplm123.dl.util.Progress.speed());
+                        }
+                    });
             View anchor = ballAnchor;
             ballAnchor = null;
             ballMine = anchor != null ? FloatBall.attachProgress(anchor)
@@ -1133,6 +1159,9 @@ public class AwemeHook {
             byte[] data = Media.fetch(url, Hosts.current().referer, true);
             Media.saveVideo(ctx, name, data);
             Progress.finish("Movies/aplm-dl/" + name);
+            com.aplm123.dl.util.DownloadNotify.done(ctx, name, "Movies/aplm-dl/" + name);
+            com.aplm123.dl.util.RetryQueue.remove(ctx, id, name);   // ★ C7 成功则出队
+            com.aplm123.dl.util.Progress.setNotifier(null);
             releaseProgressBall(ctx, 1500L, ballMine);   // 留 1.5s 让人看到 100%
             ballMine = false;
 
@@ -1141,6 +1170,17 @@ public class AwemeHook {
             toast(ctx, "已保存：" + brief(aweme));
         } catch (Throwable t) {
             Progress.fail(t.getMessage());
+            com.aplm123.dl.util.DownloadNotify.fail(ctx, t.getMessage());   // ★ v6.3 C3
+            com.aplm123.dl.util.Progress.setNotifier(null);
+            // ★ v6.3 C7：失败入重试队列。用当前 aweme 的 id 和已知地址，
+            // 重试时由调用方重新解析。
+            try {
+                com.aplm123.dl.util.RetryQueue.add(ctx,
+                        com.aplm123.dl.util.RetryQueue.KIND_VIDEO,
+                        Diag.lastVideoUrl, AwemeModel.awemeId(aweme),
+                        Hosts.current().filePrefix + AwemeModel.awemeId(aweme) + ".mp4",
+                        "Movies", t.getMessage());
+            } catch (Throwable ignored) { }
             releaseProgressBall(ctx, 0L, ballMine);
             Diag.error("save", t);
             Diag.saved(false);
@@ -1159,7 +1199,10 @@ public class AwemeHook {
         int ok = 0, liveCount = 0;
         for (int i = 0; i < items.size(); i++) {
             AwemeModel.Item it = items.get(i);
-            String base = Hosts.current().filePrefix + id + "_" + (i + 1);
+            // ★ v6.3（C1）：多选时按「原序号」命名，不是按选中顺序。
+            // 否则只勾第 3、7 张时会存成 _1/_2，与单选时的文件名对不上，重复保存也碰不同名。
+            int seq = it.index > 0 ? it.index : (i + 1);
+            String base = Hosts.current().filePrefix + id + "_" + seq;
             try {
                 byte[] img = Media.fetch(it.image, Hosts.current().referer);
                 // v1.40：扩展名与 MIME 由字节决定。TikTok 图集常给 HEIC / WebP，
@@ -1177,6 +1220,12 @@ public class AwemeHook {
                     } else {
                         Media.saveImage(ctx, base + "." + f.ext, f.mime, img);
                     }
+                } else if (f.mp4) {
+                    // ★ v6.3：TikTok 新版把图集项的地址直接给成 video/mp4
+                    //（实况的动态部分被当成“静态图”下发）。
+                    // MediaStore.Images 拒收 video/mp4 → 整个图集「保存 0/N」。
+                    // 改存 Movies/，按视频入库。
+                    Media.saveVideo(ctx, base + ".mp4", img);
                 } else {
                     Media.saveImage(ctx, base + "." + f.ext, f.mime, img);
                 }
@@ -1185,7 +1234,20 @@ public class AwemeHook {
             } catch (Throwable t) {
                 Diag.error("item" + i, t);
                 XposedBridge.log(TAG + ": item " + i + " failed " + t);
+                // ★ v6.3 C7：图集单项失败也入队
+                try {
+                    com.aplm123.dl.util.RetryQueue.add(ctx,
+                            com.aplm123.dl.util.RetryQueue.KIND_IMAGE,
+                            it.image, id, base, "Pictures", t.getMessage());
+                } catch (Throwable ignored) { }
             }
+        }
+        // ★ v6.3 C3：图集没有进度环（多张分别下），只在结束时告知一次
+        if (ok > 0) {
+            com.aplm123.dl.util.DownloadNotify.done(ctx,
+                    "图集 " + ok + "/" + items.size(), "Pictures/aplm-dl/");
+        } else {
+            com.aplm123.dl.util.DownloadNotify.fail(ctx, "图集全部下载失败");
         }
         Diag.lastSave = "图集 " + ok + "/" + items.size() + (liveCount > 0 ? "（含 " + liveCount + " 实况）" : "");
         Diag.saved(ok > 0);

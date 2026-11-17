@@ -262,6 +262,17 @@ public final class WardListSheet {
             }
         });
 
+        // ★ v6.3（C4/C7）：长按「统计」出导入导出与重试队列菜单。
+        // 放长按而不是新增按钮：顶部已经有搜索/排序/分类/统计四个入口，
+        // 再加按钮会把已经很紧的顶栏挤到换行。
+        statsBtn.setLongClickable(true);
+        statsBtn.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override public boolean onLongClick(View v) {
+                showToolsMenu(act, reloadRef[0]);
+                return true;
+            }
+        });
+
         // ★ v1.60b：统计按钮 —— 点「查看」把筛选条件带回本页。
         statsBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -733,6 +744,224 @@ public final class WardListSheet {
     }
 
     /** 删除：二次确认。 */
+    /**
+     * ★ v6.3（C4 / C7）：工具菜单 —— 导出、导入、重试队列。
+     */
+    private static void showToolsMenu(final Activity act, final Runnable reload) {
+        final int pending = com.aplm123.dl.util.RetryQueue.count(act);
+        final String[] items = new String[]{
+                "导出插眼与备注（JSON）",
+                "从 JSON 导入（合并）",
+                pending > 0 ? "重试队列（" + pending + " 条待重试）"
+                            : "重试队列（空）",
+                "从剪贴板链接解析作品 ID",
+        };
+        new AlertDialog.Builder(act)
+            .setTitle("插眼工具")
+            .setItems(items, new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int which) {
+                    switch (which) {
+                        case 0: doExport(act); break;
+                        case 1: doImport(act, reload); break;
+                        case 2: showRetryQueue(act, reload); break;
+                        default: doResolveLink(act); break;
+                    }
+                }
+            })
+            .show();
+    }
+
+    /** 导出：落盘到 Download/aplm-dl/（可被文件管理器看到），同时复制到剪贴板。 */
+    private static void doExport(final Activity act) {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final String json = com.aplm123.dl.store.WardIO.export(act);
+                String path = null;
+                if (json != null) {
+                    try {
+                        String name = "ward-" + new java.text.SimpleDateFormat(
+                                "yyyyMMdd-HHmmss", java.util.Locale.US)
+                                .format(new java.util.Date()) + ".json";
+                        java.io.File dir = new java.io.File(
+                                android.os.Environment.getExternalStoragePublicDirectory(
+                                        android.os.Environment.DIRECTORY_DOWNLOADS), "aplm-dl");
+                        if (!dir.exists()) dir.mkdirs();
+                        java.io.File f = new java.io.File(dir, name);
+                        java.io.FileOutputStream fo = new java.io.FileOutputStream(f);
+                        fo.write(json.getBytes("UTF-8"));
+                        fo.close();
+                        path = f.getAbsolutePath();
+                    } catch (Throwable t) {
+                        Diag.error("wardExportFile", t);
+                    }
+                }
+                final String p = path;
+                MAIN.post(new Runnable() {
+                    @Override public void run() {
+                        if (json == null) {
+                            DiagUi.toast(act, "导出失败");
+                            return;
+                        }
+                        // 顺手入剪贴板：方便直接发给别人
+                        try {
+                            android.content.ClipboardManager cm =
+                                    (android.content.ClipboardManager) act.getSystemService(
+                                            android.content.Context.CLIPBOARD_SERVICE);
+                            cm.setPrimaryClip(android.content.ClipData.newPlainText(
+                                    "aplm 插眼", json));
+                        } catch (Throwable ignored) { }
+                        DiagUi.toast(act, p != null
+                                ? "已导出：" + p + "（已复制到剪贴板）"
+                                : "已复制到剪贴板");
+                    }
+                });
+            }
+        }, "aplm-dl-wardexport").start();
+    }
+
+    /** 导入：从剪贴板读。没用系统文件选择器 —— 宿主进程里拉 SAF 会把活动栈搞乱。 */
+    private static void doImport(final Activity act, final Runnable reload) {
+        String text = null;
+        try {
+            android.content.ClipboardManager cm =
+                    (android.content.ClipboardManager) act.getSystemService(
+                            android.content.Context.CLIPBOARD_SERVICE);
+            if (cm != null && cm.hasPrimaryClip()
+                    && cm.getPrimaryClip() != null
+                    && cm.getPrimaryClip().getItemCount() > 0) {
+                CharSequence cs = cm.getPrimaryClip().getItemAt(0).coerceToText(act);
+                text = cs == null ? null : cs.toString();
+            }
+        } catch (Throwable t) {
+            Diag.error("wardImportClip", t);
+        }
+        final String json = text;
+        if (json == null || !json.trim().startsWith("{")) {
+            DiagUi.toast(act, "剪贴板里没有可导入的 JSON");
+            return;
+        }
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final com.aplm123.dl.store.WardIO.Result r =
+                        com.aplm123.dl.store.WardIO.importJson(act, json);
+                MAIN.post(new Runnable() {
+                    @Override public void run() {
+                        DiagUi.toast(act, r.summary());
+                        if (reload != null) reload.run();
+                    }
+                });
+            }
+        }, "aplm-dl-wardimport").start();
+    }
+
+    /**
+     * ★ v6.3（C7）：重试队列。
+     *列出失败项，点一条重新下载。
+     *重下走 AwemeHook.saveCurrent —— 会重新解析当前作品，
+     * 而不是死磕已过期的旧地址（TikTok 播放地址带 expire）。
+     */
+    private static void showRetryQueue(final Activity act, final Runnable reload) {
+        final java.util.List<com.aplm123.dl.util.RetryQueue.Entry> list =
+                com.aplm123.dl.util.RetryQueue.all(act);
+        if (list.isEmpty()) {
+            DiagUi.toast(act, "无待重试项");
+            return;
+        }
+        final String[] items = new String[list.size() + 1];
+        for (int i = 0; i < list.size(); i++) {
+            com.aplm123.dl.util.RetryQueue.Entry e = list.get(i);
+            items[i] = "[" + e.kind + "] " + e.label()
+                    + (e.reason != null && !e.reason.isEmpty() ? "  · " + e.reason : "");
+        }
+        items[list.size()] = "清空队列";
+
+        new AlertDialog.Builder(act)
+            .setTitle("重试队列")
+            .setItems(items, new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int which) {
+                    if (which == list.size()) {
+                        com.aplm123.dl.util.RetryQueue.clear(act);
+                        DiagUi.toast(act, "队列已清空");
+                        if (reload != null) reload.run();
+                        return;
+                    }
+                    com.aplm123.dl.util.RetryQueue.Entry e = list.get(which);
+                    DiagUi.toast(act, "正在重试…");
+                    // 重解析当前作品再下；成功后 AwemeHook 会自动出队
+                    com.aplm123.dl.hooks.AwemeHook.saveCurrent(act);
+                    if (reload != null) reload.run();
+                }
+            })
+            .show();
+    }
+
+    /**
+     * ★ v6.3（C6）：从剪贴板链接解析作品 ID。
+     *
+     * 能做的：短链（vm/vt.tiktok.com）跟随 302 拿到 awemeId，
+     *         并把标准播放地址写进剪贴板，方便在浏览器里打开。
+     *
+     * 不能做的：直接下载。取地址靠的是宿主内已加载的 Aweme 对象（UrlFinder
+     * 按类型+内容特征打分），纯链接拿不到带签名的播放流。
+     * 这个限制必须在 UI 上说明，否则用户会以为功能坏了。
+     */
+    private static void doResolveLink(final Activity act) {
+        String text = null;
+        try {
+            android.content.ClipboardManager cm =
+                    (android.content.ClipboardManager) act.getSystemService(
+                            android.content.Context.CLIPBOARD_SERVICE);
+            if (cm != null && cm.hasPrimaryClip()
+                    && cm.getPrimaryClip() != null
+                    && cm.getPrimaryClip().getItemCount() > 0) {
+                CharSequence cs = cm.getPrimaryClip().getItemAt(0).coerceToText(act);
+                text = cs == null ? null : cs.toString();
+            }
+        } catch (Throwable t) {
+            Diag.error("resolveClip", t);
+        }
+        final String clip = text;
+        if (clip == null || !com.aplm123.dl.hooks.LinkResolver.looksLikeTikTok(clip)) {
+            DiagUi.toast(act, "剪贴板里没有 TikTok 链接");
+            return;
+        }
+        DiagUi.toast(act, "正在解析链接…");
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final String id = com.aplm123.dl.hooks.LinkResolver.resolveId(clip);
+                MAIN.post(new Runnable() {
+                    @Override public void run() {
+                        if (id == null) {
+                            DiagUi.toast(act, "解析失败：链接里找不到作品 ID");
+                            return;
+                        }
+                        new AlertDialog.Builder(act)
+                            .setTitle("解析成功")
+                            .setMessage("作品 ID：" + id
+                                    + "\n\n要下载这条，请在 TikTok 里打开它，"
+                                    + "\n再点分享面板里的下载按钮。"
+                                    + "\n\n（直接用链接下载需要签名参数，"
+                                    + "\n本模块走的是宿主内取址路径）")
+                            .setPositiveButton("复制链接", new DialogInterface.OnClickListener() {
+                                @Override public void onClick(DialogInterface d, int w) {
+                                    try {
+                                        android.content.ClipboardManager cm =
+                                                (android.content.ClipboardManager) act.getSystemService(
+                                                        android.content.Context.CLIPBOARD_SERVICE);
+                                        cm.setPrimaryClip(android.content.ClipData.newPlainText(
+                                                "tiktok", "https://www.tiktok.com/@i/video/" + id));
+                                        DiagUi.toast(act, "已复制标准链接");
+                                    } catch (Throwable ignored) { }
+                                }
+                            })
+                            .setNegativeButton("关闭", null)
+                            .show();
+                    }
+                });
+            }
+        }, "aplm-dl-resolve").start();
+    }
+
     private static void confirmDelete(final Activity act, final Theme th,
                                       final WardEntity e, final Runnable reload) {
         new AlertDialog.Builder(act)

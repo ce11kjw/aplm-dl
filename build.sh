@@ -16,7 +16,10 @@ fi
 SDK=/opt/android-sdk
 BT=$SDK/build-tools/36.0.0
 PLATFORM=$SDK/platforms/android-34/android.jar
-cd /opt/aplm-dl
+# ★ v6.3：用脚本自身所在目录，不写死 /opt/aplm-dl。
+# 原写死路径会让在其他目录 checkout 的人静默编译到 /opt/aplm-dl 的旧代码，
+# 产物名看着正常、内容却是旧版。
+cd "$(cd "$(dirname "$0")" && pwd)"
 OUT=out
 VER=$(grep -oP 'versionName="\K[^"]+' AndroidManifest.xml)
 

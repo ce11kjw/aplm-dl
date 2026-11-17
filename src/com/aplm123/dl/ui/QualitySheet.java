@@ -89,12 +89,15 @@ public final class QualitySheet {
         // ---- 当前画质 + 切换 ----
         final TextView qualityValue = text(act, qualityText(act), Theme.T_BODY, cValue);
         root.addView(row(act, "当前画质", qualityValue, cTitle));
-        root.addView(actionPill(act, Settings.preferSmall(act) ? "切换到高清" : "切换到省流",
+        // ★ v6.3（C2）：四档循环 自动 → 高清 → 中等 → 省流 → 自动。
+        // 选完立即写盘，下次打开面板仍是这个档位（就是记住上次选择）。
+        root.addView(actionPill(act,
+                "切换画质（当前：" + Settings.qualityName(Settings.qualityLevel(act)) + "）",
                 new Runnable() {
                     @Override public void run() {
-                        boolean small = Settings.togglePreferSmall(act);
+                        int lv = Settings.cycleQuality(act);
                         qualityValue.setText(qualityText(act));
-                        DiagUi.toast(act, small ? "已切到省流画质" : "已切到高清画质");
+                        DiagUi.toast(act, "画质已设为：" + Settings.qualityName(lv));
                     }
                 }));
         root.addView(divider(act, cDiv));
@@ -117,7 +120,7 @@ public final class QualitySheet {
         root.addView(urlRow(act, "省流地址", sq, cTitle, cValue, cLabel));
 
         root.addView(actionPill(act, "保存当前视频", new Runnable() {
-            @Override public void run() { AwemeHook.saveCurrent(act); }
+            @Override public void run() { AwemeHook.saveCurrent(act, aweme); }
         }));
 
         ScrollView scroll = new ScrollView(act);
@@ -155,7 +158,18 @@ public final class QualitySheet {
     }
 
     private static String qualityText(Context ctx) {
-        return Settings.preferSmall(ctx) ? "省流（playAddrLowbr）" : "高清（playAddr）";
+        int lv = Settings.qualityLevel(ctx);
+        return Settings.qualityName(lv) + qualityHint(lv);
+    }
+
+    /** 档位的实际含义，避免用户看到「中等」不知道是什么。 */
+    private static String qualityHint(int level) {
+        switch (level) {
+            case Settings.Q_HIGH:  return "（1080p）";
+            case Settings.Q_MID:   return "（720p）";
+            case Settings.Q_SMALL: return "（540p 省流）";
+            default:               return "（最高可用码率）";
+        }
     }
 
     /** label 在左、给定 value View 在右的一行。 */
