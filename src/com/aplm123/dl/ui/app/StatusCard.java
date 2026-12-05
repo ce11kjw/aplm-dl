@@ -3,10 +3,12 @@ package com.aplm123.dl.ui.app;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.graphics.Typeface;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -14,8 +16,8 @@ import android.widget.Toast;
 
 import com.aplm123.dl.PlatformRegistry;
 import com.aplm123.dl.hooks.Hosts;
+import com.aplm123.dl.hooks.Settings;
 import com.aplm123.dl.store.Config;
-import com.aplm123.dl.store.Ward;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -62,6 +64,7 @@ public final class StatusCard {
 
     private final TextView updatedText;
     private final TextView refreshBtn;
+    private final TextView openHostBtn;
     private final ProgressParticleView wardBar;
 
     /** 网格值，与 GRID_KEYS 一一对应。 */
@@ -77,6 +80,24 @@ public final class StatusCard {
     private boolean refreshing;
     private boolean hostMissing;
 
+    /**
+     * ★ v6.6：由 MainActivity 喂进来的三项"贵"数据。
+     *
+     * 为什么不在本类里自己查：宿主安装列表要跨进程问 PackageManager、
+     * 插眼条数要开数据库游标，而 MainActivity 的 3 秒轮询**已经**各查了一次。
+     * 本类再查一遍就是同一份数据一分钟问 40 次 —— 页面停留期间这些值根本不变。
+     * 现在改成一件事只查一次、结果两边共用。
+     */
+    private int hostInstalled;
+    private int hostTotal;
+    private int wards;
+
+    /** 已安装宿主缓存，供「打开宿主」使用。 */
+    private List<Hosts.Profile> installedCache;
+
+    /** 模块版本只查一次：装完 App 不会在页面停留期间换版本。 */
+    private String moduleVersion;
+
     public StatusCard(Context ctx) {
         this.ctx = ctx;
 
@@ -90,7 +111,12 @@ public final class StatusCard {
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
 
-        statePill = body("", 13, Palette.TEXT_MAIN, Integer.valueOf(Palette.ACCENT), true);
+        // 药丸：淡底 + 同色字。
+        // 原来是不透明主色底 + 近白字 —— #1a8cff 上白字对比度只有 3.4:1，
+        // 红色危险态更低到 3.7:1，都不到 AA 的 4.5:1。淡底方案两种状态都过，
+        // 也和宿主浮层里标签的观感一致（那边同样是 tint 而不是实心块）。
+        statePill = body("", 13, Palette.ACCENT,
+                Integer.valueOf(GlassKit.withAlpha(Palette.ACCENT, 0.18f)), true);
         // 带背景的药丸必须显式 WRAP_CONTENT：竖向 LinearLayout 默认 MATCH_PARENT，
         // 底色会横贯整行，看着像 banner 而不是标签。
         head.addView(statePill, new LinearLayout.LayoutParams(
@@ -103,9 +129,17 @@ public final class StatusCard {
         updatedText = body("— 未更新", 11, Palette.TEXT_DIM, null, false);
         head.addView(updatedText);
 
+        // 宿主装好了才出现 —— 空态时点它没有任何意义，反而占位
+        openHostBtn = body("打开宿主", 11, Palette.ACCENT, null, false);
+        openHostBtn.setPadding(dp(10), dp(5), dp(10), dp(5));
+        openHostBtn.setVisibility(View.GONE);
+        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        olp.leftMargin = dp(8);
+        head.addView(openHostBtn, olp);
+
         refreshBtn = body("刷新", 11, Palette.ACCENT, null, false);
         refreshBtn.setPadding(dp(10), dp(5), dp(10), dp(5));
-        refreshBtn.setClickable(true);
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         rlp.leftMargin = dp(8);
@@ -229,58 +263,74 @@ public final class StatusCard {
     public ProgressParticleView wardBar() { return wardBar; }
 
     /**
-     * 绑定本进程能拿到的全部运行态数据。
-     * 任何一项失败都单独降级，绝不因为读不到画质就整卡空白。
+     * 刷新「便宜」的运行态：只读本进程的 prefs 与自身包信息，
+     * **不碰 PackageManager、不碰数据库**。
+     *
+     * ★ v6.6 拆分原因：原先这里自己查宿主安装列表（跨进程 PackageManager）和
+     * 插眼条数（开数据库游标），而 MainActivity 的 3 秒轮询对这两项**各查了一遍** ——
+     * 同一份数据一分钟问 40 次，且它们在页面停留期间根本不会变。
+     * 现在宿主信息走 {@link #setHosts}、插眼条数走 {@link #setWards}，由调用方各喂一次。
      */
     public void refreshRuntime() {
-        List<Hosts.Profile> installed = null;
-        try {
-            installed = PlatformRegistry.installedHosts(ctx);
-        } catch (Throwable ignored) { /* 下面按 0 处理 */ }
-
-        hostMissing = installed == null || installed.isEmpty();
-
-        int installedCount = installed == null ? 0 : installed.size();
-        int total = 0;
-        try { total = Hosts.all().length; } catch (Throwable ignored) { }
-
         setText(gridValues[0], safe(new Call() { public String get() {
             return Config.panelRow(ctx) ? "开" : "关"; } }));
 
+        // ★ v6.6：四档口径。原先这里还是两档（省流/高清），与首页画质行、
+        // 宿主设置面板都不一致 —— 同一个概念三处各说一套。
         setText(gridValues[1], safe(new Call() { public String get() {
-            return Config.preferSmall(ctx) ? "省流 540p" : "高清 1080p"; } }));
+            return Settings.qualityName(Settings.qualityLevel(ctx)); } }));
 
         setText(gridValues[2], safe(new Call() { public String get() {
             return Config.diagBall(ctx) ? "开" : "关"; } }));
 
-        int wards = 0;
-        try { wards = Ward.dao(ctx).count(); } catch (Throwable ignored) { }
-        setText(gridValues[3], wards + " 条");
-
-        setText(gridValues[4], installedCount + " / " + total);
-
-        String ver = "-";
-        try {
-            PackageInfo pi = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
-            if (pi != null && pi.versionName != null) ver = pi.versionName;
-        } catch (Throwable ignored) { }
-        setText(gridValues[5], ver);
-
-        if (wardBar != null) {
-            wardBar.setProgress(wards <= 0 ? 0f : Math.min(1f, wards / 50f), true);
+        // 版本装完就不会变，查一次记住即可（PackageManager 是跨进程调用）
+        if (moduleVersion == null) {
+            String ver = "-";
+            try {
+                PackageInfo pi = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
+                if (pi != null && pi.versionName != null) ver = pi.versionName;
+            } catch (Throwable ignored) { }
+            moduleVersion = ver;
         }
+        setText(gridValues[5], moduleVersion);
 
         updatedText.setText(new SimpleDateFormat("HH:mm", Locale.US).format(new Date()) + " 更新");
 
-        // 提示条：空态时给出可执行的一句话，而不是只说"没有"
+        if (diagOpen) diagBody.setText(buildReport());
+    }
+
+    /**
+     * 宿主安装情况（由 MainActivity 查一次后喂进来）。
+     * 顺手决定提示条与「打开宿主」按钮：没装宿主时给一句可执行的话，而不是只说"没有"。
+     */
+    public void setHosts(List<Hosts.Profile> installed, int total) {
+        installedCache = installed;
+        hostInstalled = installed == null ? 0 : installed.size();
+        hostTotal = total;
+        hostMissing = hostInstalled == 0;
+
+        setText(gridValues[4], hostInstalled + " / " + hostTotal);
+        if (openHostBtn != null) {
+            openHostBtn.setVisibility(hostMissing ? View.GONE : View.VISIBLE);
+        }
         if (hostMissing) {
             showHint("未检测到宿主。请先在 LSPosed 里启用模块并勾选 TikTok，"
                     + "然后强停 TikTok 再打开。");
         } else {
             hideHint();
         }
+    }
 
-        if (diagOpen) diagBody.setText(buildReport(installed, installedCount, total, wards, ver));
+    /**
+     * 插眼条数（由 MainActivity 查一次后喂进来）。
+     * 条数文本与进度条**只在这里更新** —— 原先 refreshWard 与 refreshRuntime
+     * 同一次 tick 里各写一遍同一个进度条，属无效重复。
+     */
+    public void setWards(int n) {
+        wards = n;
+        setText(gridValues[3], n + " 条");
+        if (wardCount != null) wardCount.setText("插眼记录 " + n + " 条");
+        if (wardBar != null) wardBar.setProgress(n <= 0 ? 0f : Math.min(1f, n / 50f), true);
     }
 
     /** 刷新按钮的忙碌态。文本变化比转圈动画更稳（低端机不必为 200ms 的过渡付代价）。 */
@@ -299,22 +349,97 @@ public final class StatusCard {
     // ───────────────────────── 内部 ─────────────────────────
 
     private void wire() {
+        tappable(refreshBtn);
         refreshBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { onRefreshClicked(); }
         });
 
+        tappable(openHostBtn);
+        openHostBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openHost(); }
+        });
+
+        tappable(diagToggle);
         diagToggle.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 diagOpen = !diagOpen;
-                diagPanel.setVisibility(diagOpen ? View.VISIBLE : View.GONE);
                 diagToggle.setText(diagOpen ? "诊断报告  ▾" : "诊断报告  ▸");
-                if (diagOpen) refreshRuntime();
+                if (diagOpen) {
+                    // 先填内容再显示，否则会看到"空面板闪一下再出字"
+                    refreshRuntime();
+                    diagPanel.setVisibility(View.VISIBLE);
+                    // 展开要有"从下长出"的过程：项目里所有浮层都是这个语言，
+                    // 只有这一处硬跳会显得像漏了动画。
+                    GlassKit.enter(diagPanel, 0, 6f);
+                } else {
+                    diagPanel.setVisibility(View.GONE);
+                }
             }
         });
 
+        tappable(copyBtn);
         copyBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { copyReport(); }
         });
+    }
+
+    /**
+     * 按下反馈：缩到 0.97。
+     *
+     * 项目里其它浮层都走这一套（GlassKit.press），只有本卡这几个文字按钮
+     * 原先点下去毫无反馈 —— 在玻璃卡面上尤其像"没点着"。
+     *
+     * 返回 false 而不是 true：不消费事件，点击仍交给 setOnClickListener。
+     */
+    private void tappable(View v) {
+        if (v == null) return;
+        v.setClickable(true);
+        v.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View view, MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        GlassKit.press(view, true);
+                        break;
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        GlassKit.press(view, false);
+                        break;
+                    default:
+                        break;
+                }
+                return false;
+            }
+        });
+    }
+
+    /**
+     * 拉起已安装的宿主。
+     *
+     * 依赖清单里的 &lt;queries&gt;：Android 11+ 没有那段声明时
+     * getLaunchIntentForPackage 恒返回 null，这里只会弹"系统未返回启动入口"。
+     */
+    private void openHost() {
+        if (installedCache == null || installedCache.isEmpty()) {
+            toast("未检测到已安装的宿主");
+            return;
+        }
+        // 两个 TikTok 分支同时装的极少，取列表第一个就够
+        String pkg = installedCache.get(0).pkg;
+        try {
+            Intent i = ctx.getPackageManager().getLaunchIntentForPackage(pkg);
+            if (i == null) {
+                toast("系统未返回启动入口，请从桌面打开");
+                return;
+            }
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(i);
+        } catch (Throwable t) {
+            toast("打开失败：" + t);
+        }
+    }
+
+    private void toast(String msg) {
+        try { Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) { }
     }
 
     /** 刷新按钮：交给 MainActivity 处理（它持有全部 refresh 方法），这里只管忙碌态。 */
@@ -347,15 +472,15 @@ public final class StatusCard {
      * 刻意用 key/value 单行对齐的纯文本，而不是 JSON ——
      * 用户把它粘到聊天里反馈时，纯文本在手机上可读，JSON 会被折叠成一坨。
      */
-    private String buildReport(List<Hosts.Profile> installed, int installedCount,
-                               int total, int wards, String ver) {
+    private String buildReport() {
         StringBuilder b = new StringBuilder();
         b.append("aplm-dl 诊断摘要\n");
-        b.append("模块    ").append(ver).append(" · ").append(ctx.getPackageName()).append('\n');
+        b.append("模块    ").append(moduleVersion == null ? "-" : moduleVersion)
+                .append(" · ").append(ctx.getPackageName()).append('\n');
         b.append("页面    独立 App（非宿主进程）\n");
-        b.append("宿主    ").append(installedCount).append(" / ").append(total);
-        if (installed != null) {
-            for (Hosts.Profile p : installed) {
+        b.append("宿主    ").append(hostInstalled).append(" / ").append(hostTotal);
+        if (installedCache != null) {
+            for (Hosts.Profile p : installedCache) {
                 String v = null;
                 try { v = PlatformRegistry.version(ctx, p.pkg); } catch (Throwable ignored) { }
                 b.append("\n        · ").append(p.name).append(v == null ? "" : " " + v);
@@ -365,7 +490,7 @@ public final class StatusCard {
         b.append("配置    ").append(safe(new Call() { public String get() {
             return Config.panelRow(ctx) ? "主开关开" : "主开关关"; } }))
                 .append(" · ").append(safe(new Call() { public String get() {
-            return Config.preferSmall(ctx) ? "省流 540p" : "高清 1080p"; } }))
+            return Settings.qualityName(Settings.qualityLevel(ctx)); } }))
                 .append(" · ").append(safe(new Call() { public String get() {
             return Config.diagBall(ctx) ? "诊断球开" : "诊断球关"; } }))
                 .append('\n');
@@ -396,6 +521,9 @@ public final class StatusCard {
 
     private TextView sectionLabel(String text) {
         TextView t = body(text, 11, Palette.TEXT_DIM, null, false);
+        // 与宿主设置面板的 groupLabel 同一口径（12sp/0.08 字距那条线）：
+        // 两处都是"分组小标题"，字距不一致会被一眼看出来是两套设计。
+        t.setLetterSpacing(0.08f);
         return t;
     }
 

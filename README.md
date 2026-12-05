@@ -68,6 +68,12 @@ URL 内容特征 + `urlKey` 画质打分选取。TikTok 的 `downloadAddr` 带�
 **注入代码全程 try/catch。** 它跑在宿主进程，一个未捕获异常会让宿主崩，
 用户会认为是宿主的问题，而且不留线索。
 
+**包可见性会静默吃掉宿主检测。** `targetSdk` ≥ 30 之后，清单里没有
+`<queries>` 时 `getPackageInfo()` 查别的包直接抛 `NameNotFoundException` ——
+`PlatformRegistry.installedHosts()` 于是恒返回空，首页永远红着「未检测到宿主」，
+`getLaunchIntentForPackage()` 也恒为 null。清单里那段 `<queries>` 必须与
+`Hosts.ALL` 保持同步，加宿主时漏改这里，新宿主在 App 侧就是"不存在"。
+
 **开关跨不了进程。** hook 跑在宿主进程，独立 App 在另一个进程，两边各自持有
 同名 `aplm_dl_cfg` —— **同名但是两个物理文件**。所以哪怕键名改成一致，App 里拨的
 开关宿主照样读不到（v6.5 之前「面板按钮」拨了等于没拨，就是因为它读的一直是

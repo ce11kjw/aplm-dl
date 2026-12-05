@@ -392,7 +392,15 @@ public final class MainActivity extends Activity {
 
     // ===== virtual：点击与回调 =====
 
-    public void onRootClicked(View v) { toggleListMode(); }
+    public void onRootClicked(View v) {
+        // ★ v6.6：不再接线。
+        //
+        // 原实现把整页点击接到 toggleListMode()，而功能列表在 v6.3 已被移除 ——
+        // 于是"点页面空白处"会写一次 SharedPreferences（carouselMode 翻转），
+        // 屏幕上什么都不会变。误触一次写一次磁盘，纯属浪费。
+        //
+        // 方法体留空而不是删方法：dexdump 对账的 virtual 表里有这一项。
+    }
 
     public void onCardClicked(FeatureCard card) {
         if (card == null) return;
@@ -463,7 +471,9 @@ public final class MainActivity extends Activity {
         // ★ v6.3：标题从「aplm下载」改为「aplm设置」——
         // 本页已不再承载下载功能（那在宿主浮层里），叫"下载"会误导用户
         // 以为这里是下载入口。
-        if (titleText != null) titleText.setText("aplm设置");
+        // ★ v6.6：补上分隔符。"aplm设置" 读起来像拼错的单词，且与
+        // 宿主设置面板标题「aplm-dl 设置」不一致，两处应同名。
+        if (titleText != null) titleText.setText("aplm-dl 设置");
         if (subtitleText != null) subtitleText.setText("开关与运行状态");
         if (accentBar != null) accentBar.setBackground(barBackground(accentColor));
     }
@@ -484,14 +494,19 @@ public final class MainActivity extends Activity {
             if (hostListText != null) {
                 hostListText.setText(b.length() == 0 ? "未检测到已安装的宿主" : b.toString().trim());
             }
+            // ★ v6.6：宿主列表只在这里查一次，把结果喂给状态卡（它原先自己又查了一遍）。
+            if (home != null) home.setHosts(installed, Hosts.all().length);
+
             boolean ok = !installed.isEmpty();
+            // 药丸改"淡底 + 同色字"：原先是不透明主色底 + 近白字，
+            // #1a8cff 上白字对比度只有 3.4:1、红色危险态 3.7:1，都不到 AA 的 4.5:1。
+            int tint = ok ? Palette.ACCENT : Palette.DANGER;
             setStatus(ok ? "模块已就绪" : "未检测到宿主",
-                    ok ? Color.BLACK : Palette.TEXT_MAIN,
-                    ok ? Palette.ACCENT : Palette.DANGER);
+                    tint, GlassKit.withAlpha(tint, 0.18f));
         } catch (Throwable t) {
             // v6.4：宿主查询失败（PackageManager 被限制 / 注册表读不到）时，
             // 原来会直接把异常抛到 onResume 链上导致整页崩，现在降到"错误态"。
-            setStatus("状态读取失败", Palette.TEXT_MAIN, Palette.DANGER);
+            setStatus("状态读取失败", Palette.DANGER, GlassKit.withAlpha(Palette.DANGER, 0.18f));
             if (home != null) home.showError("读取宿主信息失败：" + t);
         }
     }
@@ -517,6 +532,13 @@ public final class MainActivity extends Activity {
     public void refreshWard() {
         int n = 0;
         try { n = Ward.dao(this).count(); } catch (Throwable ignored) {}
+        // ★ v6.6：条数与进度条统一交给状态卡更新（它还要写网格里的「插眼」格）。
+        // 原先两边各写一遍 —— 同一次 tick 里同一个进度条被设置两次。
+        if (home != null) {
+            home.setWards(n);
+            return;
+        }
+        // 兜底：状态卡未就绪时仍按老路子写
         if (wardCountText != null) wardCountText.setText("插眼记录 " + n + " 条");
         if (wardProgress != null) {
             wardProgress.setProgress(n == 0 ? 0f : Math.min(1f, n / 50f), true);
@@ -567,12 +589,21 @@ public final class MainActivity extends Activity {
     public void startRefresh() {
         if (refreshing) return;
         refreshing = true;
+        // ★ v6.6：Handler 提到循环外。原来每 3 秒 new 一个 Handler，纯属白造对象。
+        final Handler ui = new Handler(Looper.getMainLooper());
         refreshThread = new Thread(new Runnable() {
             @Override public void run() {
                 while (refreshing && attached) {
-                    new Handler(Looper.getMainLooper()).post(new Runnable() {
+                    ui.post(new Runnable() {
                         @Override public void run() {
-                            if (attached) { refreshWard(); refreshStatus(); refreshRuntime(); }
+                            if (!attached) return;
+                            // ★ v6.6：轮询只刷"自己会变"的两项 ——
+                            //   插眼条数（宿主里随时可能新增）、
+                            //   配置网格（在宿主面板里改完要能看见）。
+                            // 宿主安装列表与版本在页面停留期间不会变，交给 onResume
+                            // 与「刷新」按钮，省掉每 3 秒两次跨进程 PackageManager 查询。
+                            refreshWard();
+                            refreshRuntime();
                         }
                     });
                     try { Thread.sleep(3000L); } catch (InterruptedException e) { return; }
@@ -621,9 +652,9 @@ public final class MainActivity extends Activity {
         // 若这里仍是不透明底色，光晕就被完全挡住，玻璃卡片会"浮不起来"。
         rootColumn.setBackgroundColor(0x00000000);
         rootColumn.setPadding(dp(18), dp(26), dp(18), dp(20));
-        rootColumn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { onRootClicked(v); }
-        });
+        // ★ v6.6：不再给整页挂点击监听。
+        // 原先点页面任意空白都会走 onRootClicked → toggleListMode()，
+        // 而功能列表 v6.3 已移除，这个动作只剩"写一次 prefs"的副作用。
 
         accentBar = new View(this);
         LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(40), dp(4));
@@ -631,7 +662,7 @@ public final class MainActivity extends Activity {
         rootColumn.addView(accentBar, barLp);
 
         // v6.3：与 refreshHeader() 保持一致（本页是设置页，不是下载页）
-        titleText = makeTitle(this, "aplm设置", true, 28);
+        titleText = makeTitle(this, "aplm-dl 设置", true, 28);
         rootColumn.addView(titleText);
         subtitleText = makeBody(this, "", 13, Palette.TEXT_SUB, null, false);
         rootColumn.addView(subtitleText);
