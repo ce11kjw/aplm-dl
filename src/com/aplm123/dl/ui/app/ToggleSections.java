@@ -134,7 +134,8 @@ public final class ToggleSections {
     /** 一个折叠分组。头行常驻，内容默认收起。 */
     private final class Group {
 
-        final LinearLayout card;
+        /** 必须是 CustomCardView（CardView 派生），不是 LinearLayout —— 里面再套一层竖向容器。 */
+        final CustomCardView card;
         final LinearLayout body;
         final TextView count;
         final TextView arrow;
@@ -247,13 +248,19 @@ public final class ToggleSections {
 
     // ───────────────────────── 组件 ─────────────────────────
 
-    /** 自绘胶囊开关：不依赖宿主/系统主题，颜色完全由 Palette 决定。 */
+    /**
+     * 自绘胶囊开关：不依赖宿主/系统主题，颜色完全由 Palette 决定。
+     *
+     * 尺寸取 52×32dp —— 刻意与首页开关卡里那个原生 Switch 的占位一致。
+     * 同一页上并排放着两种开关时，只要外形尺寸对得上，读起来就是同一套控件；
+     * 差个 6dp 就会像"这里少画了一块"。
+     */
     private static final class Pill extends View {
         private boolean on;
 
         Pill(Context c) {
             super(c);
-            setLayoutParams(new LinearLayout.LayoutParams(dpOf(c, 46), dpOf(c, 28)));
+            setLayoutParams(new LinearLayout.LayoutParams(dpOf(c, 52), dpOf(c, 32)));
         }
 
         void setChecked(boolean v) { on = v; invalidate(); }
@@ -266,7 +273,7 @@ public final class ToggleSections {
 
             // 滑块永远白 —— ColorOS / 原生都遵守这条，与主题无关
             p.setColor(0xffffffff);
-            float kr = r - dpOf(getContext(), 2);
+            float kr = r - dpOf(getContext(), 3);
             float cx = on ? (w - r) : r;
             canvas.drawCircle(cx, h / 2f, kr, p);
         }
