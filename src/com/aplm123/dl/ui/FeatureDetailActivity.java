@@ -37,6 +37,13 @@ import com.aplm123.dl.ui.app.Palette;
  *   · 一律用 View.animate 而非 Animation —— 后者一旦开始不可打断
  *
  * ⚠️ 纯 UI。状态数据仍来自 FeatureRegistry，与宿主适配判定无关。
+ *
+ * ===== 当前入口状态（v6.4 备注）=====
+ * 本页唯一的入点是 MainActivity.onCardClicked()，而功能列表卡在 v6.3 已被移出首页
+ * （refreshList() 里 listColumn 直接 GONE），所以**目前无路可达**。
+ * 保留而不删的原因：它不对外暴露（清单里 exported=false），
+ * 且 MainActivity 为对齐参考实现的 dexdump 签名表仍保留 cards()/flatten()/onCardClicked 这一组方法，
+ * 删本类就要连带拆那套结构。等确认这套结构不再需要时一并清理。
  */
 public final class FeatureDetailActivity extends Activity {
 

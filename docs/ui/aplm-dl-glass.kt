@@ -1,3 +1,13 @@
+// ⚠️ 本文件在当前工程里**不可直接使用** —— 仅供参考。
+//
+// aplm-dl 是纯 Java + 手写 build.sh（aapt2/javac/d8）的工程：没有 Gradle、
+// 没有 Compose 运行时，界面全部在 Java 里内联构建（见 src/.../ui/app/MainActivity.java）。
+// Haze 是 Compose 库，引进来要先引入整套 Compose 工具链，与现有构建方式冲突。
+//
+// 落地路径：视觉规格（毛玻璃 tint / 棱线 / 圆角档位）照用，实现走 View 侧 ——
+// 项目里的 src/com/aplm123/dl/ui/app/GlassKit.java 就是这条路的成品
+// （渐变 + 棱线 + 顶边高光图层叠加，API 31+ 才有真 RenderEffect 模糊）。
+//
 // aplm-dl 柔光玻璃接入层（Haze 2.2.0）
 // 依赖：haze（核心）+ haze-blur（模糊）。不需要 haze-blur-materials，样式自己写，省一个依赖且能和设计稿 token 对齐。
 //
