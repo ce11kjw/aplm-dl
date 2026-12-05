@@ -37,7 +37,7 @@ public final class Diag {
      * PackageInfo（Android 11+ 包可见性限制），只能编译期写死。
      * build.sh 会核对这里与 Manifest 是否一致，不一致直接拒绝出包。
      */
-    public static final String MODULE_VERSION = "6.4";
+    public static final String MODULE_VERSION = "6.5";
     public static final String MODULE_PACKAGE = "com.aplm123.dl";
 
     /** 模块被加载进宿主的时刻，用来判断"这份诊断是本次启动的吗"。 */
@@ -100,6 +100,8 @@ public final class Diag {
     private static int panelsInspected;
     private static int panelsMatched;
     private static int rowsInjected;
+    /** ★ v6.5：被主开关拦下的次数。分不清"没命中面板"和"开关关了"会白查半天。 */
+    private static int panelsSkipped;
     /** 最近一次命中的容器类名，用于判断检测条件是否对路。 */
     public static volatile String lastPanelClass = "-";
     /** 注入时实际选中的落点策略，用于判断分型逻辑走了哪条分支。 */
@@ -154,6 +156,23 @@ public final class Diag {
     }
 
     public static synchronized void rowInjected() { rowsInjected++; }
+
+    /** 主开关关着，本次匹配到面板但不注入。 */
+    public static synchronized void panelSkipped() { panelsSkipped++; }
+
+    /**
+     * v6.5：跨进程配置同步计数（App → 宿主）。
+     *
+     * 为什么要数：这条链路全是广播，不成功也**不报错** —— 用户"改了没生效"
+     * 时，诊断里能看到"一次都没收到"，就能立刻判定是通道断了而不是开关没接线。
+     */
+    private static int cfgSyncs;
+    public static volatile String lastCfgSync = "-";
+
+    public static synchronized void cfgSynced(int keys) {
+        cfgSyncs++;
+        lastCfgSync = keys + " 项 · " + stamp();
+    }
 
     public static synchronized void saved(boolean ok) {
         if (ok) saveOk++; else saveFail++;
@@ -468,6 +487,7 @@ section(b, "作品缓存清单（分辨照片是否入缓存）", cacheRows());
         r.put("最近命中容器", lastPanelClass);
         r.put("容器继承链", lastPanelChain);
         r.put("落点策略", lastInjectMode);
+        r.put("主开关拦下", panelsSkipped + " 次");
         r.put("功能格数", panelItems + " 个");
         r.put("原生下载按钮", nativeDownload);
         return r;
@@ -476,8 +496,13 @@ section(b, "作品缓存清单（分辨照片是否入缓存）", cacheRows());
     private static Map<String, String> configRows(Context ctx) {
         Map<String, String> r = new LinkedHashMap<>();
         try {
-            r.put("画质", Settings.preferSmall(ctx) ? "省流 (playAddrLowbr)" : "高清 (_playAddr)");
+            // ★ v6.5：显示四档实际值。原来只分「省流 / 高清」两种口径，
+            // 而设置面板里是自动/高清/中等/省流四档，诊断与界面各说一套。
+            r.put("画质", Settings.qualityName(Settings.qualityLevel(ctx))
+                    + "（" + Settings.qualityLevel(ctx) + "）");
             r.put("诊断悬浮球", onoff(Settings.diagBall(ctx)));
+            r.put("配置同步", cfgSyncs == 0 ? "未收到（App 未推过）"
+                    : cfgSyncs + " 次 · 最近 " + lastCfgSync);
         } catch (Throwable t) {
             r.put("宿主侧配置", "读取失败 " + t);
         }
@@ -487,8 +512,10 @@ section(b, "作品缓存清单（分辨照片是否入缓存）", cacheRows());
             r.put("音乐保存", onoff(Config.musicEnabled(ctx)));
             r.put("去水印", onoff(Config.dewatermark(ctx)));
             r.put("实况合成", onoff(Config.livePhoto(ctx)));
-            r.put("面板按钮", onoff(Config.panelRow(ctx)));
-            r.put("按钮位置", Config.rowPositionText(Config.rowPosition(ctx)));
+            // ★ v6.5：面板按钮改读 Settings —— 这才是 SharePanelHook 实际判断的那个值。
+            // 此前读 Config.panelRow（独立 App 侧副本），诊断显示的"开"和实际行为无关。
+            r.put("面板按钮", onoff(Settings.panelRow(ctx)));
+            r.put("按钮位置", Settings.rowPositionText(Settings.rowPosition(ctx)));
             String sub = Config.subdir(ctx);
             r.put("子目录", sub.isEmpty() ? "（根目录）" : sub);
         } catch (Throwable t) {

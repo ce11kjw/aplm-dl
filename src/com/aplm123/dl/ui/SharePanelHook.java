@@ -129,6 +129,18 @@ public final class SharePanelHook {
         if (!isSharePanel(group)) return;
         Diag.panelMatched(group.getClass().getName());
 
+        // ★ v6.5：主开关终于接线。
+        //
+        // 此前没有任何地方按这个开关判断 —— Config.panelRow 只在诊断报告里被读出来
+        // 显示一行字，用户把开关关掉，面板里那排圆圈照样出现。等于开关从来没接过线。
+        //
+        // 注意：这里**不写 DONE**。关着的时候不标记，用户再打开时下一块面板就能正常注入，
+        // 不用重启宿主。
+        if (!Settings.panelRow(group.getContext())) {
+            Diag.panelSkipped();
+            return;
+        }
+
         try {
             // v1.57：不再接管原生下载按钮 —— 原生下载 + 后台覆写已经是无水印，
             // 接管反而把用户引回我们自己的下载路径（我们的视频地址实测带水印）。
@@ -262,11 +274,11 @@ public final class SharePanelHook {
             setInt(lp, "rightMargin", margin);
 
             int mode = Config.rowPosition(parent.getContext());
-            if (mode == Config.POS_TOP) {
+            if (mode == Settings.POS_TOP) {
                 setInt(lp, "topToTop", 0);
                 setInt(lp, "topMargin", margin);
                 Diag.lastInjectMode = "CL 顶部（反射）";
-            } else if (mode == Config.POS_BOTTOM) {
+            } else if (mode == Settings.POS_BOTTOM) {
                 setInt(lp, "bottomToBottom", 0);
                 setInt(lp, "bottomMargin", margin);
                 Diag.lastInjectMode = "CL 钉底（反射）";
@@ -604,7 +616,7 @@ public final class SharePanelHook {
                                         : "悬浮球已关");
                                 break;
                             case 4: {
-                                int pos = Config.cycleRowPosition(ctx);
+                                int pos = Settings.cycleRowPosition(ctx);
                                 // 拆掉已注入的行并清除去重标记，下次开面板重新按新位置插。
                                 // 不就地改 LayoutParams —— 三档用的是不同约束组合，重建比打补丁可靠。
                                 dropInjectedRow(ctx);
@@ -620,6 +632,23 @@ public final class SharePanelHook {
                 .show();
         } catch (Throwable t) {
             XposedBridge.log(TAG + ": menu failed " + t);
+        }
+    }
+
+    /**
+     * 主开关改动后立刻生效（★ v6.5）。
+     *
+     * 关：把已经插上去的那一行就地拆掉 —— 否则用户关掉开关回到面板还看得见，
+     *     会以为没生效（和 v1.85 诊断球"关不掉"是同一类问题）。
+     * 开：不主动插。DONE 已在 dropInjectedRow 里清空，用户下次打开面板时
+     *     inspect() 会正常注入，插在哪个位置也不用在这里猜。
+     */
+    public static void applyPanelRow(Context ctx) {
+        if (ctx == null) return;
+        try {
+            if (!Settings.panelRow(ctx)) dropInjectedRow(ctx);
+        } catch (Throwable t) {
+            Diag.error("applyPanelRow", t);
         }
     }
 

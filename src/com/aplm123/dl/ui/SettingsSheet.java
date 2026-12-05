@@ -81,10 +81,20 @@ public final class SettingsSheet {
         // ---- 卡片一：下载 ----
         root.addView(groupLabel(act, th, "下载"));
         LinearLayout card1 = card(act, th);
-        card1.addView(toggleRow(act, th, "省流画质",
-                "开 = 低码率 540p，关 = 高清 1080p",
-                Settings.preferSmall(act),
-                new Runnable() { @Override public void run() { Settings.togglePreferSmall(act); } }));
+        // ★ v6.5：与独立 App 统一成四档（自动/高清/中等/省流）。
+        // 原先这里是两档开关（省流/高清），而 App 侧是四档 —— 同一个概念、
+        // 两个界面各说一套，用户改完发现另一处显示没变，只能当成 bug。
+        card1.addView(tapRow(act, th, "画质",
+                "点一次切下一档 · 决定取哪一路码率",
+                qualityLabel(Settings.qualityLevel(act)),
+                new Stepper() {
+                    @Override public String next() {
+                        int lv = Settings.cycleQuality(act);
+                        // 宿主改完必须告诉 App，否则 App 首页画的还是旧档位
+                        com.aplm123.dl.store.ConfigBus.publishToApp(act);
+                        return qualityLabel(lv);
+                    }
+                }));
         card1.addView(hair(act, th));
         card1.addView(toggleRow(act, th, "下载时显示悬浮球",
                 "开 = 下载中挂球，点它看进度卡片",
@@ -107,7 +117,42 @@ public final class SettingsSheet {
                 }));
         root.addView(card1);
 
-        // ---- 卡片二：系统优化 ----
+        // ---- 卡片二：分享面板 ----
+        // ★ v6.5 新增。此前"面板按钮"这个开关只活在独立 App 里，而
+        // SharePanelHook 根本没有按它判断 —— 拨了等于没拨。现在开关接线了，
+        // 宿主侧必须有入口，否则用户在 TikTok 里想临时要回原生面板只能退出 App。
+        root.addView(groupLabel(act, th, "分享面板"));
+        LinearLayout cardShare = card(act, th);
+        cardShare.addView(toggleRow(act, th, "注入面板按钮",
+                "关 = 分享面板保持原生，不带我们那排圆圈",
+                Settings.panelRow(act),
+                new Runnable() {
+                    @Override public void run() {
+                        boolean on = Settings.togglePanelRow(act);
+                        // 关的时候要立刻拆掉已经插进去的那一行 ——
+                        // 它是贴在 DecorView 上的，不拆会一直跟着当前窗口。
+                        SharePanelHook.applyPanelRow(act);
+                        com.aplm123.dl.store.ConfigBus.publishToApp(act);
+                        DiagUi.toast(act, on ? "已恢复面板按钮" : "已还原为原生分享面板");
+                    }
+                }));
+        cardShare.addView(hair(act, th));
+        cardShare.addView(tapRow(act, th, "按钮位置",
+                "点一次换一处落点 · 下次打开分享面板生效",
+                Settings.rowPositionText(Settings.rowPosition(act)),
+                new Stepper() {
+                    @Override public String next() {
+                        int pos = Settings.cycleRowPosition(act);
+                        // 这里**不**去拆已注入的行：落点只在注入那一刻被读取，
+                        // 拆掉当前这一行反而让用户眼前的面板突然少一排按钮。
+                        // 位置与 DONE 去重都会在下一次打开面板时自然重算。
+                        com.aplm123.dl.store.ConfigBus.publishToApp(act);
+                        return Settings.rowPositionText(pos);
+                    }
+                }));
+        root.addView(cardShare);
+
+        // ---- 卡片三：系统优化 ----
         root.addView(groupLabel(act, th, "系统优化"));
         LinearLayout card2 = card(act, th);
         final boolean mimemOn = SysFix.enabled();
@@ -118,7 +163,7 @@ public final class SettingsSheet {
                 new Runnable() { @Override public void run() { toggleMiMem(act); } }));
         root.addView(card2);
 
-        // ---- 卡片三：状态 ----
+        // ---- 卡片四：状态 ----
         root.addView(groupLabel(act, th, "运行状态"));
         LinearLayout card3 = card(act, th);
         // v1.57-UI：这三个方法在 v4.2 的 WatermarkSwap 里才有，当前版本（回滚到
@@ -232,6 +277,26 @@ public final class SettingsSheet {
 
     // ---------------- 组件 ----------------
 
+    /**
+     * 「点一次切一档」的行为接口。
+     *
+     * 返回值就是右侧要显示的**新值** —— 让组件不必知道它切的是什么，
+     * 调用方也不用回头再读一次（读的时机和落盘时机容易错开）。
+     */
+    private interface Stepper {
+        String next();
+    }
+
+    /** 画质档位的中文标签。四档口径与 Settings 的 Q_* 一一对应。 */
+    private static String qualityLabel(int level) {
+        switch (level) {
+            case Settings.Q_HIGH:  return "高清 1080p";
+            case Settings.Q_MID:   return "中等 720p";
+            case Settings.Q_SMALL: return "省流 540p";
+            default:               return "自动";
+        }
+    }
+
     private static TextView groupLabel(Activity act, Theme th, String s) {
         // 对齐独立 App 的 Ui.sectionLabel：12sp、字距 0.08、段距 14/6。
         // 原来是 16/8，间距偏松，跟独立 App 摆在一起像两套东西。
@@ -291,6 +356,50 @@ public final class SettingsSheet {
                 try {
                     toggle.run();
                     pill.toggle();
+                } catch (Throwable ignored) { }
+            }
+        });
+        return row;
+    }
+
+    /**
+     * 点击循环行：左标签 + 副标题，右侧显示当前值。点一次切一档。
+     *
+     * 与 toggleRow 的区别只在于右侧 —— 布尔开关画胶囊，多档值画文字。
+     * 两者共用同一套行高与内边距，叠在一张卡里不会看出是两套组件。
+     */
+    private static View tapRow(Activity act, Theme th, String label, String subStr,
+                               String value, final Stepper stepper) {
+        LinearLayout row = new LinearLayout(act);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, Theme.dp(act, Theme.G_12), 0, Theme.dp(act, Theme.G_12));
+
+        LinearLayout col = new LinearLayout(act);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.addView(Theme.text(act, label, Theme.T_BODY, th.text, false));
+        if (!TextUtils.isEmpty(subStr)) {
+            TextView s = Theme.text(act, subStr, Theme.T_MICRO, th.text3, false);
+            s.setMaxLines(2);
+            s.setEllipsize(TextUtils.TruncateAt.END);
+            s.setPadding(0, Theme.dp(act, 2), 0, 0);
+            col.addView(s);
+        }
+        row.addView(col, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        final TextView val = Theme.text(act, value, Theme.T_CAP, Theme.ACCENT, false);
+        val.setGravity(Gravity.END);
+        val.setMaxLines(1);
+        val.setEllipsize(TextUtils.TruncateAt.END);
+        row.addView(val, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try {
+                    String next = stepper.next();
+                    if (next != null) val.setText(next);
                 } catch (Throwable ignored) { }
             }
         });

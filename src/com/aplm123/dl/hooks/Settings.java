@@ -22,6 +22,22 @@ public final class Settings {
     private static final String KEY_PREFER_SMALL = "prefer_small";
     private static final String KEY_DIAG_BALL = "diag_ball";
 
+    /**
+     * ★ v6.5：分享面板按钮主开关。
+     *
+     * 为什么现在才加：这个键原先只存在于 Config（独立 App 侧），而 Config 写的是
+     * App 进程自己的 prefs —— 宿主进程永远读不到，于是 SharePanelHook 里
+     * **没有任何地方按它判断**，开关拨了也不会拦。键名沿用 Config 的 "panel_row"，
+     * 让两边的存量数据能对上。
+     */
+    public static final String K_PANEL_ROW = "panel_row";
+
+    /** 保存行在分享面板里的落点（与 Config.POS_* 同值同义）。 */
+    public static final String K_ROW_POSITION = "row_position";
+    public static final int POS_FOLLOW = 0;
+    public static final int POS_BOTTOM = 1;
+    public static final int POS_TOP    = 2;
+
     // ---- 信息流净化（内容类）----
     public static final String K_HIDE_FEED_ADS = "hide_feed_ads";
     public static final String K_HIDE_LIVE = "hide_live";
@@ -99,6 +115,17 @@ public final class Settings {
             }
         }
         return p;
+    }
+
+    /**
+     * ★ v6.5：把底层 prefs 透出去，只给 {@link com.aplm123.dl.store.ConfigBus} 用。
+     *
+     * 跨进程同步要做的是「整表快照 / 整表回填」，逐键调具名方法实现不了；
+     * 但**业务代码仍应走下面的具名方法**，别绕过默认值语义。
+     * 本方法不改变任何读写行为，只是把私有字段开了一个只读口子（Editor 由调用方负责）。
+     */
+    public static SharedPreferences raw(Context ctx) {
+        return of(ctx);
     }
 
     // ══════════════════ 通用读写 ══════════════════
@@ -223,6 +250,54 @@ public final class Settings {
         boolean next = !p.getBoolean(KEY_DIAG_BALL, true);
         p.edit().putBoolean(KEY_DIAG_BALL, next).apply();
         return next;
+    }
+
+    // ══════════════════ 分享面板（v6.5 从 Config 迁入）══════════════════
+
+    /**
+     * 分享面板功能横排总开关。默认开。
+     *
+     * 关掉后 SharePanelHook 在注入前直接返回 —— 用户拿到的就是**原生面板**，
+     * 不带我们那一排圆圈。这是"模块整体静默"和"只用原生下载"两种诉求的开关。
+     */
+    public static boolean panelRow(Context ctx) {
+        SharedPreferences p = of(ctx);
+        return p == null || p.getBoolean(K_PANEL_ROW, true);
+    }
+
+    public static void setPanelRow(Context ctx, boolean on) {
+        SharedPreferences p = of(ctx);
+        if (p != null) p.edit().putBoolean(K_PANEL_ROW, on).apply();
+    }
+
+    public static boolean togglePanelRow(Context ctx) {
+        SharedPreferences p = of(ctx);
+        if (p == null) return true;
+        boolean next = !p.getBoolean(K_PANEL_ROW, true);
+        p.edit().putBoolean(K_PANEL_ROW, next).apply();
+        return next;
+    }
+
+    /** 保存行落点。位置好不好只有用户看得到，所以做成可切。 */
+    public static int rowPosition(Context ctx) {
+        SharedPreferences p = of(ctx);
+        return p == null ? POS_FOLLOW : p.getInt(K_ROW_POSITION, POS_FOLLOW);
+    }
+
+    /** 三档循环，返回切换后的值。 */
+    public static int cycleRowPosition(Context ctx) {
+        int next = (rowPosition(ctx) + 1) % 3;
+        SharedPreferences p = of(ctx);
+        if (p != null) p.edit().putInt(K_ROW_POSITION, next).apply();
+        return next;
+    }
+
+    public static String rowPositionText(int pos) {
+        switch (pos) {
+            case POS_BOTTOM: return "钉在面板底部";
+            case POS_TOP:    return "插在面板顶部";
+            default:         return "跟随最后一行";
+        }
     }
 
     // ══════════════════ 便捷判定（供 hook 内高频调用）══════════════════

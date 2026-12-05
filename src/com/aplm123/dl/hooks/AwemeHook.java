@@ -482,6 +482,18 @@ public class AwemeHook {
                     DeviceSpoof.setContext(app);
                     GpsSpoof.setContext(app);
                     UiEngine.setContext(app);
+
+                    // ★ v6.5：跨进程配置通道。
+                    //
+                    // 这两行是「独立 App 里拨的开关到底算不算数」的唯一答案：
+                    //   registerHostReceiver —— 从此宿主进程能收到 App 推来的配置；
+                    //   requestSync         —— 宿主刚起来时反向拉一次全量，
+                    //                          否则用户"退掉 TikTok 改设置再打开"
+                    //                          这条最常见的路径永远同步不到。
+                    // 都必须等这里：安装期（handleLoadPackage）拿不到 Context，
+                    // 而 createPackageContext 在 Android 11+ 会因包可见性抛异常。
+                    com.aplm123.dl.store.ConfigBus.registerHostReceiver(app);
+                    com.aplm123.dl.store.ConfigBus.requestSync(app);
                 } catch (Throwable ignored) { }
             }
         });

@@ -131,6 +131,15 @@ public final class MainActivity extends Activity {
         accentColor = Palette.ACCENT;
         cardWidth = dp(160);
         setContentView(build());
+        // ★ v6.5：旧画质键（0/1 两档）→ 新画质键（0~3 四档）的一次性迁移。
+        // 必须在这里主动跑：迁移原先只挂在 Config.preferSmall 里，而现在画质
+        // 显示改走 Settings.qualityLevel，那条路径不再被走到 —— 老用户升级后
+        // 存的「省流」会被静默读成「自动」。
+        Config.ensureMigrated(this);
+        // ★ v6.5：App 每次启动把全量配置推一次。
+        // 用户改完设置通常就切回宿主，这一推保证宿主进程里那份副本是最新的；
+        // 宿主若没在运行，它下次启动会主动来要（ConfigBus.requestSync）。
+        com.aplm123.dl.store.ConfigBus.pushToHost(this);
         refreshAll();
     }
 
@@ -339,7 +348,12 @@ public final class MainActivity extends Activity {
     }
 
     public void setMasterEnabled(boolean enabled) {
-        Config.setFlag(this, Config.KEY_PANEL_ROW, enabled);
+        // ★ v6.5：写 Settings 的 panel_row —— 这是 SharePanelHook 真正判断的键。
+        // 旧代码写 Config.KEY_PANEL_ROW 到 App 自己的 prefs，宿主永远读不到。
+        com.aplm123.dl.hooks.Settings.setPanelRow(this, enabled);
+        // 而且即使键写对了也没用：宿主在另一个进程，读的是它自己的 prefs 副本。
+        // 真正让改动生效的是这一行广播 —— 把全量配置推给宿主进程落盘。
+        com.aplm123.dl.store.ConfigBus.pushToHost(this);
         if (masterSwitch != null) masterSwitch.setChecked(enabled);
         refreshSwitchArea();
     }
@@ -510,10 +524,16 @@ public final class MainActivity extends Activity {
     }
 
     public void refreshQuality() {
-        boolean small = Config.preferSmall(this);
+        // ★ v6.5：与宿主设置面板统一成四档（自动/高清/中等/省流）。
+        // 旧实现只显示 1080p/540p 两档，而宿主实际是四档，
+        // 两边对不上时用户会以为"我明明选了中等，这里怎么还是高清"。
+        int level = com.aplm123.dl.hooks.Settings.qualityLevel(this);
         if (qualityText != null) {
-            qualityText.setText(small ? "画质：省流 540p" : "画质：高清 1080p");
-            qualityText.setTextColor(qualityLabelColor(small));
+            qualityText.setText("画质：" + com.aplm123.dl.hooks.Settings.qualityName(level)
+                    + "（点击切下一档）");
+            qualityText.setTextColor(qualityLabelColor(
+                    level == com.aplm123.dl.hooks.Settings.Q_MID
+                            || level == com.aplm123.dl.hooks.Settings.Q_SMALL));
         }
     }
 
@@ -700,9 +720,11 @@ public final class MainActivity extends Activity {
         qualityText.setClickable(true);
         qualityText.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                Config.setQuality(MainActivity.this,
-                        Config.preferSmall(MainActivity.this)
-                                ? Config.QUALITY_HIGH : Config.QUALITY_SMALL);
+                // ★ v6.5：画质与宿主设置面板统一为四档循环（自动/高清/中等/省流）。
+                // 旧代码在两档之间切，且写的是 Config 的 "quality" 键 —— 宿主读不到。
+                com.aplm123.dl.hooks.Settings.cycleQuality(MainActivity.this);
+                // 同上：跨进程必须靠推送，宿主才看得见新档位。
+                com.aplm123.dl.store.ConfigBus.pushToHost(MainActivity.this);
                 refreshQuality();
             }
         });

@@ -4,40 +4,51 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 /**
- * 模块配置。结构参考 Dyoo 的 ModuleConfig（github.com/venenobot/Dyoo）。
+ * 模块配置（★ v6.5 重构：从"第二套配置系统"退化为 {@link com.aplm123.dl.hooks.Settings} 的门面）。
  *
- * 与 Dyoo 的差别在存储位置：它把配置存在模块自己的 SharedPreferences 里，
- * 通过 YukiHookAPI 的 prefs 桥跨进程读；aplm-dl 不引 Yuki，改为
- * **世界可读的 sdcard 文件** —— hook 跑在宿主进程，模块 APP 在另一个进程，
- * 两边都能读写同一个文件，不需要 ContentProvider 也不需要 Yuki。
+ * ===== 为什么要改 =====
+ * 这个类原来自己维护一套键：quality / panel_row / diag_ball / row_position …，
+ * 而宿主侧 hooks 用的 Settings 维护另一套：quality_level / diag_ball / …。
+ * 两者**同名 prefs 文件（aplm_dl_cfg）却不同键空间**，后果是：
  *
- * 落地目录是模块自己的 Movies/aplm-dl（已因保存媒体而存在），文件名 config.ini，
- * 格式 key=value 一行一条 —— 不用 JSON 是为了不引 Gson。
+ *   · 独立 App 写 "quality"（0/1 两档），宿主读 "quality_level"（0~3 四档）→ 互不可见；
+ *   · 独立 App 写 "panel_row"，宿主**根本没有代码读它**（只在诊断里被显示成一行字）；
+ *   · 语义还相反：App 认为 0=高清、1=省流；宿主认为 0=自动、1=高清、2=中等、3=省流。
+ *
+ * 用户看到的就是"开关拨了、画质切了，行为一点没变"。
+ *
+ * 现在把有对应关系的项全部委托给 Settings（同进程内两者本就是同一个 prefs 文件实例，
+ * 跨进程下发由 ConfigBus 负责），Config 只保留 Settings 没有、且确实是 App 侧独有的项。
+ *
+ * ⚠️ 跨进程事实（别试图在这里读宿主的值）：
+ *   hook 跑在宿主进程，App 在另一个进程，各自的 SharedPreferences 是不同文件。
+ *   本类在宿主进程里读到的永远是**宿主自己的副本**，反之亦然。
  */
 public final class Config {
+
     private static final String PREFS = "aplm_dl_cfg";
 
+    // ---- 仅 App 侧有的项（Settings 无对应语义，保留在本类）----
     public static final String KEY_VIDEO = "video_enabled";
     public static final String KEY_IMAGE = "image_enabled";
     public static final String KEY_MUSIC = "music_enabled";
     public static final String KEY_DEWATERMARK = "dewatermark";
     public static final String KEY_LIVE_PHOTO = "live_photo";
-    public static final String KEY_QUALITY = "quality";       // 0 高清 / 1 省流
     public static final String KEY_SUBDIR = "subdir";
-    public static final String KEY_PANEL_ROW = "panel_row";
-    public static final String KEY_DIAG_BALL = "diag_ball";   // 诊断悬浮球
-    public static final String KEY_ROW_POSITION = "row_position";
 
-    /** 保存行在分享面板里的落点。位置好不好只有用户看得到，所以做成可切。 */
-    public static final int POS_FOLLOW = 0;   // 接在面板最后一行下方（默认）
-    public static final int POS_BOTTOM = 1;   // 钉在面板底部
-    public static final int POS_TOP    = 2;   // 插在面板顶部
+    /**
+     * 旧画质键。v6.5 起统一用 Settings 的 quality_level，这里只用于一次性迁移。
+     * 值与 Settings.KEY_QUALITY 必须保持一致（那边是 private，故此处重述）。
+     */
+    private static final String KEY_QUALITY_LEGACY = "quality";
+    private static final String KEY_QUALITY_LEVEL = "quality_level";
 
-    /** 画质档位，与 参考实现/Dyoo 的 downloadQuality 语义一致。 */
-    public static final int QUALITY_HIGH = 0;
-    public static final int QUALITY_SMALL = 1;
+    // 迁移目标值，与 Settings.Q_* 对齐
+    private static final int Q_HIGH = 1;
+    private static final int Q_SMALL = 3;
 
     private static volatile SharedPreferences prefs;
+    private static volatile boolean migrated;
 
     private Config() {}
 
@@ -60,6 +71,8 @@ public final class Config {
         return p;
     }
 
+    // ══════════════════ 通用读写（仅剩 App 独有项在用）══════════════════
+
     public static boolean flag(Context ctx, String key, boolean fallback) {
         SharedPreferences p = of(ctx);
         return p == null ? fallback : p.getBoolean(key, fallback);
@@ -77,20 +90,6 @@ public final class Config {
         return next;
     }
 
-    public static int quality(Context ctx) {
-        SharedPreferences p = of(ctx);
-        return p == null ? QUALITY_HIGH : p.getInt(KEY_QUALITY, QUALITY_HIGH);
-    }
-
-    public static void setQuality(Context ctx, int value) {
-        SharedPreferences p = of(ctx);
-        if (p != null) p.edit().putInt(KEY_QUALITY, value).apply();
-    }
-
-    public static boolean preferSmall(Context ctx) {
-        return quality(ctx) == QUALITY_SMALL;
-    }
-
     /** 保存子目录。空串表示直接放 aplm-dl 根下。 */
     public static String subdir(Context ctx) {
         SharedPreferences p = of(ctx);
@@ -103,40 +102,83 @@ public final class Config {
         if (p != null) p.edit().putString(KEY_SUBDIR, value == null ? "" : value.trim()).apply();
     }
 
-    /** 恢复默认，对应 Dyoo 设置页的「重置」。 */
-    public static void reset(Context ctx) {
-        SharedPreferences p = of(ctx);
-        if (p != null) p.edit().clear().apply();
+    // ══════════════════ 委托给 Settings（单一语义）══════════════════
+
+    /**
+     * 旧画质键的一次性迁移。
+     *
+     * 旧版只存 0=高清 / 1=省流；新版四档是 0=自动 / 1=高清 / 2=中等 / 3=省流。
+     * 只改键名会把"省流"读成"高清"——正好读反，所以必须做值映射。
+     */
+    private static void migrate(Context ctx) {
+        if (migrated) return;
+        synchronized (Config.class) {
+            if (migrated) return;
+            migrated = true;
+            try {
+                SharedPreferences p = of(ctx);
+                if (p == null || !p.contains(KEY_QUALITY_LEGACY)) return;
+                // 已有新键就以新键为准，旧键直接丢弃
+                if (!p.contains(KEY_QUALITY_LEVEL)) {
+                    int legacy = p.getInt(KEY_QUALITY_LEGACY, 0);
+                    int mapped = legacy == 1 ? Q_SMALL : Q_HIGH;
+                    p.edit().putInt(KEY_QUALITY_LEVEL, mapped).apply();
+                }
+                p.edit().remove(KEY_QUALITY_LEGACY).apply();
+            } catch (Throwable ignored) {
+                // 迁移失败只影响一次读值，不影响保存功能
+            }
+        }
     }
 
-    // ---------- 各开关的默认值集中在这里，避免调用方各写一份 ----------
+    public static boolean preferSmall(Context ctx) {
+        migrate(ctx);
+        return com.aplm123.dl.hooks.Settings.preferSmall(ctx);
+    }
+
+    /**
+     * 主动跑一次迁移。
+     *
+     * 迁移原本只在 {@link #preferSmall} 里懒触发，而 v6.5 起画质显示改读
+     * {@code Settings.qualityLevel}，这条懒路径就不一定被走到了 ——
+     * App 启动时显式调一次，保证「旧键已清、新键已写」再开始推送配置。
+     */
+    public static void ensureMigrated(Context ctx) {
+        migrate(ctx);
+    }
+
+    public static boolean panelRow(Context ctx) {
+        return com.aplm123.dl.hooks.Settings.panelRow(ctx);
+    }
+
+    public static boolean diagBall(Context ctx) {
+        return com.aplm123.dl.hooks.Settings.diagBall(ctx);
+    }
+
+    public static int rowPosition(Context ctx) {
+        return com.aplm123.dl.hooks.Settings.rowPosition(ctx);
+    }
+
+    public static String rowPositionText(int pos) {
+        return com.aplm123.dl.hooks.Settings.rowPositionText(pos);
+    }
+
+    // ══════════════════ 各开关默认值集中在这里 ══════════════════
 
     public static boolean videoEnabled(Context ctx) { return flag(ctx, KEY_VIDEO, true); }
     public static boolean imageEnabled(Context ctx) { return flag(ctx, KEY_IMAGE, true); }
     public static boolean musicEnabled(Context ctx) { return flag(ctx, KEY_MUSIC, true); }
     public static boolean dewatermark(Context ctx) { return flag(ctx, KEY_DEWATERMARK, true); }
     public static boolean livePhoto(Context ctx) { return flag(ctx, KEY_LIVE_PHOTO, true); }
-    public static boolean panelRow(Context ctx) { return flag(ctx, KEY_PANEL_ROW, true); }
-    public static boolean diagBall(Context ctx) { return flag(ctx, KEY_DIAG_BALL, true); }
 
-    public static int rowPosition(Context ctx) {
+    /** 恢复默认。只清 App 侧独有的键，不碰宿主配置。 */
+    public static void reset(Context ctx) {
         SharedPreferences p = of(ctx);
-        return p == null ? POS_FOLLOW : p.getInt(KEY_ROW_POSITION, POS_FOLLOW);
-    }
-
-    /** 三档循环，返回切换后的值。 */
-    public static int cycleRowPosition(Context ctx) {
-        int next = (rowPosition(ctx) + 1) % 3;
-        SharedPreferences p = of(ctx);
-        if (p != null) p.edit().putInt(KEY_ROW_POSITION, next).apply();
-        return next;
-    }
-
-    public static String rowPositionText(int pos) {
-        switch (pos) {
-            case POS_BOTTOM: return "钉在面板底部";
-            case POS_TOP:    return "插在面板顶部";
-            default:         return "跟随最后一行";
+        if (p != null) {
+            p.edit()
+                    .remove(KEY_VIDEO).remove(KEY_IMAGE).remove(KEY_MUSIC)
+                    .remove(KEY_DEWATERMARK).remove(KEY_LIVE_PHOTO).remove(KEY_SUBDIR)
+                    .apply();
         }
     }
 }
