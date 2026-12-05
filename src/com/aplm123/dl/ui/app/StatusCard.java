@@ -352,7 +352,7 @@ public final class StatusCard {
         StringBuilder b = new StringBuilder();
         b.append("aplm-dl 诊断摘要\n");
         b.append("模块    ").append(ver).append(" · ").append(ctx.getPackageName()).append('\n');
-        b.append("页面    独立 App（非宿主进程）\n');
+        b.append("页面    独立 App（非宿主进程）\n");
         b.append("宿主    ").append(installedCount).append(" / ").append(total);
         if (installed != null) {
             for (Hosts.Profile p : installed) {
