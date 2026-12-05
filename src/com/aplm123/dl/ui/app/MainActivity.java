@@ -39,12 +39,15 @@ import java.util.Set;
 
 /**
  * 独立 APP 主界面。结构对齐 参考实现的 com.ss.android.ugc.awemes.MainActivity：
- *   静态 1 · 实例 41 · direct 10 · virtual 45
+ *   静态 1 · 实例 42 · direct 10 · virtual 45
  *
  * ★ v6.4：实例 +1（home: StatusCard）、virtual +2（refreshRuntime / requestRefreshFromUi）——
  *   「运行状态 + 诊断报告」整合到首页后新增的两个入口方法，字段只多了一个组件引用，
  *   其余原有字段（stateText / hostCountText / wardCountText …）改为指向组件内部控件，
  *   所以 refreshStatus() 等既有业务逻辑没有改动。
+ *
+ * ★ v6.6：实例再 +1（more: ToggleSections）—— 补上 30 个开关的界面入口
+ *   （此前只有 Settings 里的定义和三个引擎里的读取，用户无处可改）。virtual 表不变。
  *
  * 字段与方法按 dexdump 签名建齐。配色放在 Palette（避免 sf 超标），
  * 读写走 Ward.dao()（与 参考实现的 Room 风格一致）。
@@ -114,6 +117,14 @@ public final class MainActivity extends Activity {
      * 以及为什么本页只能显示独立 App 进程真能判定的数据。
      */
     StatusCard home;
+
+    /**
+     * 首页「更多设置」折叠区（★ v6.6 新增，实例字段 41 → 42）。
+     *
+     * 补的是产品级缺口：`Settings.allToggles()` 里 30 个开关（净化/伪装/界面）
+     * 三个引擎都在读，但此前**没有任何界面能改它们**。组件本身见 ToggleSections。
+     */
+    ToggleSections more;
 
     static {
         for (FeatureRegistry.Feature f : FeatureRegistry.ALL) {
@@ -429,6 +440,10 @@ public final class MainActivity extends Activity {
         refreshVersion();
         refreshFooter();
         refreshRuntime();
+        // ★ v6.6：折叠区里的开关态也要跟手（宿主面板改过、或 ConfigBus 回推过）
+        if (more != null) {
+            try { more.refresh(); } catch (Throwable ignored) { }
+        }
     }
 
     /**
@@ -765,6 +780,13 @@ public final class MainActivity extends Activity {
                 new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(16)));
         switchCard.addView(switchColumn);
         rootColumn.addView(switchCard, cardLp());
+
+        // ★ v6.6：「更多设置」折叠区。
+        // 30 个开关（净化 17 + 页面净化 5 + 伪装 5 + 界面 3）此前只有 Settings 里的
+        // 定义和引擎里的读取，没有任何界面入口 —— 用户一个都打不开。
+        // 默认收起，分组头显示「已开 N/M」，不展开也不会把首页撑长。
+        more = new ToggleSections(this);
+        rootColumn.addView(more.root(), cardLp());
 
         // ★ v6.3：此处原为「功能列表卡」—— 把 FeatureRegistry 的 13 个功能
         // （视频下载/作品信息/图集下载/插眼列表…）在独立 App 里又铺了一遍。
