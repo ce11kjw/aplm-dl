@@ -144,6 +144,18 @@ public final class Settings {
         return next;
     }
 
+    /**
+     * 显式设值（★ v6.6）。
+     *
+     * toggle 只能取反，而「选了一个地区预设就该把地区/语言/时区三个开关一起打开」
+     * 这类写入需要的是"设为某个值"，不是"翻转" —— 翻转两次等于没动，且中间态
+     * 会被 ConfigBus 推出去。
+     */
+    public static void setBool(Context ctx, String key, boolean v) {
+        SharedPreferences p = of(ctx);
+        if (p != null) p.edit().putBoolean(key, v).apply();
+    }
+
     public static String str(Context ctx, String key, String def) {
         SharedPreferences p = of(ctx);
         if (p == null) return def;

@@ -9,6 +9,8 @@ import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import com.aplm123.dl.hooks.DeviceProfiles;
+import com.aplm123.dl.hooks.RegionPresets;
 import com.aplm123.dl.hooks.Settings;
 import com.aplm123.dl.store.ConfigBus;
 
@@ -59,6 +61,10 @@ public final class ToggleSections {
     private final LinearLayout root;
     private final List<Group> groups = new ArrayList<>();
 
+    /** 「地区伪装」组顶部的两个取值行（不是开关，是选值）。 */
+    private TextView regionValue;
+    private TextView deviceValue;
+
     public ToggleSections(Context ctx) {
         this.ctx = ctx;
 
@@ -101,6 +107,8 @@ public final class ToggleSections {
             // 开着的组用主色计数，收起状态下也能看出"这组被动过"
             g.count.setTextColor(on > 0 ? Palette.ACCENT : Palette.TEXT_DIM);
         }
+        if (regionValue != null) regionValue.setText(regionLabel());
+        if (deviceValue != null) deviceValue.setText(deviceLabel());
     }
 
     // ───────────────────────── 构建 ─────────────────────────
@@ -134,6 +142,9 @@ public final class ToggleSections {
             Group g = new Group(name, byGroup.get(name));
             groups.add(g);
             root.addView(g.card, cardLp());
+            // 地区伪装组除了 5 个开关，还需要"伪装成哪个国家/哪台机器"的取值入口，
+            // 否则开关打开后只能永远是默认的 US + Pixel 8 Pro。
+            if ("地区伪装".equals(name)) attachPickers(g);
         }
     }
 
@@ -259,6 +270,180 @@ public final class ToggleSections {
                 body.setVisibility(View.GONE);
             }
         }
+    }
+
+    // ───────────────────── 伪装取值（地区 / 机型）─────────────────────
+
+    /**
+     * 在「地区伪装」组顶部插两行取值行：伪装地区、伪装机型。
+     *
+     * 为什么不用开关表达：地区是 30 选 1、机型是 8 选 1，布尔开关装不下。
+     * 而这两组预设（RegionPresets / DeviceProfiles）早就写好了，
+     * 此前**没有任何界面能把它们选出来** —— 引擎只能吃默认值，
+     * 于是"地区伪装"永远是美国、"设备指纹伪装"永远是 Pixel 8 Pro。
+     */
+    private void attachPickers(Group g) {
+        LinearLayout head = new LinearLayout(ctx);
+        head.setOrientation(LinearLayout.VERTICAL);
+
+        ValueRow r1 = valueRow("伪装地区", regionLabel(), new Runnable() {
+            @Override public void run() { pickRegion(); }
+        });
+        regionValue = r1.value;
+        head.addView(r1.row, fill());
+        head.addView(hair());
+
+        ValueRow r2 = valueRow("伪装机型", deviceLabel(), new Runnable() {
+            @Override public void run() { pickDevice(); }
+        });
+        deviceValue = r2.value;
+        head.addView(r2.row, fill());
+        head.addView(hair());
+
+        // 插到最前：开关回答"开不开"，取值行回答"伪装成什么"，
+        // 先明确后者更符合阅读顺序（不然开了开关才发现不知道伪成了哪国）。
+        g.body.addView(head, 0);
+    }
+
+    private void pickRegion() {
+        List<String[]> items = new ArrayList<>();
+        for (Map.Entry<String, RegionPresets.Preset> e : RegionPresets.all().entrySet()) {
+            RegionPresets.Preset p = e.getValue();
+            if (p == null) continue;
+            // detail 显示时区：比只露国家码信息量大，也顺带证明这组字段是自洽的
+            items.add(new String[]{p.code, p.label, p.timezone});
+        }
+        OptionPicker.show(ctx, "伪装地区",
+                "选一个国家：语言与时区一起对齐，位置模拟用该国的代表城市",
+                items, currentRegionCode(), new OptionPicker.OnPick() {
+                    @Override public void picked(String code) { applyRegion(code); }
+                });
+    }
+
+    private void pickDevice() {
+        List<String[]> items = new ArrayList<>();
+        for (Map.Entry<String, DeviceProfiles.Profile> e : DeviceProfiles.all().entrySet()) {
+            DeviceProfiles.Profile p = e.getValue();
+            if (p == null) continue;
+            items.add(new String[]{p.key, p.label,
+                    p.release == null ? "" : "Android " + p.release});
+        }
+        OptionPicker.show(ctx, "伪装机型",
+                "整组 Build 字段取自预设，选完立即推给宿主",
+                items, currentDeviceKey(), new OptionPicker.OnPick() {
+                    @Override public void picked(String key) { applyDevice(key); }
+                });
+    }
+
+    /**
+     * 落盘一个地区预设。
+     *
+     * ⚠️ 只写**真会被读**的字段：
+     *   K_REGION / K_LANGUAGE → SpoofEngine.spoofedLocale() 拼 Locale
+     *   K_TIMEZONE            → SpoofEngine 时区拦截
+     *   K_GPS_LAT / K_GPS_LON → GpsSpoof 的 baseLat/baseLon 优先取它
+     * 预设里的 carrier / mcc / mnc **当前没有任何代码读取**
+     * （SIM 运营商伪装尚未实现），写进去只会让人以为已经伪了，故不写。
+     */
+    private void applyRegion(String code) {
+        RegionPresets.Preset p = RegionPresets.get(code);
+        if (p == null) return;
+        try {
+            Settings.putStr(ctx, Settings.K_REGION, p.code);
+            Settings.putStr(ctx, Settings.K_LANGUAGE, p.language);
+            Settings.putStr(ctx, Settings.K_TIMEZONE, p.timezone);
+            // 预设坐标是 double，配置里存 float —— 6 位小数足够，float 精度约 7 位
+            Settings.putF(ctx, Settings.K_GPS_LAT, (float) p.lat);
+            Settings.putF(ctx, Settings.K_GPS_LON, (float) p.lon);
+            // 选了国家就是要伪装成这个国家：这三个开关一并打开。
+            // 只写值不开开关，用户会以为"选了没反应"，比不选更困惑。
+            // 位置模拟不自动开：它会改变宿主里的定位行为，应由用户自己决定。
+            Settings.setBool(ctx, Settings.K_REGION_SPOOF, true);
+            Settings.setBool(ctx, Settings.K_LANGUAGE_SPOOF, true);
+            Settings.setBool(ctx, Settings.K_TIMEZONE_SPOOF, true);
+        } catch (Throwable ignored) { }
+        ConfigBus.pushToHost(ctx);
+        refresh();
+    }
+
+    private void applyDevice(String key) {
+        if (DeviceProfiles.get(key) == null) return;
+        try {
+            Settings.putStr(ctx, Settings.K_DEVICE_PROFILE, key);
+            Settings.setBool(ctx, Settings.K_DEVICE_SPOOF, true);
+        } catch (Throwable ignored) { }
+        ConfigBus.pushToHost(ctx);
+        refresh();
+    }
+
+    private String currentRegionCode() {
+        return Settings.str(ctx, Settings.K_REGION, "US");
+    }
+
+    private String currentDeviceKey() {
+        return Settings.str(ctx, Settings.K_DEVICE_PROFILE, "pixel_8_pro");
+    }
+
+    private String regionLabel() {
+        String code = currentRegionCode();
+        RegionPresets.Preset p = RegionPresets.get(code);
+        return p == null ? code : p.label + "  " + p.code;
+    }
+
+    private String deviceLabel() {
+        String key = currentDeviceKey();
+        DeviceProfiles.Profile p = DeviceProfiles.get(key);
+        return p == null ? key : p.label;
+    }
+
+    /** 一行「标签 + 当前值 + ›」的取值入口（点击弹选择器）。 */
+    private ValueRow valueRow(String label, String value, final Runnable onClick) {
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(9), 0, dp(9));
+
+        row.addView(text(label, 13, Palette.TEXT_SUB, false),
+                new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView v = text(value, 12, Palette.ACCENT, false);
+        row.addView(v);
+
+        TextView chevron = text("›", 14, Palette.TEXT_DIM, false);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        clp.leftMargin = dp(6);
+        row.addView(chevron, clp);
+
+        row.setClickable(true);
+        touchable(row);
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { onClick.run(); }
+        });
+
+        ValueRow out = new ValueRow();
+        out.row = row;
+        out.value = v;
+        return out;
+    }
+
+    /** valueRow 的返回值：行本身 + 里面那个值 TextView（refresh 时要改它）。 */
+    private static final class ValueRow {
+        View row;
+        TextView value;
+    }
+
+    private View hair() {
+        View v = new View(ctx);
+        v.setBackground(MainActivity.rounded(Palette.DIVIDER, dpf(1), null, 0));
+        v.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, dp(0.6f))));
+        return v;
+    }
+
+    private LinearLayout.LayoutParams fill() {
+        return new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
     }
 
     // ───────────────────────── 组件 ─────────────────────────
