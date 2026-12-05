@@ -12,10 +12,13 @@
         <meta-data android:name="xposeddescription" android:value="@string/desc"/>
         <meta-data android:name="xposedscope" android:resource="@array/scopes"/>
         <activity android:name=".ui.FeatureDetailActivity" android:exported="false" />
-        <!-- exported=true：面板「模块设置」从宿主进程拉起本页，非导出会被
-             Android 12+ 直接拒绝（v1.17 的教训，回退后必须重打）。
-             页面只读展示，无敏感操作。 -->
-        <activity android:name=".SettingsActivity" android:exported="true"/>
+        <!-- ★ v6.4：删除 .SettingsActivity（旧功能卡片首页）。
+             v6.3 起独立 App 只承载「设置 + 只读状态」，13 个功能入口一律留在宿主浮层里，
+             那个页面的功能网格与之冲突；且 v1.57 之后「模块设置」已在宿主内走
+             SettingsSheet，没有任何代码再启动它 —— 只剩 exported=true 让外部应用
+             能拉起一个陈旧页面。属用户要求清理的「重复/失效入口」，故连同清单项一并移除。
+             注意：若将来要从宿主拉起独立 App 页面，必须给目标 Activity 加 exported=true
+             （Android 12+ 非导出会被直接拒绝，v1.17 的教训）。 -->
         <!-- v1.57-UI：去掉系统 ActionBar。
              原先用默认主题，顶部会有一条灰黑标题栏（内容 app_name = LumaFrame），
              与页面自身的深色内容断层。改 NoTitleBar 后整页由 MainActivity

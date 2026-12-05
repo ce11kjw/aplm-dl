@@ -39,7 +39,12 @@ import java.util.Set;
 
 /**
  * 独立 APP 主界面。结构对齐 参考实现的 com.ss.android.ugc.awemes.MainActivity：
- *   静态 1 · 实例 40 · direct 10 · virtual 43
+ *   静态 1 · 实例 41 · direct 10 · virtual 45
+ *
+ * ★ v6.4：实例 +1（home: StatusCard）、virtual +2（refreshRuntime / requestRefreshFromUi）——
+ *   「运行状态 + 诊断报告」整合到首页后新增的两个入口方法，字段只多了一个组件引用，
+ *   其余原有字段（stateText / hostCountText / wardCountText …）改为指向组件内部控件，
+ *   所以 refreshStatus() 等既有业务逻辑没有改动。
  *
  * 字段与方法按 dexdump 签名建齐。配色放在 Palette（避免 sf 超标），
  * 读写走 Ward.dao()（与 参考实现的 Room 风格一致）。
@@ -47,7 +52,7 @@ import java.util.Set;
  * direct 10：
  *   <clinit>、<init>、mix(IIF)I、luminance(I)D、linear(I)D、rounded(...)、isLauncherIconShowing()Z、prefs()、listMode()、snapshot()
  *
- * virtual 43：6 生命周期 + 背景工厂 / 控件工厂 / 尺寸 / 状态 / 列表 / 回调 / 11 个 ()V 刷新。
+ * virtual 45：6 生命周期 + 背景工厂 / 控件工厂 / 尺寸 / 状态 / 列表 / 回调 / 11 个 ()V 刷新 + v6.4 的 2 个
  */
 public final class MainActivity extends Activity {
 
@@ -102,6 +107,13 @@ public final class MainActivity extends Activity {
     FeatureCard secondaryCard;
     FeatureCard tertiaryCard;
     CardCallback cardCallback;
+
+    /**
+     * 首页「运行状态 + 诊断」卡片组件（★ v6.4 新增，故实例字段数 40 → 41）。
+     * 详见 StatusCard 类头部注释：为什么不把这些内联在这里、
+     * 以及为什么本页只能显示独立 App 进程真能判定的数据。
+     */
+    StatusCard home;
 
     static {
         for (FeatureRegistry.Feature f : FeatureRegistry.ALL) {
@@ -394,6 +406,43 @@ public final class MainActivity extends Activity {
         refreshQuality();
         refreshVersion();
         refreshFooter();
+        refreshRuntime();
+    }
+
+    /**
+     * 运行状态网格 + 诊断摘要 + 更新时间（★ v6.4）。
+     *
+     * 为什么要单独一个方法而不是塞进 refreshStatus()：
+     * 3 秒轮询线程原本只调 refreshWard/refreshStatus，卡上的网格（主开关/画质/诊断球）
+     * 在宿主机上被改动后，回桌面要等一次 onResume 才刷新。把它单列出来，
+     * 轮询线程也能一起带上，网格随之保持新鲜。
+     */
+    public void refreshRuntime() {
+        if (home == null) return;
+        try {
+            home.refreshRuntime();
+        } catch (Throwable t) {
+            // 卡片自身异常不得让整页停摆 —— 顶多这一块显示错误提示
+            try { home.showError("读取运行状态失败：" + t); } catch (Throwable ignored) { }
+        }
+    }
+
+    /**
+     * 首页「刷新」按钮的落地方法（★ v6.4）。
+     *
+     * 全部数据都是同步读本机状态（PackageManager / SharedPreferences / 插眼库），
+     * 本来一瞬间就能刷完。这里刻意保留 450ms 的忙碌态：否则按钮点下去毫无反馈，
+     * 用户会怀疑没生效 —— 延后收起是为了让"刚才确实刷了"这件事可见。
+     */
+    public void requestRefreshFromUi() {
+        refreshAll();
+        final StatusCard target = home;
+        if (target == null) return;
+        new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+            @Override public void run() {
+                try { target.setRefreshing(false); } catch (Throwable ignored) { }
+            }
+        }, 450L);
     }
 
     public void refreshHeader() {
@@ -406,24 +455,31 @@ public final class MainActivity extends Activity {
     }
 
     public void refreshStatus() {
-        List<Hosts.Profile> installed = PlatformRegistry.installedHosts(this);
-        if (hostCountText != null) {
-            hostCountText.setText("已安装宿主 " + installed.size() + " / " + Hosts.all().length);
+        try {
+            List<Hosts.Profile> installed = PlatformRegistry.installedHosts(this);
+            if (hostCountText != null) {
+                hostCountText.setText("已安装宿主 " + installed.size() + " / " + Hosts.all().length);
+            }
+            StringBuilder b = new StringBuilder();
+            for (Hosts.Profile p : installed) {
+                String ver = PlatformRegistry.version(this, p.pkg);
+                b.append("· ").append(p.name);
+                if (ver != null) b.append("  ").append(ver);
+                b.append('\n');
+            }
+            if (hostListText != null) {
+                hostListText.setText(b.length() == 0 ? "未检测到已安装的宿主" : b.toString().trim());
+            }
+            boolean ok = !installed.isEmpty();
+            setStatus(ok ? "模块已就绪" : "未检测到宿主",
+                    ok ? Color.BLACK : Palette.TEXT_MAIN,
+                    ok ? Palette.ACCENT : Palette.DANGER);
+        } catch (Throwable t) {
+            // v6.4：宿主查询失败（PackageManager 被限制 / 注册表读不到）时，
+            // 原来会直接把异常抛到 onResume 链上导致整页崩，现在降到"错误态"。
+            setStatus("状态读取失败", Palette.TEXT_MAIN, Palette.DANGER);
+            if (home != null) home.showError("读取宿主信息失败：" + t);
         }
-        StringBuilder b = new StringBuilder();
-        for (Hosts.Profile p : installed) {
-            String ver = PlatformRegistry.version(this, p.pkg);
-            b.append("· ").append(p.name);
-            if (ver != null) b.append("  ").append(ver);
-            b.append('\n');
-        }
-        if (hostListText != null) {
-            hostListText.setText(b.length() == 0 ? "未检测到已安装的宿主" : b.toString().trim());
-        }
-        boolean ok = !installed.isEmpty();
-        setStatus(ok ? "模块已就绪" : "未检测到宿主",
-                ok ? Color.BLACK : Palette.TEXT_MAIN,
-                ok ? Palette.ACCENT : Palette.DANGER);
     }
 
     public void refreshSwitchArea() {
@@ -496,7 +552,7 @@ public final class MainActivity extends Activity {
                 while (refreshing && attached) {
                     new Handler(Looper.getMainLooper()).post(new Runnable() {
                         @Override public void run() {
-                            if (attached) { refreshWard(); refreshStatus(); }
+                            if (attached) { refreshWard(); refreshStatus(); refreshRuntime(); }
                         }
                     });
                     try { Thread.sleep(3000L); } catch (InterruptedException e) { return; }
@@ -574,27 +630,21 @@ public final class MainActivity extends Activity {
         statusCard.setPreventCornerOverlap(false);
         statusCard.setUseCompatPadding(false);
         statusPanel = new CustomConstraintLayout(this);
-        statusColumn = new LinearLayout(this);
-        statusColumn.setOrientation(LinearLayout.VERTICAL);
-        int pad = dp(14);
-        statusColumn.setPadding(pad, pad, pad, pad);
-        stateText = makeBody(this, "", 13, Palette.TEXT_MAIN, Integer.valueOf(Palette.ACCENT), true);
-        // 带背景的状态药丸：LinearLayout 竖向的默认 LayoutParams 是 MATCH_PARENT×WRAP_CONTENT，
-        // 不改的话绿底色块会横贯整行，看着像 banner 而不是标签。
-        statusColumn.addView(stateText, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT));
-        hostCountText = makeBody(this, "", 13, Palette.TEXT_SUB, null, false);
-        statusColumn.addView(hostCountText);
-        hostListText = makeBody(this, "", 12, Palette.TEXT_SUB, null, false);
-        statusColumn.addView(hostListText);
-        statusDivider = new View(this); statusDivider.setBackground(dividerBackground());
-        statusColumn.addView(statusDivider, dividerLp());
-        wardCountText = makeBody(this, "", 13, Palette.TEXT_SUB, null, false);
-        statusColumn.addView(wardCountText);
-        wardProgress = new ProgressParticleView(this);
-        statusColumn.addView(wardProgress,
-                new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(16)));
+
+        // ★ v6.4：运行状态 + 诊断报告整合进这一张卡。
+        // 原先是「状态卡」和「诊断入口」两处：本卡只放宿主与插眼，
+        // 诊断要点悬浮球长按或旧设置页才能看到。用户要求统一在首页查看与管理，
+        // 故把运行态网格、诊断摘要、刷新按钮一起收进本卡（组件见 StatusCard）。
+        home = new StatusCard(this);
+        statusColumn = (LinearLayout) home.root();
+
+        // 原有业务字段直接指向组件内部控件，refreshStatus()/refreshWard() 一行不用改。
+        stateText = home.statePill();
+        hostCountText = home.hostCount();
+        hostListText = home.hostList();
+        wardCountText = home.wardCount();
+        wardProgress = home.wardBar();
+
         // ConstraintLayout 里未加约束的 child 会退化成 WRAP_CONTENT 并贴到 (0,0)：
         // 状态卡内容宽度会按最长一行文本收缩，和下面两张卡的 MATCH_PARENT 内容对不齐。
         statusPanel.addView(statusColumn, new ConstraintLayout.LayoutParams(
@@ -613,6 +663,7 @@ public final class MainActivity extends Activity {
         switchCard.setUseCompatPadding(false);
         switchColumn = new LinearLayout(this);
         switchColumn.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(14);
         switchColumn.setPadding(pad, pad, pad, pad);
         LinearLayout switchRow = new LinearLayout(this);
         switchRow.setOrientation(LinearLayout.HORIZONTAL);

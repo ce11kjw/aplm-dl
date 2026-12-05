@@ -3,7 +3,6 @@ package com.aplm123.dl.ui;
 import android.content.Context;
 import android.content.Intent;
 
-import com.aplm123.dl.SettingsActivity;
 import com.aplm123.dl.hooks.AwemeHook;
 import com.aplm123.dl.hooks.Diag;
 import com.aplm123.dl.hooks.Settings;
