@@ -1,0 +1,129 @@
+name: build
+
+# 编译验证 + 出包。
+#
+# 为什么需要这个工作流：build.sh 是手写的 aapt2/javac/d8 流水线，没有任何
+# 增量编译或 IDE 检查兜底。本地没装 SDK 的人（或 CI）改动 Java 之后，
+# 唯一能证明"能编过"的方式就是把 build.sh 完整跑一遍。
+#
+# 签名策略：
+#   - 仓库 secrets 里有 KEYSTORE_B64 / STORE_PASS / KEY_ALIAS / KEY_PASS
+#     → 用真实 release keystore 出可覆盖升级的包；
+#   - 没有 secrets → CI 现生成一次性 keystore，只为验证编译，签名不可用于发布。
+#     产物名带 -ci-unsigned 后缀，避免被误当正式包分发。
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android SDK（build-tools 36.0.0 + platform 34）
+        run: |
+          set -e
+          # setup-android 提供 sdkmanager，但没有预装 build-tools
+          curl -sSLo cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          unzip -q cmdline-tools.zip -d "$RUNNER_TEMP/cmdline"
+          export ANDROID_SDK_ROOT="$RUNNER_TEMP/sdk"
+          mkdir -p "$ANDROID_SDK_ROOT"
+          SM="$RUNNER_TEMP/cmdline/cmdline-tools/bin/sdkmanager"
+          (yes | "$SM" --sdk_root="$ANDROID_SDK_ROOT" --licenses > /dev/null) || true
+          "$SM" --sdk_root="$ANDROID_SDK_ROOT" "platforms;android-34" > /dev/null
+          # build-tools 36.0.0 是 build.sh 写死的版本号；仓库里若还没上线该版本，
+          # 装最新一版再软链成 36.0.0 —— aapt2/zipalign/apksigner 的调用方式一致。
+          "$SM" --sdk_root="$ANDROID_SDK_ROOT" "build-tools;36.0.0" > /dev/null || {
+            NEW=$(yes | "$SM" --sdk_root="$ANDROID_SDK_ROOT" --list \
+                  | grep -oE 'build-tools;[0-9]+\.[0-9]+\.[0-9]+' | sort -uV | tail -1 | cut -d';' -f2)
+            echo "build-tools 36.0.0 不可用，改装 $NEW 并软链为 36.0.0"
+            "$SM" --sdk_root="$ANDROID_SDK_ROOT" "build-tools;$NEW" > /dev/null
+            ln -sfn "$ANDROID_SDK_ROOT/build-tools/$NEW" "$ANDROID_SDK_ROOT/build-tools/36.0.0"
+          }
+          # build.sh 里 SDK 是写死的 /opt/android-sdk，这里软链过去
+          sudo mkdir -p /opt
+          sudo ln -sfn "$ANDROID_SDK_ROOT" /opt/android-sdk
+          ls /opt/android-sdk/build-tools /opt/android-sdk/platforms
+
+      - name: 准备签名材料
+        id: sign
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          STORE_PASS: ${{ secrets.STORE_PASS }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.KEY_PASS }}
+        run: |
+          set -e
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "使用仓库 secrets 中的 release keystore"
+            mkdir -p keystore
+            printf '%s' "$KEYSTORE_B64" | base64 -d > keystore/release.jks
+            cat > signing.properties <<EOF
+          STORE_FILE=keystore/release.jks
+          STORE_PASS=$STORE_PASS
+          KEY_ALIAS=$KEY_ALIAS
+          KEY_PASS=$KEY_PASS
+          EOF
+            echo "real=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::未配置签名 secrets，本次为编译验证包（一次性 keystore，签名不可发布）"
+            mkdir -p keystore
+            PASS=$(head -c 32 /dev/urandom | base64 | tr -d '/+=\n' | head -c 24)
+            keytool -genkeypair -keystore keystore/release.jks -alias ci-verify \
+              -keyalg RSA -keysize 2048 -validity 2 \
+              -storepass "$PASS" -keypass "$PASS" \
+              -dname "CN=ci-verify" > /dev/null 2>&1
+            cat > signing.properties <<EOF
+          STORE_FILE=keystore/release.jks
+          STORE_PASS=$PASS
+          KEY_ALIAS=ci-verify
+          KEY_PASS=$PASS
+          EOF
+            echo "real=0" >> "$GITHUB_OUTPUT"
+          fi
+          chmod 600 signing.properties
+
+      - name: build.sh
+        run: |
+          set -o pipefail
+          chmod +x build.sh
+          ./build.sh 2>&1 | tail -60
+
+      - name: 产物改名与校验
+        if: steps.sign.outputs.real == '0'
+        run: |
+          # 验证包加后缀，防止被当成正式发布件
+          for f in out/aplm-dl-v*.apk; do
+            [ -f "$f" ] || continue
+            mv "$f" "${f%.apk}-ci-unsigned.apk"
+          done
+          ls -la out/*.apk
+          BT=/opt/android-sdk/build-tools/36.0.0
+          $BT/apksigner verify --print-certs out/*-ci-unsigned.apk | head -5
+
+      - name: 上传 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: aplm-dl-apk
+          path: out/aplm-dl-v*.apk
+          if-no-files-found: error
+
+      - name: 失败时贴出 javac 日志
+        if: failure()
+        run: |
+          echo "--- out/javac.log（若有）---"
+          [ -f out/javac.log ] && tail -80 out/javac.log || echo "无 javac 日志（说明失败发生在编译之前）"
