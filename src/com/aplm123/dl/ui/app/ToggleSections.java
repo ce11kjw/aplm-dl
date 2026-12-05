@@ -77,6 +77,8 @@ public final class ToggleSections {
         root.addView(sub);
 
         buildGroups();
+        // 先按当前配置刷一遍：组件自身就是完整的，不依赖调用方记得刷新
+        refresh();
     }
 
     public View root() { return root; }
@@ -89,6 +91,10 @@ public final class ToggleSections {
                 boolean v = false;
                 try { v = Settings.bool(ctx, g.keys.get(i)); } catch (Throwable ignored) { }
                 g.pills.get(i).setChecked(v);
+                // 自绘胶囊没有无障碍语义，TalkBack 读不出"开/关"。
+                // 把状态写进行本身的 contentDescription，整行才是一个可朗读的开关。
+                g.lines.get(i).setContentDescription(
+                        g.names.get(i) + (v ? "，已开启" : "，已关闭"));
                 if (v) on++;
             }
             g.count.setText(on + " / " + g.keys.size());
@@ -140,6 +146,8 @@ public final class ToggleSections {
         final TextView count;
         final TextView arrow;
         final List<String> keys = new ArrayList<>();
+        final List<String> names = new ArrayList<>();
+        final List<View> lines = new ArrayList<>();
         final List<Pill> pills = new ArrayList<>();
 
         boolean open;
@@ -191,6 +199,7 @@ public final class ToggleSections {
             for (String[] row : rows) {
                 final String key = row[0];
                 keys.add(key);
+                names.add(row[2]);
 
                 LinearLayout line = new LinearLayout(ctx);
                 line.setOrientation(LinearLayout.HORIZONTAL);
@@ -202,6 +211,7 @@ public final class ToggleSections {
 
                 final Pill pill = new Pill(ctx);
                 pills.add(pill);
+                lines.add(line);
                 line.addView(pill);
 
                 line.setClickable(true);
@@ -221,8 +231,13 @@ public final class ToggleSections {
                         LinearLayout.LayoutParams.WRAP_CONTENT));
             }
 
-            // 生效时机说明 —— 别让用户以为"开了没用"
-            TextView tip = text("即时生效；首次开启个别净化项需重开 TikTok 才挂上 hook",
+            // 生效时机：核过三个引擎的实现，都是**实时读开关**，不需要重启宿主 ——
+            //   PurifyEngine 在 onGlobalLayout 每一帧读（下一帧布局生效）
+            //   UiEngine 在 Activity.onResume 读（下一次进页面生效）
+            //   SpoofEngine 在每次取值时读（即时）
+            // install 阶段不按开关做任何提前返回，所以不存在"开关关着装了 hook 就再也进不来"。
+            // 这句必须写准：写"需重启"会让用户以为改了没生效。
+            TextView tip = text("即时生效：净化项在下一帧布局应用，全屏类下次进页面生效",
                     10, Palette.TEXT_DIM, false);
             tip.setPadding(0, dp(6), 0, 0);
             body.addView(tip);
