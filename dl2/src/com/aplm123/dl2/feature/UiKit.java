@@ -41,6 +41,11 @@ final class UiKit {
             card.addView(title(ctx, title));
             final Dialog[] box = new Dialog[1];
 
+            // 菜单项收进一个独立容器，再套 ScrollView ——
+            // 「更多」已经 9 项，小屏上定高弹窗会被系统裁掉底部，且裁掉的部分还不能滚。
+            LinearLayout col = new LinearLayout(ctx);
+            col.setOrientation(LinearLayout.VERTICAL);
+
             for (int i = 0; i < items.length; i++) {
                 final int idx = i;
 
@@ -56,9 +61,17 @@ final class UiKit {
                         pick.onPick(idx);
                     }
                 });
-                card.addView(row);
-                if (i < items.length - 1) card.addView(line(ctx));
+                col.addView(row);
+                if (i < items.length - 1) col.addView(line(ctx));
             }
+
+            ScrollView sv = new ScrollView(ctx);
+            sv.addView(col, new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            int est = items.length * dp(ctx, 48) + dp(ctx, 6);
+            int maxH = (int) (ctx.getResources().getDisplayMetrics().heightPixels * 0.6f);
+            card.addView(sv, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Math.min(est, maxH)));
             box[0] = show(ctx, card);
         } catch (Throwable t) {
             toast(ctx, "打不开菜单");
@@ -67,6 +80,17 @@ final class UiKit {
 
     /** 信息卡：按「标签\\t值」渲染成两列，可复制。 */
     static void info(final Context ctx, String title, final String body) {
+        info(ctx, title, body, null, null);
+    }
+
+    /**
+     * 信息卡 + 一个额外动作（★ v2.7.0）。
+     *
+     * 目前只给「视频信息」用：原来的「复制」复制的是整份信息文本，
+     * 粘到下载器里还得手动挑出 URL。多一个按钮直接给无水印直链。
+     */
+    static void info(final Context ctx, String title, final String body,
+                     String extraLabel, final Runnable extra) {
         try {
             LinearLayout card = card(ctx);
             card.addView(title(ctx, title));
