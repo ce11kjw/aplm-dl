@@ -341,21 +341,33 @@ public final class SharePanel implements Feature {
         }
     }
 
-    /** 更多：模块设置 / 插眼 / 插眼列表 / 画质诊断 / 存评论图。 */
+    /** 更多：信息 / 图集 / 插眼 / 列表 / 历史 / 诊断 / 评论图 / 设置 / 落点。 */
     private static void doMore(final Context ctx) {
         final Object aweme = AwemeTracker.last();
         final int pos = Store.getInt(K_ROW_POS, 0);
-        final String[] items = { "视频信息", "模块设置", "视频插眼", "插眼列表", "画质诊断", "存评论图",
-                                 "按钮位置：" + posName(pos) };
+        final String[] items = {
+                "视频信息",
+                "图集全部保存",
+                "视频插眼",
+                "插眼列表",
+                "下载历史",
+                "画质诊断",
+                "存评论图",
+                "模块设置",
+                "按钮位置：" + posName(pos),
+        };
         UiKit.menu(ctx, "墨存", items, new UiKit.Pick() {
             @Override public void onPick(int which) {
                 switch (which) {
                     case 0:
-                        doInfo(ctx);   // 原来占面板一格的「信息」，降到二级菜单
+                        doInfo(ctx);
                         break;
-                    case 1:
-                        if (!ShareExtras.openSettings(ctx)) toast(ctx, "打不开模块 App");
+                    case 1: {
+                        if (aweme == null) { toast(ctx, "还没读到作品"); break; }
+                        int n = ShareExtras.saveAlbum(ctx, aweme);
+                        toast(ctx, n > 0 ? "正在保存 " + n + " 张原图…" : "这条不是图集，或读不到图片");
                         break;
+                    }
                     case 2:
                         if (aweme == null) { toast(ctx, "还没读到作品"); break; }
                         toast(ctx, ShareExtras.pin(aweme) ? "已插眼" : "插眼失败");
@@ -364,18 +376,24 @@ public final class SharePanel implements Feature {
                         UiKit.info(ctx, "插眼列表", ShareExtras.pinsText());
                         break;
                     case 4:
+                        UiKit.info(ctx, "下载历史", HistoryLog.text());
+                        break;
+                    case 5:
                         if (aweme == null) { toast(ctx, "还没读到作品"); break; }
                         UiKit.info(ctx, "画质诊断", ShareExtras.diagnoseText(aweme));
                         break;
-                    case 5: {
+                    case 6: {
                         int c = CommentImages.count();
                         if (c == 0) { toast(ctx, "还没缓存到评论图"); break; }
                         CommentImages.saveAll();
                         toast(ctx, "正在保存 " + c + " 张…");
                         break;
                     }
-                    case 6:
-                        // 当前已注入的那一行不会重排 —— 位置在注入那一刻才被读取
+                    case 7:
+                        if (!ShareExtras.openSettings(ctx)) toast(ctx, "打不开模块 App");
+                        break;
+                    case 8:
+                        // 已注入的那一行不会重排 —— 位置在注入那一刻才被读取
                         Store.setStr(K_ROW_POS, String.valueOf((pos + 1) % 3));
                         toast(ctx, "已切换，下次打开分享面板生效");
                         break;

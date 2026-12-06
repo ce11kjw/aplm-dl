@@ -144,6 +144,8 @@ public final class ShareExtras {
 
         final String realId = awemeId(aweme);
         final String name = videoFileName(aweme, small);
+        final String hAuthor = authorName(aweme);
+        final String hDesc = str(call(aweme, "getDesc"));
 
         new Thread(new Runnable() {
             @Override public void run() {
@@ -198,6 +200,7 @@ public final class ShareExtras {
                     L.i(TAG, "视频已保存 " + name);
                     DownloadProgress.ok(ctx, name, written);
                     if (realId != null && realId.length() > 0) DoneLog.add(realId);
+                    HistoryLog.add(hAuthor, hDesc);
                 } catch (Throwable t) {
                     L.e(TAG, "saveVideo", t);
                     DownloadProgress.fail(ctx, name, String.valueOf(t.getMessage()));
@@ -241,6 +244,60 @@ public final class ShareExtras {
         String safe = safeFileName(b.toString());
         if (safe.length() > 80) safe = safe.substring(0, 80);
         return safe + ".mp4";
+    }
+
+    /**
+     * 图集（多图作品）全部保存到 Pictures/aplm-dl（★ v2.7.0）。
+     *
+     * 地址优先取 displayImageNoWatermark —— 与 ImageWmSwap 用的是同一个字段：
+     * 那个 Feature 已经把宿主三个带水印字段都指到它，这里顺着读就拿到干净地址。
+     * 取不到才回落 displayImage（没被 swap 时至少能存下来）。
+     *
+     * @return 识别到的图片张数（0 = 这不是图集 / 字段读不到）
+     */
+    public static int saveAlbum(final Context ctx, Object aweme) {
+        Object info = field(aweme, "photoModeImageInfo");
+        if (info == null) info = call(aweme, "getPhotoModeImageInfo");
+        if (info == null) return 0;
+
+        Object list = null;
+        for (String g : new String[]{"getImageList", "getPhotoModeImageList"}) {
+            list = call(info, g);
+            if (list instanceof List && !((List<?>) list).isEmpty()) break;
+        }
+        if (!(list instanceof List)) return 0;
+
+        final java.util.ArrayList<Object> models = new java.util.ArrayList<Object>();
+        for (Object it : (List<?>) list) {
+            if (it == null) continue;
+            Object um = field(it, "displayImageNoWatermark");
+            if (um == null) um = call(it, "getDisplayImageNoWatermark");
+            if (um == null) um = field(it, "displayImage");
+            if (um == null) um = call(it, "getDisplayImage");
+            if (um != null) models.add(um);
+        }
+        if (models.isEmpty()) return 0;
+
+        final String base = awemeId(aweme);
+        final String hAuthor = authorName(aweme);
+        final String hDesc = str(call(aweme, "getDesc"));
+        new Thread(new Runnable() {
+            @Override public void run() {
+                int ok = 0;
+                for (int i = 0; i < models.size(); i++) {
+                    try {
+                        String n = (base == null || base.length() == 0 ? "album" : base) + "_" + (i + 1);
+                        ExtraAssets.saveUrlModel(models.get(i), n + ".jpg", n);
+                        ok++;
+                    } catch (Throwable t) {
+                        L.e(TAG, "album " + i, t);
+                    }
+                }
+                L.i(TAG, "图集已保存 " + ok + "/" + models.size());
+                if (ok > 0) HistoryLog.add(hAuthor, hDesc + "（图集 " + ok + "）");
+            }
+        }, "aplm-dl-album").start();
+        return models.size();
     }
 
     /** 无水印直链（供「视频信息」的一键复制用）。 */
