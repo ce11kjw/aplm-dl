@@ -94,16 +94,25 @@ jobs:
           chmod +x dl2/build.sh
           ./dl2/build.sh 2>&1 | tail -50
 
-      - name: 产物改名与校验
-        if: steps.sign.outputs.real == '0'
+      - name: 产物校验（真签名也验，指纹写进日志）
         run: |
-          for f in dl2/out/aplm-dl2-v*.apk; do
-            [ -f "$f" ] || continue
-            mv "$f" "${f%.apk}-ci-unsigned.apk"
-          done
+          # 只在"一次性 keystore"时改名，避免验证包被当正式件分发
+          if [ "${{ steps.sign.outputs.real }}" = "0" ]; then
+            for f in dl2/out/aplm-dl2-v*.apk; do
+              [ -f "$f" ] || continue
+              mv "$f" "${f%.apk}-ci-unsigned.apk"
+            done
+          fi
           ls -la dl2/out/*.apk
-          /opt/android-sdk/build-tools/36.0.0/apksigner verify --print-certs \
-            dl2/out/*-ci-unsigned.apk | head -5
+          # ★ 无论真假签名都打印证书指纹：
+          #   真签名时这是"包能不能覆盖升级已装机版本"的唯一证据，
+          #   以前只有 unsigned 分支才验，等于把最该验的那种漏掉了。
+          BT=/opt/android-sdk/build-tools/36.0.0
+          for f in dl2/out/*.apk; do
+            echo "── $f"
+            $BT/apksigner verify --print-certs "$f" 2>&1 | head -4
+            sha256sum "$f"
+          done
 
       - name: 上传 APK
         uses: actions/upload-artifact@v4

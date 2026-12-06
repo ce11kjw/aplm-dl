@@ -103,17 +103,23 @@ jobs:
           chmod +x build.sh
           ./build.sh 2>&1 | tail -60
 
-      - name: 产物改名与校验
-        if: steps.sign.outputs.real == '0'
+      - name: 产物校验（真签名也验，指纹写进日志）
         run: |
           # 验证包加后缀，防止被当成正式发布件
-          for f in out/aplm-dl-v*.apk; do
-            [ -f "$f" ] || continue
-            mv "$f" "${f%.apk}-ci-unsigned.apk"
-          done
+          if [ "${{ steps.sign.outputs.real }}" = "0" ]; then
+            for f in out/aplm-dl-v*.apk; do
+              [ -f "$f" ] || continue
+              mv "$f" "${f%.apk}-ci-unsigned.apk"
+            done
+          fi
           ls -la out/*.apk
           BT=/opt/android-sdk/build-tools/36.0.0
-          $BT/apksigner verify --print-certs out/*-ci-unsigned.apk | head -5
+          # 真签名时也要打印证书指纹 —— 那是"能否覆盖升级"的唯一证据
+          for f in out/*.apk; do
+            echo "── $f"
+            $BT/apksigner verify --print-certs "$f" 2>&1 | head -4
+            sha256sum "$f"
+          done
 
       - name: 上传 APK
         uses: actions/upload-artifact@v4
