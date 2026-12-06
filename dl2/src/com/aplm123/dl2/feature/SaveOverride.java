@@ -45,7 +45,7 @@ public final class SaveOverride implements Feature {
             java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
 
     @Override public String id() { return "save_override"; }
-    @Override public String title() { return "保存后替换"; }
+    @Override public String title() { return "写盘后覆盖"; }
     @Override public State state() { return state; }
     @Override public String statusText() { return note; }
 

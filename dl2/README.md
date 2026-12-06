@@ -1,6 +1,6 @@
 # 墨存（aplm-dl2）— `com.aplm123.dl2`
 
-TikTok 无水印下载 + 图集 + SIM 地区伪装的 LSPosed 模块。**v2.6.9（versionCode 269）**。
+TikTok 无水印下载 + 图集 + SIM 地区伪装的 LSPosed 模块。**v2.7.2（versionCode 272）**。
 
 这是本仓库里与根目录 v1 并列的**第二代实现**，两者目标相同、架构完全不同，包名也不同
 （`com.aplm123.dl2` vs `com.aplm123.dl`），**可以同时装在手机上互不覆盖**。
@@ -54,14 +54,14 @@ src/com/aplm123/dl2/
 | `VideoClean` | 视频无水印（实证定版） |
 | `WatermarkKiller` | 水印合成器拦截——反编译 TikTok 47.9.3 定位的结果 |
 | `DownloadAddrFix` | 下载地址修正，替换协议对象里的 URL List（47.9.3 反编译实证） |
-| `SaveOverride` | 兜底：带水印的写进相册后，用干净源覆盖同一行 |
+| `SaveOverride` | 写盘后覆盖：宿主把带水印的写进相册后，用干净源替换同一行 |
 | `ImageWmSwap` | 图集（照片）无水印 |
-| `AllowDownload` | 作者关闭「允许保存」时强制放出下载按钮 |
+| `AllowDownload` | 强制显示保存按钮：作者关闭「允许保存」时仍然出现 |
 | `ExtraAssets` | 附带保存视频封面 + 作者头像 |
-| `CommentImages` | 评论区图片缓存 |
-| `PhotoViewer` | 点开评论图时右上角出现「保存评论图」 |
-| `SharePanel` | 原生分享面板注入「存封面 / 存头像 / 下载 / 音乐 / 更多」 |
-| `ShareExtras` | 分享面板动作实现：下载无水印视频 / 音乐 / 信息 / 插眼 / 诊断 / 设置 |
+| `CommentImages` | 评论图缓存（滑过评论时攒下图片地址） |
+| `PhotoViewer` | 评论图保存入口：点开图片时右上角出现「保存评论图」 |
+| `SharePanel` | 原生分享面板注入「存封面 / 存头像 / 下载 / 音乐 / 更多」；长按「下载」选画质 |
+| `ShareExtras` | 分享面板动作实现：下载无水印视频（含进度通知）/ 音乐 / 信息 / 插眼 / 诊断 / 设置 |
 | `Purify` | 页面净化：按资源 id 隐藏指定 UI |
 | `SimRegion` | SIM / 地区伪装 |
 | `RegionPresets` | 地区预设（与 SIM 伪装配套） |
@@ -69,6 +69,7 @@ src/com/aplm123/dl2/
 | `NetCapture` | 抓 TikTok 请求的 CDN 地址 |
 | `UiKit` | 模块自己的二级弹窗（深色玻璃卡） |
 | `Icons` | 分享面板矢量图标，Canvas 直绘不走资源 |
+| `Compat`（core） | 宿主版本适配判定：实机验证过的版本数组，独立 App 的宿主卡据此标绿/红 |
 
 ## 构建
 
@@ -81,7 +82,7 @@ cd dl2
 #   STORE_PASS=…
 #   KEY_ALIAS=…
 #   KEY_PASS=…
-./build.sh          # 产物 out/aplm-dl2-v2.6.9.apk
+./build.sh          # 产物 out/aplm-dl2-v2.7.2.apk
 ```
 
 `build.sh` 里 SDK 路径写死 `/opt/android-sdk`（与根目录的 v1 一致）。
@@ -89,6 +90,26 @@ CI 上需要先 `ln -sfn $ANDROID_SDK_ROOT /opt/android-sdk`。
 
 ⚠️ **签名材料绝不入库**：`keystore/`、`*.jks`、`signing.properties` 都在根 `.gitignore` 里。
 丢了就无法给已装机的版本出兼容更新，只能让用户卸载重装——务必离线另存一份。
+
+## 宿主版本适配判定
+
+模块每处 hook 都吃宿主的**混淆名与资源 id**（`X/1Xez`、`qbw/wqm`），
+宿主一升级整批换掉，hook 静默失效 —— 界面上只表现为"按钮还在、点了没反应"。
+所以 `core/Compat.java` 维护一个明确的适配版本数组：
+
+```java
+private static final String[] SUPPORTED = {
+        "47.9.3",   // 反编译依据（2024709030）
+        "47.7.3",   // 真机验证
+        "47.0.3",   // 早期真机
+};
+```
+
+独立 App 的「宿主」卡里，每个宿主右侧显示 `v<版本>` + `已适配`/`未适配`，
+绿色=命中数组、红色=不在其中；卡片底部列出适配范围。
+
+**只有真机跑过主要功能才准进数组** —— 光"看起来能用"不算，
+净化项挂掉两个是不报错的，等发现广告回来才知道。
 
 ## 已知
 

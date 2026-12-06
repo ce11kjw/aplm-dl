@@ -41,7 +41,7 @@ public final class AllowDownload implements Feature {
     public static volatile String lastRaw = "-";
 
     @Override public String id() { return "allow_download"; }
-    @Override public String title() { return "强制允许下载"; }
+    @Override public String title() { return "强制显示保存按钮"; }
     @Override public State state() { return state; }
     @Override public String statusText() { return note; }
 

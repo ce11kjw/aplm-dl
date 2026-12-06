@@ -38,15 +38,39 @@ public final class Compat {
 
     private Compat() {}
 
-    /** 宿主版本名（versionName）。注入进程里 getPackageName() 返回的就是宿主包名。 */
-    public static String hostVersion(Context ctx) {
+    /**
+     * 读指定包的版本名（versionName）。
+     *
+     * ⚠️ 两个进程的语义不同，别混用：
+     *   · 注入在宿主进程里 → 传 ctx.getPackageName()（就是宿主自己）
+     *   · 独立 App 进程里 → 必须传宿主的**字面包名**，因为 getPackageName()
+     *     返回的是模块自己（com.aplm123.dl2）
+     * App 侧能读到宿主，靠的是 AndroidManifest 里那段 <queries>；缺了它
+     * Android 11+ 会直接抛 NameNotFoundException。
+     */
+    public static String versionOf(Context ctx, String pkg) {
+        if (ctx == null || pkg == null) return null;
         try {
-            android.content.pm.PackageInfo pi = ctx.getPackageManager()
-                    .getPackageInfo(ctx.getPackageName(), 0);
+            android.content.pm.PackageInfo pi = ctx.getPackageManager().getPackageInfo(pkg, 0);
             return pi == null ? null : pi.versionName;
         } catch (Throwable t) {
             return null;
         }
+    }
+
+    public static int versionCodeOf(Context ctx, String pkg) {
+        if (ctx == null || pkg == null) return 0;
+        try {
+            android.content.pm.PackageInfo pi = ctx.getPackageManager().getPackageInfo(pkg, 0);
+            return pi == null ? 0 : pi.versionCode;
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    /** 宿主版本名。只应在**注入进程**里调用（见 versionOf 的说明）。 */
+    public static String hostVersion(Context ctx) {
+        return ctx == null ? null : versionOf(ctx, ctx.getPackageName());
     }
 
     /** 宿主 versionCode，仅用于诊断显示。 */
@@ -67,6 +91,12 @@ public final class Compat {
             if (s.equals(v)) return true;
         }
         return false;
+    }
+
+    public static int stateOf(Context ctx, String pkg) {
+        String v = versionOf(ctx, pkg);
+        if (v == null || v.length() == 0) return STATE_UNKNOWN;
+        return adapted(v) ? STATE_ADAPTED : STATE_NOT_ADAPTED;
     }
 
     public static int state(Context ctx) {

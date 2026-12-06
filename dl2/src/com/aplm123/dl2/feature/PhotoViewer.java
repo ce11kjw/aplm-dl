@@ -51,7 +51,7 @@ public final class PhotoViewer implements Feature {
     private volatile static String note = "未安装";
 
     @Override public String id() { return "photo_viewer"; }
-    @Override public String title() { return "评论图片保存"; }
+    @Override public String title() { return "评论图保存入口"; }
     @Override public State state() { return state; }
     @Override public String statusText() { return note; }
 

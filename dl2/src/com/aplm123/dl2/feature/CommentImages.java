@@ -40,7 +40,7 @@ public final class CommentImages implements Feature {
     public static volatile int seen;
 
     @Override public String id() { return "comment_images"; }
-    @Override public String title() { return "评论图片"; }
+    @Override public String title() { return "评论图缓存"; }
     @Override public State state() { return state; }
     @Override public String statusText() { return note; }
 

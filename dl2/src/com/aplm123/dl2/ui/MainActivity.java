@@ -21,6 +21,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.aplm123.dl2.core.Compat;
 import com.aplm123.dl2.core.Store;
 import com.aplm123.dl2.feature.RegionPresets;
 
@@ -51,6 +52,8 @@ public final class MainActivity extends Activity {
     private static final int ACCENT      = 0xfffe2c55;
     private static final int CYAN        = 0xff25f4ee;
     private static final int GREEN       = 0xff3ddc84;
+    /** 未适配的红色：深色底上用偏亮的红，0xffe5484d 在这个底上偏暗。 */
+    private static final int BAD         = 0xfff87171;
     private static final int TRACK_OFF   = 0xff2c3140;
     private static final int THUMB_OFF   = 0xff7a8497;
     private static final int LINE        = 0x1affffff;
@@ -202,8 +205,8 @@ public final class MainActivity extends Activity {
     private void buildFeatures() {
         LinearLayout card = card();
         card.addView(caption("功能"));
-        card.addView(switchRow("存", 0xffff6b8a, "强制保存按钮",
-                "作者关闭下载时，面板里也能保存", Store.K_SAVE_BUTTON, true));
+        card.addView(switchRow("存", 0xffff6b8a, "强制显示保存按钮",
+                "作者关闭下载时，原生保存按钮仍然出现", Store.K_SAVE_BUTTON, true));
         card.addView(divider());
         card.addView(switchRow("图", 0xff7c8cff, "图集无水印",
                 "多图作品保存时去掉水印", Store.K_ALBUM_CLEAN, true));
@@ -435,6 +438,15 @@ public final class MainActivity extends Activity {
         card.addView(hostRow(HOST_A, "TikTok 国际版"));
         card.addView(divider());
         card.addView(hostRow(HOST_B, "TikTok 备用包"));
+
+        // 脚注：把适配范围写出来，用户看到红色就知道该退到哪个版本
+        TextView foot = new TextView(this);
+        foot.setText("适配版本 " + Compat.supportedList());
+        foot.setTextSize(10);
+        foot.setTextColor(FAINT);
+        foot.setPadding(0, dp(10), 0, dp(2));
+        card.addView(foot);
+
         root.addView(card);
     }
 
@@ -472,17 +484,46 @@ public final class MainActivity extends Activity {
         row.addView(col, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView badge = new TextView(this);
-        badge.setText(on ? ("v" + ver) : "未安装");
-        badge.setTextSize(10);
-        badge.setTextColor(on ? CYAN : FAINT);
-        badge.setGravity(Gravity.CENTER);
-        badge.setPadding(dp(8), dp(3), dp(8), dp(3));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(100));
-        bg.setColor(on ? 0x1A25f4ee : 0x14202836);
-        badge.setBackground(bg);
-        row.addView(badge);
+        // ★ v2.7.1：右侧从「只有版本号」改成「版本号 + 适配状态」两行。
+        // 这就是用户要的判据：绿 = 在适配数组里，红 = 不在。
+        // 为什么值得占两行：hook 吃的是宿主混淆名，版本一变整批失效，
+        // 但界面上只表现为"按钮还在、点了没反应"，颜色是最快的一眼判断。
+        LinearLayout right = new LinearLayout(this);
+        right.setOrientation(LinearLayout.VERTICAL);
+        right.setGravity(Gravity.END);
+
+        if (on) {
+            boolean ok = Compat.adapted(ver);
+            int color = ok ? GREEN : BAD;
+            TextView badge = new TextView(this);
+            badge.setText("v" + ver);
+            badge.setTextColor(color);
+            badge.setTextSize(12);
+            badge.setTypeface(Typeface.DEFAULT_BOLD);
+            badge.setGravity(Gravity.END);
+            right.addView(badge);
+
+            TextView st = new TextView(this);
+            st.setText(ok ? "已适配" : "未适配");
+            st.setTextColor(color);
+            st.setTextSize(10);
+            st.setGravity(Gravity.END);
+            st.setPadding(0, dp(2), 0, 0);
+            right.addView(st);
+        } else {
+            TextView badge = new TextView(this);
+            badge.setText("未安装");
+            badge.setTextSize(10);
+            badge.setTextColor(FAINT);
+            badge.setGravity(Gravity.CENTER);
+            badge.setPadding(dp(8), dp(3), dp(8), dp(3));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setCornerRadius(dp(100));
+            bg.setColor(0x14202836);
+            badge.setBackground(bg);
+            right.addView(badge);
+        }
+        row.addView(right);
         return row;
     }
 
