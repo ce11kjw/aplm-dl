@@ -117,6 +117,17 @@ final class UiKit {
             bar.setPadding(0, dp(ctx, 12), 0, 0);
 
             final Dialog[] box = new Dialog[1];
+            if (extraLabel != null && extraLabel.length() > 0 && extra != null) {
+                TextView ex = btn(ctx, extraLabel, false);
+                ex.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        if (box[0] != null) box[0].dismiss();
+                        try { extra.run(); } catch (Throwable ignored) { }
+                    }
+                });
+                bar.addView(ex);
+                bar.addView(space(ctx, 8));
+            }
             TextView copy = btn(ctx, "复制", true);
             copy.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {

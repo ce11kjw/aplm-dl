@@ -130,13 +130,20 @@ public final class ShareExtras {
      * 失败时把 pending 行删掉 —— 否则相册里会留一个打不开的占位。
      */
     public static boolean saveVideo(final Context ctx, final Object aweme) {
-        final Object um = videoUrlModel(aweme);
+        return saveVideo(ctx, aweme, false);
+    }
+
+    /**
+     * @param small true = 省流档（playAddrLowbr），false = 原画（无水印地址优先）
+     */
+    public static boolean saveVideo(final Context ctx, final Object aweme, final boolean small) {
+        final Object um = videoUrlModel(aweme, small);
         if (um == null) return false;
         final String url = firstUrl(um);
         if (url == null) return false;
 
         final String realId = awemeId(aweme);
-        final String name = videoFileName(aweme);
+        final String name = videoFileName(aweme, small);
 
         new Thread(new Runnable() {
             @Override public void run() {
@@ -215,7 +222,7 @@ public final class ShareExtras {
      * 取作者名与文案前缀，再交给 safeFileName 清掉 `/ : * ? " < > |` 和空格。
      * 总长夹到 80 字符：某些文件系统/相册对超长名会直接存失败。
      */
-    private static String videoFileName(Object aweme) {
+    private static String videoFileName(Object aweme, boolean small) {
         StringBuilder b = new StringBuilder();
         String author = authorName(aweme);
         if (author != null && author.length() > 0 && !"-".equals(author)) {
@@ -230,9 +237,16 @@ public final class ShareExtras {
         if (b.length() == 0) b.append("aplm_");
         b.append(new java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US)
                 .format(new java.util.Date()));
+        if (small) b.append("_low");   // 同一条两档都存时，文件名能分清
         String safe = safeFileName(b.toString());
         if (safe.length() > 80) safe = safe.substring(0, 80);
         return safe + ".mp4";
+    }
+
+    /** 无水印直链（供「视频信息」的一键复制用）。 */
+    static String videoDirectUrl(Object aweme) {
+        Object um = videoUrlModel(aweme);
+        return um == null ? null : firstUrl(um);
     }
 
     /** 作品 ID。去重、插眼、历史都要它，抽出来避免三处各写一遍反射。 */
@@ -242,8 +256,19 @@ public final class ShareExtras {
 
     /** 无水印地址优先，回落 playAddr —— TikTok 的 playAddr 本身不带水印。 */
     private static Object videoUrlModel(Object aweme) {
+        return videoUrlModel(aweme, false);
+    }
+
+    private static Object videoUrlModel(Object aweme, boolean small) {
         Object video = call(aweme, "getVideo");
         if (video == null) return null;
+        if (small) {
+            // 省流档：playAddrLowbr 是宿主自己的低码率那一路。
+            // 取不到就退回原画流程 —— "省流"失败成"下载失败"更糟。
+            Object low = field(video, "playAddrLowbr");
+            if (low == null) low = call(video, "getPlayAddrLowbr");
+            if (low != null) return low;
+        }
         Object um = field(video, "downloadNoWatermarkAddr");
         if (um == null) um = call(video, "getDownloadNoWatermarkAddr");
         if (um == null) um = field(video, "playAddr");

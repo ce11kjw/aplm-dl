@@ -14,6 +14,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import com.aplm123.dl2.core.Feature;
+import com.aplm123.dl2.core.Store;
 import com.aplm123.dl2.core.L;
 
 import java.util.HashSet;
@@ -40,6 +41,8 @@ import de.robv.android.xposed.XposedHelpers;
 public final class SharePanel implements Feature {
 
     private static final String TAG = "share";
+    /** 落点配置：0 跟随末尾 / 1 钉在尾部按钮之前 / 2 最顶部（★ v2.7.0）。 */
+    private static final String K_ROW_POS = "row_pos";
     private static final String MARK = "aplm-dl2-share-row";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
@@ -184,9 +187,25 @@ public final class SharePanel implements Feature {
             // ★ v2.6.9：这一格原本是「信息」（低频），换成「下载」（最高频）。
             // 不新增第 6 格 —— 360dp 屏上 6 × 52dp 圆圈会贴死；
             // 而「信息」降级进「更多」，那里本来就是低频动作的集合。
-            row.addView(nativeItem(ctx, Icons.DOWNLOAD, "\u4e0b\u8f7d", new View.OnClickListener() {
+            View dl = nativeItem(ctx, Icons.DOWNLOAD, "\u4e0b\u8f7d", new View.OnClickListener() {
                 @Override public void onClick(View v) { doVideo(v.getContext()); }
-            }));
+            });
+            // 长按选画质：面板一格放不下两档，长按是唯一不占位置的入口
+            dl.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override public boolean onLongClick(final View v) {
+                    final Object aweme = AwemeTracker.last();
+                    if (aweme == null) { toast(v.getContext(), "还没读到作品，滑动一下再试"); return true; }
+                    UiKit.menu(v.getContext(), "下载画质",
+                            new String[]{"原画（无水印）", "省流（低码率）"}, new UiKit.Pick() {
+                        @Override public void onPick(int which) {
+                            boolean ok = ShareExtras.saveVideo(v.getContext(), aweme, which == 1);
+                            toast(v.getContext(), ok ? "已开始下载，进度见通知栏" : "没找到视频地址");
+                        }
+                    });
+                    return true;
+                }
+            });
+            row.addView(dl);
             row.addView(nativeItem(ctx, Icons.MORE, "\u66f4\u591a", new View.OnClickListener() {
                 @Override public void onClick(View v) { doMore(v.getContext()); }
             }));
@@ -295,17 +314,39 @@ public final class SharePanel implements Feature {
         L.i(TAG, "下载视频 " + (ok ? "已触发" : "失败"));
     }
 
-    /** 作品信息卡。 */
+    /** 作品信息卡。带一键复制无水印直链（★ v2.7.0）。 */
     private static void doInfo(final Context ctx) {
         final Object aweme = AwemeTracker.last();
         if (aweme == null) { toast(ctx, "还没读到作品，滑动一下再试"); return; }
-        UiKit.info(ctx, "视频信息", ShareExtras.infoText(aweme));
+        final String direct = ShareExtras.videoDirectUrl(aweme);
+        if (direct == null) {
+            UiKit.info(ctx, "视频信息", ShareExtras.infoText(aweme));
+            return;
+        }
+        UiKit.info(ctx, "视频信息", ShareExtras.infoText(aweme), "复制直链", new Runnable() {
+            @Override public void run() { copyText(ctx, direct, "无水印直链已复制"); }
+        });
+    }
+
+    /** 复制到剪贴板。UiKit 里那份是私有的，这里只要一行。 */
+    private static void copyText(Context ctx, String text, String msg) {
+        try {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                    ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm == null) return;
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("墨存", text));
+            toast(ctx, msg);
+        } catch (Throwable t) {
+            toast(ctx, "复制失败");
+        }
     }
 
     /** 更多：模块设置 / 插眼 / 插眼列表 / 画质诊断 / 存评论图。 */
     private static void doMore(final Context ctx) {
         final Object aweme = AwemeTracker.last();
-        final String[] items = { "视频信息", "模块设置", "视频插眼", "插眼列表", "画质诊断", "存评论图" };
+        final int pos = Store.getInt(K_ROW_POS, 0);
+        final String[] items = { "视频信息", "模块设置", "视频插眼", "插眼列表", "画质诊断", "存评论图",
+                                 "按钮位置：" + posName(pos) };
         UiKit.menu(ctx, "墨存", items, new UiKit.Pick() {
             @Override public void onPick(int which) {
                 switch (which) {
@@ -333,10 +374,21 @@ public final class SharePanel implements Feature {
                         toast(ctx, "正在保存 " + c + " 张…");
                         break;
                     }
+                    case 6:
+                        // 当前已注入的那一行不会重排 —— 位置在注入那一刻才被读取
+                        Store.setStr(K_ROW_POS, String.valueOf((pos + 1) % 3));
+                        toast(ctx, "已切换，下次打开分享面板生效");
+                        break;
                     default: break;
                 }
             }
         });
+    }
+
+    private static String posName(int p) {
+        if (p == 1) return "钉在底部按钮之上";
+        if (p == 2) return "插到最顶部";
+        return "跟随最后一行";
     }
 
     private static int dp(Context ctx, int v) {
@@ -353,15 +405,21 @@ public final class SharePanel implements Feature {
             if (group instanceof LinearLayout) {
                 LinearLayout ll = (LinearLayout) group;
                 if (ll.getOrientation() == LinearLayout.VERTICAL) {
-                    ll.addView(row, new LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    // 落点可配（★ v2.7.0）：面板底部常驻"取消/举报"，插在它们下面会很怪
+                    int pos = Store.getInt(K_ROW_POS, 0);
+                    int n = ll.getChildCount();
+                    if (pos == 2) ll.addView(row, 0, lp);
+                    else if (pos == 1 && n > 1) ll.addView(row, n - 1, lp);
+                    else ll.addView(row, lp);
                     return true;
                 }
                 return false;
             }
             FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            flp.gravity = Gravity.BOTTOM;
+            flp.gravity = Store.getInt(K_ROW_POS, 0) == 2 ? Gravity.TOP : Gravity.BOTTOM;
             group.addView(row, flp);
             return true;
         } catch (Throwable t) {
