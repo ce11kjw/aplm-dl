@@ -1,6 +1,6 @@
 # 墨存（aplm-dl2）— `com.aplm123.dl2`
 
-TikTok 无水印下载 + 图集 + SIM 地区伪装的 LSPosed 模块。**v2.6.8（versionCode 268）**。
+TikTok 无水印下载 + 图集 + SIM 地区伪装的 LSPosed 模块。**v2.6.9（versionCode 269）**。
 
 这是本仓库里与根目录 v1 并列的**第二代实现**，两者目标相同、架构完全不同，包名也不同
 （`com.aplm123.dl2` vs `com.aplm123.dl`），**可以同时装在手机上互不覆盖**。
@@ -60,8 +60,8 @@ src/com/aplm123/dl2/
 | `ExtraAssets` | 附带保存视频封面 + 作者头像 |
 | `CommentImages` | 评论区图片缓存 |
 | `PhotoViewer` | 点开评论图时右上角出现「保存评论图」 |
-| `SharePanel` | 原生分享面板注入「存封面 / 存头像」 |
-| `ShareExtras` | 分享面板扩展动作（音乐 / 信息 / 插眼 / 诊断 / 模块设置） |
+| `SharePanel` | 原生分享面板注入「存封面 / 存头像 / 下载 / 音乐 / 更多」 |
+| `ShareExtras` | 分享面板动作实现：下载无水印视频 / 音乐 / 信息 / 插眼 / 诊断 / 设置 |
 | `Purify` | 页面净化：按资源 id 隐藏指定 UI |
 | `SimRegion` | SIM / 地区伪装 |
 | `RegionPresets` | 地区预设（与 SIM 伪装配套） |
@@ -81,7 +81,7 @@ cd dl2
 #   STORE_PASS=…
 #   KEY_ALIAS=…
 #   KEY_PASS=…
-./build.sh          # 产物 out/aplm-dl2-v2.6.8.apk
+./build.sh          # 产物 out/aplm-dl2-v2.6.9.apk
 ```
 
 `build.sh` 里 SDK 路径写死 `/opt/android-sdk`（与根目录的 v1 一致）。
