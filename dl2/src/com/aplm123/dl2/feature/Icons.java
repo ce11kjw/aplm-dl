@@ -23,11 +23,13 @@ final class Icons {
     static final int MUSIC = 2;
     static final int INFO = 3;
     static final int MORE = 4;
+    /** ★ v2.6.9：分享面板的「下载」—— 与 INFO 换位，信息降级进「更多」。 */
+    static final int DOWNLOAD = 5;
 
     private static final int SIZE_DP = 24;
     private static final int INK = 0xff161823;
 
-    private static final Drawable[] CACHE = new Drawable[5];
+    private static final Drawable[] CACHE = new Drawable[6];
 
     private Icons() { }
 
@@ -54,8 +56,9 @@ final class Icons {
             case COVER:  drawCover(c, p); break;
             case AVATAR: drawAvatar(c, p); break;
             case MUSIC:  drawMusic(c, p); break;
-            case INFO:   drawInfo(c, p); break;
-            default:     drawMore(c, p); break;
+            case INFO:     drawInfo(c, p); break;
+            case DOWNLOAD: drawDownload(c, p); break;
+            default:       drawMore(c, p); break;
         }
 
         d = new BitmapDrawable(ctx.getResources(), bmp);
@@ -102,6 +105,14 @@ final class Icons {
         dot.setStrokeCap(Paint.Cap.ROUND);
         dot.setStrokeWidth(2f);
         c.drawPoint(12f, 7.9f, dot);
+    }
+
+    /** 下载：向下的箭头 + 底座横线。与其它图标同为 24 单位、1.7 描边。 */
+    private static void drawDownload(Canvas c, Paint p) {
+        c.drawLine(12f, 4.2f, 12f, 15.2f, p);          // 竖干
+        c.drawLine(8.2f, 11.4f, 12f, 15.4f, p);        // 左撇
+        c.drawLine(15.8f, 11.4f, 12f, 15.4f, p);       // 右撇
+        c.drawLine(7f, 19.4f, 17f, 19.4f, p);          // 底座
     }
 
     private static void drawMore(Canvas c, Paint p) {

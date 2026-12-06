@@ -117,6 +117,98 @@ public final class ShareExtras {
         return true;
     }
 
+    /**
+     * 下载无水印视频到 Movies/aplm-dl（★ v2.6.9 新增）。
+     *
+     * ===== 为什么这次能成，而 v2.3.9 那个「下载视频」按钮不能 =====
+     * 那次借的是宿主自己的下载器，输出落在
+     * `Android/data/<包名>/files/share/out/null.mp4` —— 私有目录 + 空文件名，
+     * 相册里当然找不到，用户看到的就是"点了没反应"（2026-11-30 据此要求删掉）。
+     *
+     * 这里跟 saveMusic 走同一条**已验证**的路：自己 HttpURLConnection 拉字节，
+     * insert 进 MediaStore 的 Video 表 + RELATIVE_PATH，落点是真·相册目录。
+     * 失败时把 pending 行删掉 —— 否则相册里会留一个打不开的占位。
+     */
+    public static boolean saveVideo(Context ctx, final Object aweme) {
+        final Object um = videoUrlModel(aweme);
+        if (um == null) return false;
+        final String url = firstUrl(um);
+        if (url == null) return false;
+
+        String id = safeFileName(str(call(aweme, "getAwemeId", "getAid")));
+        final String name = (id == null || id.length() == 0)
+                ? "aplm_" + System.currentTimeMillis() + ".mp4"
+                : "aplm_" + id + ".mp4";
+
+        new Thread(new Runnable() {
+            @Override public void run() {
+                InputStream in = null;
+                Uri uri = null;
+                try {
+                    java.net.HttpURLConnection c = (java.net.HttpURLConnection)
+                            new java.net.URL(url).openConnection();
+                    c.setConnectTimeout(15000);
+                    c.setReadTimeout(120000);
+                    c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) TikTok");
+                    c.connect();
+                    if (c.getResponseCode() != 200) {
+                        L.e(TAG, "saveVideo HTTP " + c.getResponseCode());
+                        return;
+                    }
+                    in = c.getInputStream();
+
+                    Context app = CtxHolder.get();
+                    if (app == null) return;
+
+                    ContentValues cv = new ContentValues();
+                    cv.put(MediaStore.Video.Media.DISPLAY_NAME, name);
+                    cv.put(MediaStore.Video.Media.MIME_TYPE, "video/mp4");
+                    cv.put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/aplm-dl");
+                    if (Build.VERSION.SDK_INT >= 29) cv.put(MediaStore.Video.Media.IS_PENDING, 1);
+
+                    uri = app.getContentResolver().insert(
+                            MediaStore.Video.Media.EXTERNAL_CONTENT_URI, cv);
+                    if (uri == null) return;
+                    OutputStream os = app.getContentResolver().openOutputStream(uri);
+                    if (os == null) return;
+                    byte[] buf = new byte[64 * 1024];
+                    int n;
+                    while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+                    os.flush();
+                    os.close();
+                    if (Build.VERSION.SDK_INT >= 29) {
+                        ContentValues done = new ContentValues();
+                        done.put(MediaStore.Video.Media.IS_PENDING, 0);
+                        app.getContentResolver().update(uri, done, null, null);
+                    }
+                    L.i(TAG, "视频已保存 " + name);
+                } catch (Throwable t) {
+                    L.e(TAG, "saveVideo", t);
+                    try {
+                        if (uri != null) {
+                            Context app = CtxHolder.get();
+                            if (app != null) app.getContentResolver().delete(uri, null, null);
+                        }
+                    } catch (Throwable ignored) { }
+                } finally {
+                    try { if (in != null) in.close(); } catch (Throwable ignored) { }
+                }
+            }
+        }, "aplm-dl-video").start();
+        return true;
+    }
+
+    /** 无水印地址优先，回落 playAddr —— TikTok 的 playAddr 本身不带水印。 */
+    private static Object videoUrlModel(Object aweme) {
+        Object video = call(aweme, "getVideo");
+        if (video == null) return null;
+        Object um = field(video, "downloadNoWatermarkAddr");
+        if (um == null) um = call(video, "getDownloadNoWatermarkAddr");
+        if (um == null) um = field(video, "playAddr");
+        if (um == null) um = call(video, "getPlayAddr");
+        return um;
+    }
+
     // ───────── 视频信息 / 画质诊断 ─────────
 
     public static String infoText(Object aweme) {

@@ -181,8 +181,11 @@ public final class SharePanel implements Feature {
             row.addView(nativeItem(ctx, Icons.MUSIC, "\u97f3\u4e50", new View.OnClickListener() {
                 @Override public void onClick(View v) { doMusic(v.getContext()); }
             }));
-            row.addView(nativeItem(ctx, Icons.INFO, "\u4fe1\u606f", new View.OnClickListener() {
-                @Override public void onClick(View v) { doInfo(v.getContext()); }
+            // ★ v2.6.9：这一格原本是「信息」（低频），换成「下载」（最高频）。
+            // 不新增第 6 格 —— 360dp 屏上 6 × 52dp 圆圈会贴死；
+            // 而「信息」降级进「更多」，那里本来就是低频动作的集合。
+            row.addView(nativeItem(ctx, Icons.DOWNLOAD, "\u4e0b\u8f7d", new View.OnClickListener() {
+                @Override public void onClick(View v) { doVideo(v.getContext()); }
             }));
             row.addView(nativeItem(ctx, Icons.MORE, "\u66f4\u591a", new View.OnClickListener() {
                 @Override public void onClick(View v) { doMore(v.getContext()); }
@@ -263,6 +266,15 @@ public final class SharePanel implements Feature {
         L.i(TAG, "下载音乐 " + (ok ? "已触发" : "失败"));
     }
 
+    /** 下载无水印视频（★ v2.6.9）。走 ShareExtras.saveVideo 的 MediaStore 路径。 */
+    private static void doVideo(Context ctx) {
+        Object aweme = AwemeTracker.last();
+        if (aweme == null) { toast(ctx, "还没读到作品，滑动一下再试"); return; }
+        boolean ok = ShareExtras.saveVideo(ctx, aweme);
+        toast(ctx, ok ? "开始下载无水印视频…" : "没找到视频地址");
+        L.i(TAG, "下载视频 " + (ok ? "已触发" : "失败"));
+    }
+
     /** 作品信息卡。 */
     private static void doInfo(final Context ctx) {
         final Object aweme = AwemeTracker.last();
@@ -273,25 +285,28 @@ public final class SharePanel implements Feature {
     /** 更多：模块设置 / 插眼 / 插眼列表 / 画质诊断 / 存评论图。 */
     private static void doMore(final Context ctx) {
         final Object aweme = AwemeTracker.last();
-        final String[] items = { "模块设置", "视频插眼", "插眼列表", "画质诊断", "存评论图" };
+        final String[] items = { "视频信息", "模块设置", "视频插眼", "插眼列表", "画质诊断", "存评论图" };
         UiKit.menu(ctx, "墨存", items, new UiKit.Pick() {
             @Override public void onPick(int which) {
                 switch (which) {
                     case 0:
-                        if (!ShareExtras.openSettings(ctx)) toast(ctx, "打不开模块 App");
+                        doInfo(ctx);   // 原来占面板一格的「信息」，降到二级菜单
                         break;
                     case 1:
+                        if (!ShareExtras.openSettings(ctx)) toast(ctx, "打不开模块 App");
+                        break;
+                    case 2:
                         if (aweme == null) { toast(ctx, "还没读到作品"); break; }
                         toast(ctx, ShareExtras.pin(aweme) ? "已插眼" : "插眼失败");
                         break;
-                    case 2:
+                    case 3:
                         UiKit.info(ctx, "插眼列表", ShareExtras.pinsText());
                         break;
-                    case 3:
+                    case 4:
                         if (aweme == null) { toast(ctx, "还没读到作品"); break; }
                         UiKit.info(ctx, "画质诊断", ShareExtras.diagnoseText(aweme));
                         break;
-                    case 4: {
+                    case 5: {
                         int c = CommentImages.count();
                         if (c == 0) { toast(ctx, "还没缓存到评论图"); break; }
                         CommentImages.saveAll();
