@@ -70,13 +70,13 @@ public final class ImageWmSwap implements Feature {
                 return false;
             }
             state = State.OK;
-            note = "已挂 " + hooked + " 个图集 getter";
+            note = "图集 getter 已挂 " + hooked + " 个";
             L.i(TAG, note);
             return true;
         } catch (Throwable t) {
             state = State.FAILED;
             note = "安装失败: " + t.getClass().getSimpleName();
-            L.e(TAG, "install", t);
+            L.e(TAG, "安装失败", t);
             return false;
         }
     }

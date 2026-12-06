@@ -6,19 +6,43 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * ★★ v2 日志：**必须在没有 Xposed 的环境下也能工作**。
+ * ★★ v2 日志门面：**必须在没有 Xposed 的环境下也能工作**。
  *
  * ===== 踩过的坑（第一次启动就崩）=====
  * 原来无条件调 XposedBridge.log(...)，结果在 App 进程里抛：
  *   NoClassDefFoundError: de.robv.android.xposed.XposedBridge
  * 因为 XposedBridge 只存在于**被注入的进程**里，模块自己的 App
  * 进程没有这个类。
- *
  * ⇒ 用反射探测一次，之后走 if 分支，零开销。
+ *
+ * ===== 统一格式（★ v2.7.3 收敛）=====
+ *
+ *   [I] aplm-dl2/share: 已注入 3 次
+ *   [W] aplm-dl2/allowdl: ConvertHelper 挂载失败 | NoSuchMethodException: no such method
+ *   [E] aplm-dl2/store: 配置落盘失败 | IOException: EACCES
+ *   （落盘时行首再加 HH:mm:ss.SSS）
+ *
+ * 三条约定，都是为了"按级别一次筛全"和"不丢信息"：
+ *
+ * ① **级别标记一律前置**。原来 i 不带标记、w/e 的 [W]/[E] 夹在模块名后面 ——
+ *    同一份日志里三个级别占三个位置，`grep '\[E\]'` 筛不全。
+ *    现在 [I]/[W]/[E]/[V] 固定在行首，一个正则就能按级别切出来。
+ *
+ * ② **模块名保持在级别之后**（aplm-dl2/&lt;ch&gt;）。老日志里 grep
+ *    `aplm-dl2/share` 的习惯不用改 —— 它仍是连续的一段。
+ *
+ * ③ **异常一律走尾部 ` | 类型: 消息`，不拼进正文**。原来写成
+ *    `"xxx 失败: " + t`，正文长度随异常变化、类型位置不固定，堆栈还丢；
+ *    现在类型固定在同一列，且 e/w 落盘时会各附一段堆栈（logcat 与
+ *    XposedBridge 仍只输出单行，避免刷屏）。
+ *
+ * 级别语义**没有变**：i=流程信息、w=可恢复/降级、e=功能失效、v=需显式开启、
+ * r=同一 key 每秒一条的限流版 info。
  */
 public final class L {
 
     private static final String PREFIX = "aplm-dl2/";
+    private static final String LOG_TAG = "aplm-dl2";
     private static final Map<String, Boolean> VERBOSE = new ConcurrentHashMap<>();
     private static final Map<String, Long> LAST = new ConcurrentHashMap<>();
 
@@ -44,41 +68,99 @@ public final class L {
     public static boolean hasXposed() { return HAS_XP; }
 
     private static void out(String s) {
+        // ★ 必须先落盘再分发：XposedBridge 分支是 return 提前退出的，
+        //   放在它后面会导致注入环境完全不留文件（v1 就是靠这个文件排障的）。
         toFile(s);
         if (HAS_XP) {
             try { XP_LOG.invoke(null, s); return; } catch (Throwable ignored) { }
         }
         // 不在注入环境（模块 App 自己的进程）→ 写 logcat
-        Log.i("aplm-dl2", s);
+        Log.i(LOG_TAG, s);
     }
 
+    // ───────── 对外五级 ─────────
+
     public static void i(String ch, String msg) {
-        out(PREFIX + ch + ": " + msg);
+        out(line("I", ch, msg, null));
     }
 
     public static void w(String ch, String msg) {
-        out(PREFIX + ch + " [W]: " + msg);
+        out(line("W", ch, msg, null));
+    }
+
+    /** 带异常对象的 warning：正文不放异常，类型与描述统一落在尾部。 */
+    public static void w(String ch, String msg, Throwable t) {
+        out(line("W", ch, msg, t));
+        if (t != null) toFileRaw(stack(t));
     }
 
     public static void e(String ch, String msg, Throwable t) {
-        out(PREFIX + ch + " [E]: " + msg
-                + (t == null ? "" : (" | " + t.getClass().getSimpleName()
-                    + ": " + t.getMessage())));
+        out(line("E", ch, msg, t));
+        if (t != null) toFileRaw(stack(t));
     }
 
     public static void v(String ch, String msg) {
         if (!Boolean.TRUE.equals(VERBOSE.get(ch))) return;
-        i(ch, msg);
+        out(line("V", ch, msg, null));
     }
 
-    /** 限流：同一 key 每秒最多一条。 */
+    /** 限流：同一 key 每秒最多一条。级别仍是 info —— 它只是被抑制的信息。 */
     public static void r(String ch, String key, String msg) {
         long now = System.currentTimeMillis();
         Long last = LAST.get(key);
         if (last != null && now - last < 1000L) return;
         LAST.put(key, now);
-        i(ch, msg);
+        out(line("I", ch, msg, null));
     }
+
+    public static void setVerbose(String ch, boolean on) {
+        VERBOSE.put(ch, on);
+    }
+
+    // ───────── 格式化 ─────────
+
+    /** 拼成 `[级别] aplm-dl2/模块: 正文 | 异常类型: 异常消息`。 */
+    private static String line(String level, String ch, String msg, Throwable t) {
+        StringBuilder b = new StringBuilder(96);
+        b.append('[').append(level).append("] ")
+                .append(PREFIX).append(ch).append(": ").append(msg == null ? "" : msg);
+        if (t != null) {
+            b.append(" | ").append(t.getClass().getSimpleName());
+            String m = t.getMessage();
+            if (m != null && m.length() > 0) b.append(": ").append(m);
+        }
+        return b.toString();
+    }
+
+    private static final java.text.SimpleDateFormat TS =
+            new java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.US);
+
+    /** 落盘行首的时间（原来直接写毫秒数，人眼读不了，也看不出两条差多少）。 */
+    private static String stamp() {
+        synchronized (TS) { return TS.format(new java.util.Date()); }
+    }
+
+    /** 异常堆栈，最多 8 行 —— 够定位，又不至于把 1.5MB 的日志文件写爆。 */
+    private static String stack(Throwable t) {
+        try {
+            String s = Log.getStackTraceString(t);
+            if (s == null || s.length() == 0) return "";
+            String[] rows = s.split("\n");
+            StringBuilder b = new StringBuilder(s.length() < 1024 ? s.length() + 32 : 1024);
+            int keep = Math.min(rows.length, 8);
+            for (int k = 0; k < keep; k++) {
+                b.append("    ").append(rows[k]).append('\n');
+            }
+            if (rows.length > keep) {
+                b.append("    ... ").append(rows.length - keep).append(" 行\n");
+            }
+            return b.toString();
+        } catch (Throwable x) {
+            return "";
+        }
+    }
+
+    // ───────── 落盘 ─────────
 
     /** 依次尝试可写路径：宿主自己的 files 目录 > sdcard > /data/local/tmp。 */
     private static java.io.File pickFile() {
@@ -103,19 +185,24 @@ public final class L {
 
     private static volatile java.io.File LOG_FILE;
 
-    /** 落盘到 /data/local/tmp/aplm-dl2.log，避免 logcat 被冲掉。探针类日志不落盘。 */
+    /** 落盘一行（带时间戳）。探针类日志不落盘。 */
     private static void toFile(String s) {
         if (s == null || s.contains("[探]")) return;
+        toFileRaw(stamp() + " " + s + '\n');
+    }
+
+    /**
+     * 落盘原始片段（不加时间戳）—— 堆栈续行用它。
+     * 走同一个 1.5MB 上限检查，日志文件不会被堆栈写爆。
+     */
+    private static void toFileRaw(String s) {
+        if (s == null || s.length() == 0 || s.contains("[探]")) return;
         try {
             java.io.File f = pickFile();
             if (f.length() > 1500000L) f.delete();
             java.io.FileOutputStream fo = new java.io.FileOutputStream(f, true);
-            fo.write((System.currentTimeMillis() + " " + s + (char) 10).getBytes("UTF-8"));
+            fo.write(s.getBytes("UTF-8"));
             fo.close();
         } catch (Throwable ignored) { }
-    }
-
-    public static void setVerbose(String ch, boolean on) {
-        VERBOSE.put(ch, on);
     }
 }

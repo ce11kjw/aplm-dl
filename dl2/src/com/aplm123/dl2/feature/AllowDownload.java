@@ -92,7 +92,7 @@ public final class AllowDownload implements Feature {
                 }
                 L.i(TAG, "VideoControl 转换方法已挂 " + hooked + " 个");
             } catch (Throwable t) {
-                L.w(TAG, "ConvertHelper 挂载失败: " + t);
+                L.w(TAG, "ConvertHelper 挂载失败", t);
             }
 
             // ==== Aweme.isPreventDownload()：真正的「禁止下载」标志 ====
@@ -111,7 +111,7 @@ public final class AllowDownload implements Feature {
                 });
                 L.i(TAG, "isPreventDownload 已挂");
             } catch (Throwable t) {
-                L.w(TAG, "isPreventDownload 挂载失败: " + t);
+                L.w(TAG, "isPreventDownload 挂载失败", t);
             }
 
             // ==== ★ 真正的关键点：作者关了下载时，「保存」项根本不会被创建 ====
@@ -142,7 +142,7 @@ public final class AllowDownload implements Feature {
                 }
                 L.i(TAG, "下载 ACL showType 已强制为 2");
             } catch (Throwable t) {
-                L.w(TAG, "AwemeACLShare 挂载失败: " + t);
+                L.w(TAG, "AwemeACLShare 挂载失败", t);
             }
 
             // ==== ★ 最后一道：0HnX.enable() ====
@@ -160,7 +160,7 @@ public final class AllowDownload implements Feature {
                 });
                 L.i(TAG, "0HnX.enable 已强制 true");
             } catch (Throwable t) {
-                L.w(TAG, "0HnX 挂载失败: " + t);
+                L.w(TAG, "0HnX 挂载失败", t);
             }
 
             // ==== 点击链路探针（轻量、常驻）====
@@ -185,7 +185,7 @@ public final class AllowDownload implements Feature {
                 });
                 L.i(TAG, "点击探针已挂（LJI / LJIJJLI / 1QZ7）");
             } catch (Throwable t) {
-                L.w(TAG, "点击探针挂载失败: " + t);
+                L.w(TAG, "点击探针挂载失败", t);
             }
 
             state = State.OK;
@@ -195,7 +195,7 @@ public final class AllowDownload implements Feature {
         } catch (Throwable t) {
             state = State.FAILED;
             note = "安装异常: " + t;
-            L.e(TAG, "install", t);
+            L.e(TAG, "安装失败", t);
             return false;
         }
     }

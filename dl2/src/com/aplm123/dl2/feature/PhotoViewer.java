@@ -75,7 +75,7 @@ public final class PhotoViewer implements Feature {
         } catch (Throwable t) {
             state = State.FAILED;
             note = "安装异常: " + t;
-            L.e(TAG, "install", t);
+            L.e(TAG, "安装失败", t);
             return false;
         }
     }
@@ -107,7 +107,7 @@ public final class PhotoViewer implements Feature {
                 L.i(TAG, "图片界面注入成功: " + lastView);
             }
         } catch (Throwable t) {
-            L.e(TAG, "inspect", t);
+            L.e(TAG, "注入检查失败", t);
         }
     }
 
@@ -206,7 +206,7 @@ public final class PhotoViewer implements Feature {
             }
             return true;
         } catch (Throwable t) {
-            L.e(TAG, "inject", t);
+            L.e(TAG, "注入失败", t);
             return false;
         }
     }

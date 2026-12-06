@@ -77,7 +77,7 @@ public final class CommentImages implements Feature {
         } catch (Throwable t) {
             state = State.NOT_FOUND;
             note = "找不到 Comment";
-            L.e(TAG, "install", t);
+            L.e(TAG, "安装失败", t);
             return false;
         }
     }
@@ -109,7 +109,7 @@ public final class CommentImages implements Feature {
                                 "评论图" + (i + 1));
                         ok++;
                     } catch (Throwable e) {
-                        L.e(TAG, "save item " + i, e);
+                        L.e(TAG, "保存第 " + i + " 张失败", e);
                     }
                 }
                 L.i(TAG, "评论图保存完成 " + ok + "/" + copy.size());

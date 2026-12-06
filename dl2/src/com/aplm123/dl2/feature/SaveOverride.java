@@ -78,7 +78,7 @@ public final class SaveOverride implements Feature {
                         final Object stream = p.getResult();
                         wrapClose(stream, uri, s, boundUrl);
                     } catch (Throwable t) {
-                        L.r(TAG, "err", "hook 异常 " + t.getClass().getSimpleName());
+                        L.r(TAG, "err", "hook 异常 | " + t.getClass().getSimpleName());
                     }
                 }
             });

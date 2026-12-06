@@ -118,7 +118,7 @@ public final class SimRegion implements Feature {
                 note = "一个方法都没挂上";
             } else {
                 state = State.OK;
-                note = "已挂 " + n + " 处 [" + detail.toString().trim() + "]";
+                note = "SIM 属性已挂 " + n + " 处 [" + detail.toString().trim() + "]";
             }
             L.i(TAG, note);
             return n > 0;

@@ -58,7 +58,7 @@ public final class Store {
     public static synchronized void init(Context ctx) {
         if (file != null) return;
         file = new File(SHARED_DIR, FILE);
-        L.i(TAG, "store = " + file.getAbsolutePath()
+        L.i(TAG, "配置文件 = " + file.getAbsolutePath()
                 + " (exists=" + file.exists()
                 + " readable=" + file.canRead() + ")");
         reload();
@@ -71,7 +71,7 @@ public final class Store {
             CACHE.load(in);
             cacheAt = System.currentTimeMillis();
         } catch (Throwable t) {
-            L.e(TAG, "reload failed", t);
+            L.e(TAG, "配置重载失败", t);
         }
     }
 
@@ -121,12 +121,12 @@ public final class Store {
             if (!ok) {
                 // 没有 root 时退回直接替换（App 自用场景够用）
                 if (file.exists()) file.delete();
-                if (!tmp.renameTo(file)) L.w(TAG, "rename failed");
+                if (!tmp.renameTo(file)) L.w(TAG, "配置重命名失败");
             }
             try { tmp.delete(); } catch (Throwable ignored) { }
             cacheAt = System.currentTimeMillis();
         } catch (Throwable t) {
-            L.e(TAG, "save failed", t);
+            L.e(TAG, "配置落盘失败", t);
         }
     }
 

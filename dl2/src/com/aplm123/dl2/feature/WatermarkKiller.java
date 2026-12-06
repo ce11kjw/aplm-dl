@@ -124,7 +124,7 @@ public final class WatermarkKiller implements Feature {
                         found.append(cn.substring(cn.lastIndexOf('.') + 1))
                              .append('.').append(m.getName()).append(' ');
                     }
-                    if (n > 0) L.i(TAG, "已挂 " + cn);
+                    if (n > 0) L.i(TAG, cn + " 已挂");
                 } catch (Throwable ignored) { }
             }
 
@@ -170,7 +170,7 @@ public final class WatermarkKiller implements Feature {
                 }
                 L.i(TAG, "WaterMarkBuilder getter = " + mb);
             } catch (Throwable t) {
-                L.w(TAG, "列举 WaterMarkBuilder 失败: " + t);
+                L.w(TAG, "列举 WaterMarkBuilder 失败", t);
             }
 
             if (n == 0) {
@@ -178,7 +178,7 @@ public final class WatermarkKiller implements Feature {
                 note = "没找到水印相关方法";
             } else {
                 state = State.PARTIAL;   // 先只观测，确认命中后再改行为
-                note = "已挂 " + n + " 处（观测中）: " + found.toString().trim();
+                note = "WaterMarkBuilder 已挂 " + n + " 处（观测中）: " + found.toString().trim();
             }
             L.i(TAG, note);
             return n > 0;

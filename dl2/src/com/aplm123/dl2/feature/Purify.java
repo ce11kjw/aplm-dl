@@ -97,7 +97,7 @@ public final class Purify implements Feature {
                             try {
                                 View root = v.getRootView();
                                 if (root != null) scan(root, 0);
-                            } catch (Throwable t) { L.e(TAG, "scan", t); }
+                            } catch (Throwable t) { L.e(TAG, "扫描失败", t); }
                         }
                     }, 260L);
                 }
@@ -110,7 +110,7 @@ public final class Purify implements Feature {
         } catch (Throwable t) {
             state = State.FAILED;
             note = "安装异常: " + t;
-            L.e(TAG, "install", t);
+            L.e(TAG, "安装失败", t);
             return false;
         }
     }

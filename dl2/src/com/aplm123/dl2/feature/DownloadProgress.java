@@ -93,7 +93,7 @@ final class DownloadProgress {
             else if (pct == -1) b.setProgress(0, 0, true);
             nm.notify(NOTI_ID, b.build());
         } catch (Throwable t) {
-            L.e(TAG, "post", t);
+            L.e(TAG, "通知发布失败", t);
         }
     }
 

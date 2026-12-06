@@ -71,7 +71,7 @@ public final class NetCapture {
             } catch (Throwable ignored) { }
             L.i(TAG, "URL \u6355\u83b7\u5df2\u5b89\u88c5");
         } catch (Throwable t) {
-            L.e(TAG, "install failed", t);
+            L.e(TAG, "安装失败", t);
         }
     }
 

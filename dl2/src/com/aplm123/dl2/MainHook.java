@@ -71,12 +71,12 @@ public final class MainHook implements IXposedHookLoadPackage, IXposedHookZygote
                             try {
                                 onAppReady((Context) p.args[0], lp.classLoader);
                             } catch (Throwable t) {
-                                L.e(TAG, "onAppReady failed", t);
+                                L.e(TAG, "onAppReady 失败", t);
                             }
                         }
                     });
         } catch (Throwable t) {
-            L.e(TAG, "handleLoadPackage failed", t);
+            L.e(TAG, "handleLoadPackage 失败", t);
         }
     }
 
@@ -123,7 +123,7 @@ public final class MainHook implements IXposedHookLoadPackage, IXposedHookZygote
         }
 
         // ── 旁路记录干净地址（只记录，不改逻辑）──
-        try { NetCapture.install(cl); } catch (Throwable t) { L.e(TAG, "NetCapture", t); }
+        try { NetCapture.install(cl); } catch (Throwable t) { L.e(TAG, "NetCapture 初始化失败", t); }
 
         // ── 写盘后覆盖（历史方案，默认可关；与主链路同时开易互相干扰）──
         if (Store.getBool(Store.K_SAVE_OVERRIDE, false)) {

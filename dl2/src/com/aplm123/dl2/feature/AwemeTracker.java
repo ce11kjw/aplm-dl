@@ -60,13 +60,13 @@ public final class AwemeTracker implements Feature {
                 } catch (Throwable ignored) { }
             }
             state = State.OK;
-            note = "已挂 " + probes.length + " 个 Aweme getter";
+            note = "Aweme getter 已挂 " + probes.length + " 个";
             L.i(TAG, note);
             return true;
         } catch (Throwable t) {
             state = State.NOT_FOUND;
             note = "找不到 Aweme";
-            L.e(TAG, "install", t);
+            L.e(TAG, "安装失败", t);
             return false;
         }
     }

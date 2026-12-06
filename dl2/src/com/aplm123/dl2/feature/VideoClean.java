@@ -124,7 +124,7 @@ public final class VideoClean implements Feature {
                 });
                 L.i(TAG, "URL 探针已挂");
             } catch (Throwable t) {
-                L.w(TAG, "URL 探针失败: " + t);
+                L.w(TAG, "URL 探针失败", t);
             }
 
             Method playM = null;
@@ -190,7 +190,7 @@ public final class VideoClean implements Feature {
             }
 
             state = State.OK;
-            note = "已挂 " + TARGET + " -> " + CLEAN;
+            note = TARGET + " 已挂 -> " + CLEAN;
             L.i(TAG, note);
             return true;
 

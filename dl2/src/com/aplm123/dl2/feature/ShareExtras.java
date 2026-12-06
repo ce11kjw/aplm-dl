@@ -28,7 +28,7 @@ import de.robv.android.xposed.XposedHelpers;
  */
 public final class ShareExtras {
 
-    private static final String TAG = "extra2";
+    private static final String TAG = "extras";
     private static final String PIN_FILE = "/data/local/tmp/aplm-shared/pins.txt";
 
     private ShareExtras() { }
@@ -108,7 +108,7 @@ public final class ShareExtras {
                     }
                     L.i(TAG, "音乐已保存 " + name);
                 } catch (Throwable t) {
-                    L.e(TAG, "saveMusic", t);
+                    L.e(TAG, "保存音乐失败", t);
                 } finally {
                     try { if (in != null) in.close(); } catch (Throwable ignored) { }
                 }
@@ -202,7 +202,7 @@ public final class ShareExtras {
                     if (realId != null && realId.length() > 0) DoneLog.add(realId);
                     HistoryLog.add(hAuthor, hDesc);
                 } catch (Throwable t) {
-                    L.e(TAG, "saveVideo", t);
+                    L.e(TAG, "保存视频失败", t);
                     DownloadProgress.fail(ctx, name, String.valueOf(t.getMessage()));
                     try {
                         if (uri != null) {
@@ -290,7 +290,7 @@ public final class ShareExtras {
                         ExtraAssets.saveUrlModel(models.get(i), n + ".jpg", n);
                         ok++;
                     } catch (Throwable t) {
-                        L.e(TAG, "album " + i, t);
+                        L.e(TAG, "图集第 " + i + " 张失败", t);
                     }
                 }
                 L.i(TAG, "图集已保存 " + ok + "/" + models.size());
@@ -421,7 +421,7 @@ public final class ShareExtras {
             L.i(TAG, "已插眼 " + id);
             return true;
         } catch (Throwable t) {
-            L.e(TAG, "pin", t);
+            L.e(TAG, "插眼失败", t);
             return false;
         }
     }
@@ -461,7 +461,7 @@ public final class ShareExtras {
             ctx.startActivity(i);
             return true;
         } catch (Throwable t) {
-            L.e(TAG, "openSettings", t);
+            L.e(TAG, "打开模块设置失败", t);
             return false;
         }
     }

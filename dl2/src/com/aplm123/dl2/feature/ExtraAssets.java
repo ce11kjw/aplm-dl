@@ -32,7 +32,7 @@ import de.robv.android.xposed.XposedHelpers;
  */
 public final class ExtraAssets implements Feature {
 
-    private static final String TAG = "extra";
+    private static final String TAG = "assets";
 
     /** 总开关。 */
     public static volatile boolean enabled = true;
@@ -88,7 +88,7 @@ public final class ExtraAssets implements Feature {
                         saveUrlModel(av, "tt_" + stamp + "_avatar", "头像" + (nick.isEmpty() ? "" : "_" + nick));
                     }
                 } catch (Throwable t) {
-                    L.e(TAG, "saveFromAweme", t);
+                    L.e(TAG, "保存附带资源失败", t);
                 }
             }
         }, "aplm-extra");
@@ -132,7 +132,7 @@ public final class ExtraAssets implements Feature {
             }
         } catch (Throwable t) {
             failed++;
-            L.e(TAG, "save " + displayName, t);
+            L.e(TAG, "保存 " + displayName + " 失败", t);
         }
     }
 
@@ -178,7 +178,7 @@ public final class ExtraAssets implements Feature {
             L.i(TAG, displayName + " " + total + "B -> Pictures/aplm-dl");
             return true;
         } catch (Throwable t) {
-            L.e(TAG, "download", t);
+            L.e(TAG, "下载失败", t);
             return false;
         } finally {
             try { if (in != null) in.close(); } catch (Throwable ignored) { }
@@ -196,7 +196,7 @@ public final class ExtraAssets implements Feature {
                     if (video == null) { lastInfo = "无视频对象"; return; }
                     Object cover = getUrlModel(video, "cover", "getCover");
                     saveUrlModel(cover, "tt_" + System.currentTimeMillis() + "_cover", "封面");
-                } catch (Throwable e) { L.e(TAG, "saveCoverOnly", e); }
+                } catch (Throwable e) { L.e(TAG, "保存封面失败", e); }
             }
         }, "aplm-cover");
         t.start();
@@ -213,7 +213,7 @@ public final class ExtraAssets implements Feature {
                     Object av = getUrlModel(author, "avatarLarger", "getAvatarLarger");
                     if (av == null) av = getUrlModel(author, "avatarThumb", "getAvatarThumb");
                     saveUrlModel(av, "tt_" + System.currentTimeMillis() + "_avatar", "头像");
-                } catch (Throwable e) { L.e(TAG, "saveAvatarOnly", e); }
+                } catch (Throwable e) { L.e(TAG, "保存头像失败", e); }
             }
         }, "aplm-avatar");
         t.start();

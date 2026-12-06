@@ -78,7 +78,7 @@ public final class WmProbe {
                 f.recycle();
             }
         } catch (Throwable t) {
-            L.e(TAG, "check failed", t);
+            L.e(TAG, "环境检查失败", t);
             return null;
         } finally {
             try { r.release(); } catch (Throwable ignored) { }

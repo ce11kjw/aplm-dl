@@ -92,7 +92,7 @@ public final class DownloadAddrFix implements Feature {
         } catch (Throwable t) {
             state = State.FAILED;
             note = "安装异常: " + t;
-            L.e(TAG, "install", t);
+            L.e(TAG, "安装失败", t);
             return false;
         }
     }

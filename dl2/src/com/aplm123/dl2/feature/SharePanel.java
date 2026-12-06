@@ -80,7 +80,7 @@ public final class SharePanel implements Feature {
         } catch (Throwable t) {
             state = State.FAILED;
             note = "安装异常: " + t;
-            L.e(TAG, "install", t);
+            L.e(TAG, "安装失败", t);
             return false;
         }
     }
@@ -111,7 +111,7 @@ public final class SharePanel implements Feature {
             note = "已注入 " + injected + " 次";
             L.i(TAG, "分享面板注入成功: " + lastPanel);
         } catch (Throwable t) {
-            L.e(TAG, "inspect", t);
+            L.e(TAG, "注入检查失败", t);
         }
     }
 
@@ -210,7 +210,7 @@ public final class SharePanel implements Feature {
             }));
             return row;
         } catch (Throwable t) {
-            L.e(TAG, "createRow", t);
+            L.e(TAG, "构建按钮行失败", t);
             return null;
         }
     }
@@ -440,7 +440,7 @@ public final class SharePanel implements Feature {
             group.addView(row, flp);
             return true;
         } catch (Throwable t) {
-            L.e(TAG, "addRow", t);
+            L.e(TAG, "插入按钮行失败", t);
             return false;
         }
     }
