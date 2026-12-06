@@ -14,6 +14,7 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 
+import com.aplm123.dl.store.Config;
 import com.aplm123.dl.util.Progress;
 
 /** 下载 + 写入相册。CDN 要 Referer 才给内容，直接裸请求会 403。 */
@@ -114,6 +115,34 @@ public final class Media {
         }
     }
 
+    /**
+     * 落盘目录（相对 MediaStore 根），带用户在设置里指定的子目录。
+     *
+     * ★ v6.6：`Config.KEY_SUBDIR` 此前是**死配置** —— 存了、诊断里也显示，
+     * 但本类的 RELATIVE_PATH 一直硬编码 `dir + "/aplm-dl"`，改了等于没改。
+     * 现在三处 save 都走这里，子目录为空时行为与旧版完全一致。
+     */
+    public static String dirOf(Context ctx, String root) {
+        String sub = "";
+        try { sub = Config.subdir(ctx); } catch (Throwable ignored) { }
+        return sub.isEmpty() ? root + "/aplm-dl" : root + "/aplm-dl/" + sub;
+    }
+
+    /** 视频目录：Movies/aplm-dl[/子目录]。进度与通知文案也用它，避免和实际落点不一致。 */
+    public static String videoDir(Context ctx) {
+        return dirOf(ctx, Environment.DIRECTORY_MOVIES);
+    }
+
+    /** 图片目录：Pictures/aplm-dl[/子目录]。 */
+    public static String imageDir(Context ctx) {
+        return dirOf(ctx, Environment.DIRECTORY_PICTURES);
+    }
+
+    /** 音乐目录：Music/aplm-dl[/子目录]。 */
+    public static String audioDir(Context ctx) {
+        return dirOf(ctx, Environment.DIRECTORY_MUSIC);
+    }
+
     /** 存视频到 Movies/aplm-dl/ */
     public static Uri saveVideo(Context ctx, String name, byte[] data) throws IOException {
         return save(ctx, MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
@@ -156,7 +185,7 @@ public final class Media {
         ContentValues v = new ContentValues();
         v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
         v.put(MediaStore.MediaColumns.MIME_TYPE, mime);
-        v.put(MediaStore.MediaColumns.RELATIVE_PATH, dir + "/aplm-dl");
+        v.put(MediaStore.MediaColumns.RELATIVE_PATH, dirOf(ctx, dir));
         v.put(MediaStore.MediaColumns.IS_PENDING, 1);
 
         Uri uri = cr.insert(collection, v);

@@ -1152,7 +1152,7 @@ public class AwemeHook {
             // v1.36：视频下载**不弹卡片**，只挂悬浮球显示百分比
             //（用户参照图：球上红弧 + 百分比）。
             String name = Hosts.current().filePrefix + id + ".mp4";
-            Progress.begin(name, "Movies/aplm-dl/" + name);
+            Progress.begin(name, Media.videoDir(ctx) + "/" + name);
             com.aplm123.dl.util.DownloadNotify.start(ctx, name);   // ★ v6.3 C3
             // 通知栏同步进度；完了立即卸掉，不让后续下载误用旧 ctx
             final android.content.Context nctx = ctx;
@@ -1170,8 +1170,8 @@ public class AwemeHook {
                                       : FloatBall.attachForProgress(activityOf(ctx));
             byte[] data = Media.fetch(url, Hosts.current().referer, true);
             Media.saveVideo(ctx, name, data);
-            Progress.finish("Movies/aplm-dl/" + name);
-            com.aplm123.dl.util.DownloadNotify.done(ctx, name, "Movies/aplm-dl/" + name);
+            Progress.finish(Media.videoDir(ctx) + "/" + name);
+            com.aplm123.dl.util.DownloadNotify.done(ctx, name, Media.videoDir(ctx) + "/" + name);
             com.aplm123.dl.util.RetryQueue.remove(ctx, id, name);   // ★ C7 成功则出队
             com.aplm123.dl.util.Progress.setNotifier(null);
             releaseProgressBall(ctx, 1500L, ballMine);   // 留 1.5s 让人看到 100%
@@ -1257,7 +1257,7 @@ public class AwemeHook {
         // ★ v6.3 C3：图集没有进度环（多张分别下），只在结束时告知一次
         if (ok > 0) {
             com.aplm123.dl.util.DownloadNotify.done(ctx,
-                    "图集 " + ok + "/" + items.size(), "Pictures/aplm-dl/");
+                    "图集 " + ok + "/" + items.size(), Media.imageDir(ctx) + "/");
         } else {
             com.aplm123.dl.util.DownloadNotify.fail(ctx, "图集全部下载失败");
         }

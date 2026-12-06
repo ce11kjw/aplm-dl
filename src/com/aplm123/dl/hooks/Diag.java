@@ -37,7 +37,7 @@ public final class Diag {
      * PackageInfo（Android 11+ 包可见性限制），只能编译期写死。
      * build.sh 会核对这里与 Manifest 是否一致，不一致直接拒绝出包。
      */
-    public static final String MODULE_VERSION = "6.7";
+    public static final String MODULE_VERSION = "6.8";
     public static final String MODULE_PACKAGE = "com.aplm123.dl";
 
     /** 模块被加载进宿主的时刻，用来判断"这份诊断是本次启动的吗"。 */
@@ -526,9 +526,12 @@ section(b, "作品缓存清单（分辨照片是否入缓存）", cacheRows());
 
     private static Map<String, String> storageRows(Context ctx) {
         Map<String, String> r = new LinkedHashMap<>();
-        r.put("视频", "Movies/aplm-dl/");
-        r.put("图片", "Pictures/aplm-dl/");
-        r.put("音乐", "Music/aplm-dl/");
+        // ★ v6.6：显示真实落点（含用户设的子目录），不再硬编码。
+        // 之前这里恒显示 Movies/aplm-dl/，而配置里填了子目录也不会生效 ——
+        // 诊断"看起来对"反而更难查。
+        r.put("视频", com.aplm123.dl.util.Media.videoDir(ctx) + "/");
+        r.put("图片", com.aplm123.dl.util.Media.imageDir(ctx) + "/");
+        r.put("音乐", com.aplm123.dl.util.Media.audioDir(ctx) + "/");
         r.put("诊断日志", "Download/aplm-dl/");
         try {
             java.io.File d = DiagLog.logDir(ctx);

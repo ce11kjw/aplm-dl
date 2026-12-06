@@ -94,12 +94,39 @@ public final class Config {
     public static String subdir(Context ctx) {
         SharedPreferences p = of(ctx);
         String s = p == null ? "" : p.getString(KEY_SUBDIR, "");
-        return s == null ? "" : s.trim();
+        // 读的时候也清一遍：历史版本或手改 prefs 可能留下 "a/b"、"../x" 这类脏值，
+        // 直接拼进 MediaStore.RELATIVE_PATH 会 insert 失败（整次保存挂掉）。
+        return sanitize(s);
     }
 
     public static void setSubdir(Context ctx, String value) {
         SharedPreferences p = of(ctx);
-        if (p != null) p.edit().putString(KEY_SUBDIR, value == null ? "" : value.trim()).apply();
+        if (p != null) p.edit().putString(KEY_SUBDIR, sanitize(value)).apply();
+    }
+
+    /**
+     * 清洗子目录名（★ v6.6 新增）。
+     *
+     * 这个值最终会拼进 `MediaStore.MediaColumns.RELATIVE_PATH`，也就是**文件系统路径**。
+     * 不做清洗会出两类事：
+     *   · `a/b`  → RELATIVE_PATH 变成三段，MediaStore 校验不过，insert 抛异常，
+     *              用户看到的是"保存失败"而不是"名字不合法"；
+     *   · `../..` → 目录穿越。MediaStore 会拦，但依赖它拦不是好习惯。
+     *
+     * 规则：去掉路径分隔符与所有 `.`（防 `..` 组合）、控制字符，限长 32，
+     * 其余（中文、空格、下划线、连字符、数字字母）都保留 —— 中文目录名是正常需求。
+     */
+    public static String sanitize(String raw) {
+        if (raw == null) return "";
+        String s = raw.trim();
+        if (s.isEmpty()) return "";
+        StringBuilder b = new StringBuilder(Math.min(s.length(), 32));
+        for (int i = 0; i < s.length() && b.length() < 32; i++) {
+            char c = s.charAt(i);
+            if (c == '/' || c == '\\' || c == '.' || c < 0x20 || c == 0x7f) continue;
+            b.append(c);
+        }
+        return b.toString().trim();
     }
 
     // ══════════════════ 委托给 Settings（单一语义）══════════════════

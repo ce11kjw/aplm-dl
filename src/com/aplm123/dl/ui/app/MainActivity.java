@@ -775,6 +775,36 @@ public final class MainActivity extends Activity {
             }
         });
         switchColumn.addView(qualityText);
+
+        // ★ v6.6：下载子目录。
+        // 此前 Config.KEY_SUBDIR 是**死配置** —— 键存在、诊断里也显示、reset 还会清，
+        // 但 Media.save() 的 RELATIVE_PATH 一直硬编码 "dir/aplm-dl"，改了等于没改
+        //（与 v6.5 的 panel_row 完全同型）。现在 Media.dirOf() 会读它。
+        final TextView subdirText = makeBody(this, "", 13, Palette.TEXT_SUB, null, false);
+        subdirText.setPadding(0, dp(8), 0, 0);
+        {
+            String sub = Config.subdir(this);
+            subdirText.setText("下载子目录：" + (sub.isEmpty() ? "（根目录）" : sub));
+        }
+        subdirText.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                InputDialog.show(MainActivity.this, "下载子目录",
+                        "留空 = 直接放 aplm-dl 根下。路径分隔符和点号会被自动去掉。",
+                        "例如 收藏 或 2026-12",
+                        Config.subdir(MainActivity.this), 32,
+                        new InputDialog.OnDone() {
+                            @Override public void done(String text) {
+                                Config.setSubdir(MainActivity.this, text);
+                                // 宿主进程那份也要更新，否则下载仍往根目录写
+                                com.aplm123.dl.store.ConfigBus.pushToHost(MainActivity.this);
+                                String sub = Config.subdir(MainActivity.this);
+                                subdirText.setText("下载子目录："
+                                        + (sub.isEmpty() ? "（根目录）" : sub));
+                            }
+                        });
+            }
+        });
+        switchColumn.addView(subdirText);
         progressBar = new ProgressParticleView(this);
         switchColumn.addView(progressBar,
                 new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(16)));

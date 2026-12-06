@@ -755,6 +755,7 @@ public final class WardListSheet {
                 pending > 0 ? "重试队列（" + pending + " 条待重试）"
                             : "重试队列（空）",
                 "从剪贴板链接解析作品 ID",
+                "清空全部插眼（不可恢复）",
         };
         new AlertDialog.Builder(act)
             .setTitle("插眼工具")
@@ -764,7 +765,42 @@ public final class WardListSheet {
                         case 0: doExport(act); break;
                         case 1: doImport(act, reload); break;
                         case 2: showRetryQueue(act, reload); break;
-                        default: doResolveLink(act); break;
+                        case 3: doResolveLink(act); break;
+                        default: doClearAll(act, reload); break;
+                    }
+                }
+            })
+            .show();
+    }
+
+    /**
+     * 清空全部插眼（★ v6.6）。
+     *
+     * 此前只能逐条删除 —— `WardQuery.clearAll` 早就写好了却没有任何调用点，
+     * 记录攒到几百条时用户只能一条条点。
+     *
+     * 清空不可恢复，所以这里做三件事：报出条数、明确写"不可恢复"、
+     * 提醒同菜单里就能先导出备份。二次确认不是形式，是这条路径唯一的护栏。
+     */
+    private static void doClearAll(final Activity act, final Runnable reload) {
+        int n = 0;
+        try { n = com.aplm123.dl.store.Ward.dao(act).count(); } catch (Throwable ignored) { }
+        if (n <= 0) {
+            DiagUi.toast(act, "还没有插眼记录");
+            return;
+        }
+        new AlertDialog.Builder(act)
+            .setTitle("清空全部插眼")
+            .setMessage("将删除全部 " + n + " 条记录（含备注），不可恢复。\n"
+                    + "建议先用「导出插眼与备注（JSON）」备份。")
+            .setNegativeButton("取消", null)
+            .setPositiveButton("全部删除", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int which) {
+                    boolean ok = false;
+                    try { ok = WardQuery.clearAll(act); } catch (Throwable ignored) { }
+                    DiagUi.toast(act, ok ? "已清空全部插眼" : "清空失败");
+                    if (ok && reload != null) {
+                        try { reload.run(); } catch (Throwable ignored) { }
                     }
                 }
             })
