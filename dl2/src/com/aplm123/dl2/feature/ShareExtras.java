@@ -129,16 +129,14 @@ public final class ShareExtras {
      * insert 进 MediaStore 的 Video 表 + RELATIVE_PATH，落点是真·相册目录。
      * 失败时把 pending 行删掉 —— 否则相册里会留一个打不开的占位。
      */
-    public static boolean saveVideo(Context ctx, final Object aweme) {
+    public static boolean saveVideo(final Context ctx, final Object aweme) {
         final Object um = videoUrlModel(aweme);
         if (um == null) return false;
         final String url = firstUrl(um);
         if (url == null) return false;
 
-        String id = safeFileName(str(call(aweme, "getAwemeId", "getAid")));
-        final String name = (id == null || id.length() == 0)
-                ? "aplm_" + System.currentTimeMillis() + ".mp4"
-                : "aplm_" + id + ".mp4";
+        final String realId = awemeId(aweme);
+        final String name = videoFileName(aweme);
 
         new Thread(new Runnable() {
             @Override public void run() {
@@ -152,10 +150,14 @@ public final class ShareExtras {
                     c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) TikTok");
                     c.connect();
                     if (c.getResponseCode() != 200) {
-                        L.w(TAG, "saveVideo HTTP " + c.getResponseCode());   // L.e 是三参签名
+                        int code = c.getResponseCode();
+                        L.w(TAG, "saveVideo HTTP " + code);   // L.e 是三参签名
+                        DownloadProgress.fail(ctx, name, "HTTP " + code);
                         return;
                     }
                     in = c.getInputStream();
+                    final long total = c.getContentLength();   // 服务端不给就是 -1
+                    DownloadProgress.begin(ctx, name);
 
                     Context app = CtxHolder.get();
                     if (app == null) return;
@@ -173,7 +175,12 @@ public final class ShareExtras {
                     if (os == null) return;
                     byte[] buf = new byte[64 * 1024];
                     int n;
-                    while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+                    long done = 0;
+                    while ((n = in.read(buf)) > 0) {
+                        os.write(buf, 0, n);
+                        done += n;
+                        DownloadProgress.update(ctx, name, done, total);
+                    }
                     os.flush();
                     os.close();
                     if (Build.VERSION.SDK_INT >= 29) {
@@ -182,8 +189,11 @@ public final class ShareExtras {
                         app.getContentResolver().update(uri, done, null, null);
                     }
                     L.i(TAG, "视频已保存 " + name);
+                    DownloadProgress.ok(ctx, name, done);
+                    if (realId != null && realId.length() > 0) DoneLog.add(realId);
                 } catch (Throwable t) {
                     L.e(TAG, "saveVideo", t);
+                    DownloadProgress.fail(ctx, name, String.valueOf(t.getMessage()));
                     try {
                         if (uri != null) {
                             Context app = CtxHolder.get();
@@ -196,6 +206,38 @@ public final class ShareExtras {
             }
         }, "aplm-dl-video").start();
         return true;
+    }
+
+    /**
+     * 文件名模板：`作者_文案前12字_时间戳.mp4`（★ v2.7.0）。
+     *
+     * 原来是 `aplm_<awemeId>.mp4` —— 相册里一排数字 ID，事后根本分不清哪条是哪条。
+     * 取作者名与文案前缀，再交给 safeFileName 清掉 `/ : * ? " < > |` 和空格。
+     * 总长夹到 80 字符：某些文件系统/相册对超长名会直接存失败。
+     */
+    private static String videoFileName(Object aweme) {
+        StringBuilder b = new StringBuilder();
+        String author = authorName(aweme);
+        if (author != null && author.length() > 0 && !"-".equals(author)) {
+            b.append(author).append('_');
+        }
+        String desc = str(call(aweme, "getDesc"));
+        if (desc != null) {
+            String d = desc.replaceAll("[#@\\s]+", " ").trim();
+            if (d.length() > 12) d = d.substring(0, 12);
+            if (d.length() > 0) b.append(d).append('_');
+        }
+        if (b.length() == 0) b.append("aplm_");
+        b.append(new java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US)
+                .format(new java.util.Date()));
+        String safe = safeFileName(b.toString());
+        if (safe.length() > 80) safe = safe.substring(0, 80);
+        return safe + ".mp4";
+    }
+
+    /** 作品 ID。去重、插眼、历史都要它，抽出来避免三处各写一遍反射。 */
+    static String awemeId(Object aweme) {
+        return str(call(aweme, "getAwemeId", "getAid"));
     }
 
     /** 无水印地址优先，回落 playAddr —— TikTok 的 playAddr 本身不带水印。 */

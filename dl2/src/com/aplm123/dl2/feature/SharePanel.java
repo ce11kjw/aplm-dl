@@ -266,12 +266,32 @@ public final class SharePanel implements Feature {
         L.i(TAG, "下载音乐 " + (ok ? "已触发" : "失败"));
     }
 
-    /** 下载无水印视频（★ v2.6.9）。走 ShareExtras.saveVideo 的 MediaStore 路径。 */
-    private static void doVideo(Context ctx) {
-        Object aweme = AwemeTracker.last();
+    /**
+     * 下载无水印视频（★ v2.6.9 起在面板上，v2.7.0 补去重）。
+     *
+     * 去重不是"防呆"，是防相册堆垃圾：同一条刷到两次、手滑点两次，
+     * 相册里就是两份同样的 mp4，文件名不同还看不出来是重复的。
+     * 记过的先问一句，用户说再来一份就照下。
+     */
+    private static void doVideo(final Context ctx) {
+        final Object aweme = AwemeTracker.last();
         if (aweme == null) { toast(ctx, "还没读到作品，滑动一下再试"); return; }
+        final String id = ShareExtras.awemeId(aweme);
+        if (DoneLog.has(id)) {
+            UiKit.menu(ctx, "这条已经存过", new String[]{"仍然再存一份", "取消"}, new UiKit.Pick() {
+                @Override public void onPick(int which) {
+                    if (which == 0) startVideo(ctx, aweme);
+                }
+            });
+            return;
+        }
+        startVideo(ctx, aweme);
+    }
+
+    private static void startVideo(Context ctx, Object aweme) {
         boolean ok = ShareExtras.saveVideo(ctx, aweme);
-        toast(ctx, ok ? "开始下载无水印视频…" : "没找到视频地址");
+        // 进度改走通知栏，别再用"正在下载…"这种没有下文的提示
+        toast(ctx, ok ? "已开始下载，进度见通知栏" : "没找到视频地址");
         L.i(TAG, "下载视频 " + (ok ? "已触发" : "失败"));
     }
 
