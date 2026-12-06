@@ -1,6 +1,6 @@
 # 墨存（aplm-dl2）— `com.aplm123.dl2`
 
-TikTok 无水印下载 + 图集 + SIM 地区伪装的 LSPosed 模块。**v2.7.2（versionCode 272）**。
+TikTok 无水印下载 + 图集 + SIM 地区伪装的 LSPosed 模块。**v2.7.3（versionCode 273）**。
 
 这是本仓库里与根目录 v1 并列的**第二代实现**，两者目标相同、架构完全不同，包名也不同
 （`com.aplm123.dl2` vs `com.aplm123.dl`），**可以同时装在手机上互不覆盖**。
@@ -82,7 +82,7 @@ cd dl2
 #   STORE_PASS=…
 #   KEY_ALIAS=…
 #   KEY_PASS=…
-./build.sh          # 产物 out/aplm-dl2-v2.7.2.apk
+./build.sh          # 产物 out/aplm-dl2-v2.7.3.apk
 ```
 
 `build.sh` 里 SDK 路径写死 `/opt/android-sdk`（与根目录的 v1 一致）。
@@ -110,6 +110,32 @@ private static final String[] SUPPORTED = {
 
 **只有真机跑过主要功能才准进数组** —— 光"看起来能用"不算，
 净化项挂掉两个是不报错的，等发现广告回来才知道。
+
+## 日志
+
+落盘位置（首个可写者）：
+`<宿主>/files/aplm-dl2.log` → `/storage/emulated/0/Android/data/<宿主>/files/` → `/data/local/tmp/aplm-dl2.log`。
+超过 1.5MB 自删重来。
+
+```
+12:34:56.789 [I] aplm-dl2/share: 已注入 3 次
+12:34:57.012 [W] aplm-dl2/allowdl: ConvertHelper 挂载失败 | NoSuchMethodException: no such method
+12:34:57.230 [E] aplm-dl2/store: 配置落盘失败 | IOException: EACCES
+    java.io.IOException: EACCES
+        at com.aplm123.dl2.core.Store.save(Store.java:132)
+```
+
+三条约定：
+
+- **级别固定在行首**（`[I]/[W]/[E]/[V]`）。`grep '\[E\]' x.log` 一次筛全 ——
+  旧格式把 `[W]/[E]` 夹在模块名后面，`i` 干脆没有标记，三个级别占三个位置。
+- **模块名跟着级别**（`aplm-dl2/<ch>`）。老日志里 `grep aplm-dl2/share` 的习惯不用改。
+- **异常一律在尾部** ` | 类型: 消息`，`e`/`w` 落盘时额外附一段堆栈（最多 8 行）。
+  logcat 与 XposedBridge 只输出单行，不刷屏。
+
+`[探]` 开头的探针日志不落盘 —— 它是开发期高频输出，写文件只会把日志冲掉。
+
+级别语义：`i` 流程、`w` 可恢复/降级、`e` 功能失效、`v` 需显式开启、`r` 同一 key 每秒一条的限流 info。
 
 ## 已知
 
