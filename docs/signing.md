@@ -37,13 +37,13 @@ issue、CI 日志或任何会被记录的地方 —— 这次泄露就是这么�
 
 | 生成日期 | 文件 | SHA-256 | 状态 |
 |---|---|---|---|
-| 2026-09-02 | aplm-dl.keystore | `FB:3C:F6:5D:...:2D:13` | **已销毁** —— 连同明文口令 commit 到 public 仓库 `2fd03fa` |
+| 2026-09-02 | aplm-dl.keystore | `FB:3C:F6:5D:...:2D:13` | **已销毁** —— 连同明文口令一起进入 public 仓库 `2fd03fa` |
 | 2026-09-04 18:27 | keystore/release.jks（第一次） | 未记录 | **已销毁** —— 口令随 `signing.properties` 一并进入索引 |
 | 2026-09-04 18:32 | keystore/release.jks（在用） | `31:F3:30:6F:66:C0:94:52:91:6B:6C:80:1A:07:D2:33:1E:AD:F9:FA:CD:C8:0F:87:34:D9:4D:9E:DB:15:40:1A` | 在用 |
 
 ## v0.8.0 及更早版本签名已失效
 
-事件：`aplm-dl.keystore` 与明文口令 `aplmdl123` 同时进入 public 仓库
+事件：`aplm-dl.keystore` 与明文口令同时进入 public 仓库
 （commit `2fd03fa`，暴露约 8 小时，仓库 public）。
 
 重写 Git 历史**不构成补救**。GitHub 对失去引用的 blob 仍保留一段时间，
