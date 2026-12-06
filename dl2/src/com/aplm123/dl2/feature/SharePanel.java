@@ -2,6 +2,7 @@ package com.aplm123.dl2.feature;
 
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
@@ -13,6 +14,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import com.aplm123.dl2.core.Compat;
 import com.aplm123.dl2.core.Feature;
 import com.aplm123.dl2.core.Store;
 import com.aplm123.dl2.core.L;
@@ -98,8 +100,19 @@ public final class SharePanel implements Feature {
             if (!isSharePanel(group)) return;
 
             lastPanel = group.getClass().getName();
-            View row = createRow(group.getContext());
-            if (row == null) return;
+            View inner = createRow(group.getContext());
+            if (inner == null) return;
+
+            // 按钮行 + 版本徽标一起注入：徽标必须和按钮同属一个块，
+            // 否则会被当成面板的另一个子项，插到不相邻的位置。
+            LinearLayout wrap = new LinearLayout(group.getContext());
+            wrap.setOrientation(LinearLayout.VERTICAL);
+            wrap.addView(inner, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            wrap.addView(versionBadge(group.getContext()), new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            View row = wrap;
             row.setTag(MARK);
             if (!addRow(group, row)) return;
 
@@ -171,7 +184,6 @@ public final class SharePanel implements Feature {
             LinearLayout row = new LinearLayout(ctx);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setTag(MARK);
             int pad = dp(ctx, 8);
             row.setPadding(pad, pad, pad, pad);
 
@@ -214,6 +226,65 @@ public final class SharePanel implements Feature {
             L.e(TAG, "createRow", t);
             return null;
         }
+    }
+
+    /**
+     * 宿主版本徽标（★ v2.7.1）：版本号 + 适配状态，**两行**，颜色随状态变。
+     *
+     * 为什么值得占两行：hook 吃的是混淆名，宿主一升级就整批失效，
+     * 而失效的表现是"按钮还在、点了没反应"。绿/红是最快的一眼判断，
+     * 比让用户去翻日志或问"为什么没用"便宜得多。
+     */
+    private static View versionBadge(Context ctx) {
+        String ver = null;
+        int code = 0;
+        try {
+            ver = Compat.hostVersion(ctx);
+            code = Compat.hostVersionCode(ctx);
+        } catch (Throwable ignored) { }
+
+        boolean known = ver != null && ver.length() > 0;
+        boolean ok = known && Compat.adapted(ver);
+
+        // 配色：浅色面板底上用中深度的绿/红，都能过对比度
+        final int green = 0xff12a150;
+        final int red = 0xffe03b32;
+        final int grey = 0xff8b95a7;
+        int color = !known ? grey : (ok ? green : red);
+
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(0, dp(ctx, 2), 0, dp(ctx, 8));
+
+        TextView line1 = new TextView(ctx);
+        line1.setText(!known ? "宿主版本未知"
+                : "TikTok " + ver + (code > 0 ? "  (" + code + ")" : ""));
+        line1.setTextSize(11f);
+        line1.setTextColor(color);
+        line1.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        line1.setGravity(Gravity.CENTER);
+        line1.setSingleLine(true);
+        box.addView(line1);
+
+        TextView line2 = new TextView(ctx);
+        line2.setText(!known ? "无法判断适配状态" : (ok ? "已适配" : "未适配"));
+        line2.setTextSize(10f);
+        line2.setTextColor(color);
+        line2.setGravity(Gravity.CENTER);
+        line2.setSingleLine(true);
+        box.addView(line2);
+
+        // 未适配时把"适配哪些版本"也写出来 —— 用户能立刻判断要不要降级
+        if (known && !ok) {
+            TextView line3 = new TextView(ctx);
+            line3.setText("适配版本：" + Compat.supportedList());
+            line3.setTextSize(9f);
+            line3.setTextColor(grey);
+            line3.setGravity(Gravity.CENTER);
+            box.addView(line3);
+        }
+        return box;
     }
 
     /**
