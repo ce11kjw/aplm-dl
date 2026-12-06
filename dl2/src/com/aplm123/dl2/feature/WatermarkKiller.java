@@ -1,0 +1,274 @@
+package com.aplm123.dl2.feature;
+
+import com.aplm123.dl2.core.Feature;
+import com.aplm123.dl2.core.L;
+
+import java.io.File;
+import java.lang.reflect.Method;
+
+import de.robv.android.xposed.XC_MethodHook;
+import de.robv.android.xposed.XposedBridge;
+import de.robv.android.xposed.XposedHelpers;
+
+/**
+ * 水印合成器拦截 —— 反编译定位的结果。
+ *
+ * ===== 反编译证据（TikTok 47.7.3 split_df_a_dex.apk）=====
+ *   classes26.dex:
+ *     WaterMarkComposer.createWatermark()
+ *     WaterMarkComposerV2.createWatermark()
+ *     "WaterMarkComposer ret: "   ← 日志字符串
+ *     "WaterMarkComposerV2createWatermark error"
+ *   classes.dex / classes26.dex:
+ *     Lcom/ss/android/ugc/aweme/watermark/WaterMarkServiceImpl;
+ *
+ * \u21d2 \u7ed3\u8bba\uff1a**\u6c34\u5370\u662f\u672c\u5730\u5408\u6210\u7684**\uff0c\u5165\u53e3\u5c31\u5728 X.xxxWaterMarkComposer.createWatermark\u3002
+ *
+ * ===== \u65b9\u6848 =====
+ * \u4e0d\u52a8 TikTok \u7684\u4e0b\u8f7d\u6d41\u7a0b\uff08\u8fdb\u5ea6/\u547d\u540d/\u5165\u5e93\u5168\u7167\u65e7\uff09\uff0c
+ * \u53ea\u662f\u5728**\u5408\u6210\u6c34\u5370\u90a3\u4e00\u6b65\u76f4\u63a5\u8df3\u8fc7** \u2014\u2014 \u8fd4\u56de\u539f\u5f15\u7528/\u539f\u8def\u5f84\u3002
+ */
+public final class WatermarkKiller implements Feature {
+
+    private static final String TAG = "wmkill";
+
+    private volatile State state = State.IDLE;
+    private volatile String note = "未安装";
+
+    public static volatile int hits, skipped;
+    public static volatile String lastSig = "-";
+
+    @Override public String id() { return "wm_killer"; }
+    @Override public String title() { return "水印合成拦截"; }
+    @Override public State state() { return state; }
+    @Override public String statusText() { return note; }
+
+    @Override
+    public boolean install(ClassLoader cl) {
+        try {
+            int n = 0;
+            StringBuilder found = new StringBuilder();
+
+            // \u2605 \u6309\u7c7b\u540d\u627e\u6240\u6709\u53ef\u80fd\u7684\u6c34\u5370\u5408\u6210\u5668\u4e0e\u670d\u52a1
+            String[] candidates = {
+                "com.ss.android.ugc.aweme.watermark.WaterMarkServiceImpl",
+                "com.ss.android.ugc.aweme.watermark.MTCreativeFeatureService",
+            };
+            for (String cn : candidates) {
+                try {
+                    Class<?> c = XposedHelpers.findClass(cn, cl);
+                    for (final Method m : c.getDeclaredMethods()) {
+                        String mn = m.getName().toLowerCase();
+                        if (!mn.contains("watermark")) continue;
+                        m.setAccessible(true);
+
+                        // ★ 放行 waterMark()：不再自己复制文件。
+                        //   水印是客户端合成的（47.9.3 反编译 X/1Xez.smali 证实：
+                        //   images[] 与 getEntities() 都空则宿主跳过合成）。
+                        //   交给 WmParamClean 清空参数，保留 TikTok 完整输出流程。
+                        if ("waterMark".equals(m.getName()) && m.getParameterCount() == 1) {
+                            XposedBridge.hookMethod(m, new XC_MethodHook() {
+                                @Override protected void beforeHookedMethod(MethodHookParam p) {
+                                    try {
+                                        Object b = p.args[0];
+                                        if (b == null) return;
+                                        L.i(TAG, "== waterMark 观测（放行，交给 WmParamClean）==");
+                                        L.i(TAG, "inputPath=" + getStr(b, "inputPath"));
+                                        L.i(TAG, "outPath=" + getStr(b, "outPath"));
+                                    } catch (Throwable t) {
+                                        L.e(TAG, "观测失败", t);
+                                    }
+                                }
+                            });
+                            n++;
+                            found.append("waterMark[放行] ");
+                            continue;
+                        }
+
+                        XposedBridge.hookMethod(m, new XC_MethodHook() {
+                            @Override protected void beforeHookedMethod(MethodHookParam p) {
+                                try {
+                                    if (m.getName().toLowerCase().contains("watermark"))
+                                        L.i(TAG, ">> " + m.getName() + " 开始");
+                                    StringBuilder sb = new StringBuilder(m.getName()).append("(");
+                                    Class<?>[] pts = m.getParameterTypes();
+                                    for (int i = 0; i < pts.length; i++) {
+                                        if (i > 0) sb.append(", ");
+                                        sb.append(pts[i].getSimpleName()).append('=');
+                                        Object a = (p.args != null && i < p.args.length) ? p.args[i] : null;
+                                        String sv = String.valueOf(a);
+                                        sb.append(sv.length() > 70 ? sv.substring(0,70)+"..." : sv);
+                                    }
+                                    sb.append(") -> ").append(m.getReturnType().getSimpleName());
+                                    L.i(TAG, "IN " + sb);
+                                    // \u2605 \u628a WaterMarkBuilder \u7684\u5b57\u6bb5 + getter \u90fd dump
+                                    for (Object a : p.args) {
+                                        if (a == null) continue;
+                                        String cn2 = a.getClass().getName();
+                                        if (!cn2.contains("WaterMark") && !cn2.contains("watermark")) continue;
+                                        dumpFields(a);
+                                        dumpGetters(a);
+                                    }
+                                } catch (Throwable ignored) { }
+                            }
+                            @Override protected void afterHookedMethod(MethodHookParam p) {
+                                hits++;
+                                Object r = p.getResult();
+                                String rs = String.valueOf(r);
+                                lastSig = m.getName() + " -> " + rs;
+                                L.i(TAG, "OUT " + m.getName() + " = "
+                                        + (rs.length() > 100 ? rs.substring(0,100)+"..." : rs));
+                            }
+                        });
+                        n++;
+                        found.append(cn.substring(cn.lastIndexOf('.') + 1))
+                             .append('.').append(m.getName()).append(' ');
+                    }
+                    if (n > 0) L.i(TAG, "已挂 " + cn);
+                } catch (Throwable ignored) { }
+            }
+
+            // \u2605 \u6309\u7c7b\u540d\u542b WaterMarkComposer \u7684\u641c\u7d22\uff08\u53ef\u80fd\u5728\u522b\u7684\u5305\uff09
+            // \u8fd9\u91cc\u7528 DexKit\uff1f\u6ca1\u6709\u3002\u6539\u7528\u5df2\u77e5\u5305\u540d\u731c\u6d4b\u3002
+            String[] more = {
+                "com.ss.android.ugc.aweme.watermark.WaterMarkComposer",
+                "com.ss.android.ugc.aweme.watermark.WaterMarkComposerV2",
+            };
+            for (String cn : more) {
+                try {
+                    Class<?> c = XposedHelpers.findClass(cn, cl);
+                    for (final Method m : c.getDeclaredMethods()) {
+                        if (!m.getName().toLowerCase().contains("watermark")) continue;
+                        m.setAccessible(true);
+                        XposedBridge.hookMethod(m, new XC_MethodHook() {
+                            @Override protected void afterHookedMethod(MethodHookParam p) {
+                                hits++;
+                                lastSig = m.getName() + " -> " + p.getResult();
+                                L.r(TAG, "hit", "命中 " + m.getName());
+                            }
+                        });
+                        n++;
+                        found.append(cn.substring(cn.lastIndexOf('.') + 1))
+                             .append('.').append(m.getName()).append(' ');
+                    }
+                } catch (Throwable ignored) { }
+            }
+
+            // ★★ 直接列举 WaterMarkBuilder 的所有字段（不依赖调用命中）
+            try {
+                Class<?> wmb = XposedHelpers.findClass(
+                        "com.ss.android.ugc.aweme.services.watermark.WaterMarkBuilder", cl);
+                StringBuilder fb = new StringBuilder();
+                for (java.lang.reflect.Field f : wmb.getDeclaredFields()) {
+                    fb.append(f.getName()).append(':').append(f.getType().getSimpleName()).append(' ');
+                }
+                L.i(TAG, "WaterMarkBuilder 字段 = " + fb);
+                StringBuilder mb = new StringBuilder();
+                for (java.lang.reflect.Method m : wmb.getDeclaredMethods()) {
+                    if (m.getParameterCount() != 0) continue;
+                    mb.append(m.getName()).append(':').append(m.getReturnType().getSimpleName()).append(' ');
+                }
+                L.i(TAG, "WaterMarkBuilder getter = " + mb);
+            } catch (Throwable t) {
+                L.w(TAG, "列举 WaterMarkBuilder 失败: " + t);
+            }
+
+            if (n == 0) {
+                state = State.NOT_FOUND;
+                note = "没找到水印相关方法";
+            } else {
+                state = State.PARTIAL;   // 先只观测，确认命中后再改行为
+                note = "已挂 " + n + " 处（观测中）: " + found.toString().trim();
+            }
+            L.i(TAG, note);
+            return n > 0;
+
+        } catch (Throwable t) {
+            state = State.FAILED;
+            note = "安装失败: " + t.getClass().getSimpleName();
+            L.e(TAG, note, t);
+            return false;
+        }
+    }
+
+    /** \u6cbf\u7ee7\u627f\u94fe\u53d6\u5b57\u6bb5\uff08getObjectField \u53ea\u67e5\u5f53\u524d\u7c7b\uff0c\u7236\u7c7b\u4f1a\u5931\u8d25\uff09\u3002 */
+    private static String getStr(Object o, String name) {
+        try {
+            Class<?> c = o.getClass();
+            while (c != null && c != Object.class) {
+                try {
+                    java.lang.reflect.Field f = c.getDeclaredField(name);
+                    f.setAccessible(true);
+                    Object v = f.get(o);
+                    return v == null ? null : String.valueOf(v);
+                } catch (NoSuchFieldException ignored) {
+                    c = c.getSuperclass();
+                }
+            }
+        } catch (Throwable ignored) { }
+        return null;
+    }
+
+    /** \u62f7\u8d1d\u6587\u4ef6\uff08\u5206\u5757\uff0c\u907f\u514d\u5927\u89c6\u9891\u7206\u5185\u5b58\uff09\u3002 */
+    private static void copyFile(java.io.File src, java.io.File dst) throws Throwable {
+        java.io.InputStream in = new java.io.FileInputStream(src);
+        java.io.OutputStream out = new java.io.FileOutputStream(dst);
+        try {
+            byte[] buf = new byte[65536];
+            int r;
+            while ((r = in.read(buf)) > 0) out.write(buf, 0, r);
+            out.flush();
+        } finally {
+            try { in.close(); } catch (Throwable ignored) { }
+            try { out.close(); } catch (Throwable ignored) { }
+        }
+    }
+
+    /** \u628a\u5bf9\u8c61\u7684\u6240\u6709\u5b57\u6bb5\u540d+\u503c\u6253\u51fa\u6765\uff0c\u7528\u4e8e\u627e\u300c\u52a0\u4e0d\u52a0\u6c34\u5370\u300d\u7684\u5f00\u5173\u3002 */
+    private static void dumpFields(Object o) {
+        try {
+            StringBuilder sb = new StringBuilder();
+            sb.append(o.getClass().getSimpleName()).append("{");
+            int n = 0;
+            for (Class<?> c = o.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+                for (java.lang.reflect.Field f : c.getDeclaredFields()) {
+                    if (n++ > 40) { sb.append("..."); break; }
+                    try {
+                        f.setAccessible(true);
+                        Object v = f.get(o);
+                        sb.append(f.getName()).append('=');
+                        String sv = String.valueOf(v);
+                        sb.append(sv.length() > 45 ? sv.substring(0, 45) + "..." : sv).append(' ');
+                    } catch (Throwable ignored) { }
+                }
+            }
+            sb.append("}");
+            L.i(TAG, "FIELDS " + sb);
+        } catch (Throwable ignored) { }
+    }
+
+    /** \u628a getter \u7684\u8fd4\u56de\u503c\u4e5f\u6253\u51fa\u6765\uff08\u6bd4\u5b57\u6bb5\u66f4\u53ef\u9760\uff0c\u56e0\u4e3a\u53ef\u80fd\u662f\u8ba1\u7b97\u51fa\u7684\uff09\u3002 */
+    private static void dumpGetters(Object o) {
+        try {
+            StringBuilder sb = new StringBuilder();
+            int n = 0;
+            for (java.lang.reflect.Method m : o.getClass().getMethods()) {
+                if (m.getParameterCount() != 0) continue;
+                String mn = m.getName();
+                if (!mn.startsWith("get") && !mn.startsWith("is")) continue;
+                if (mn.equals("getClass")) continue;
+                if (n++ > 30) { sb.append("..."); break; }
+                try {
+                    Object v = m.invoke(o);
+                    String sv = String.valueOf(v);
+                    sb.append(mn).append('=').append(sv.length() > 40 ? sv.substring(0,40)+"..." : sv).append(' ');
+                } catch (Throwable ignored) { }
+            }
+            L.i(TAG, "GETTERS " + sb);
+        } catch (Throwable ignored) { }
+    }
+
+    public static String stats() {
+        return "命中 " + hits + " | " + lastSig;
+    }
+}

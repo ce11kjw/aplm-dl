@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.aplm123.dl2"
+    android:versionCode="268"
+    android:versionName="2.6.8">
+
+    <!-- ⚠️ 必须声明：缺省时 targetSdk=0 会被当作 Android 4.0 以前，
+         系统开启屏幕兼容模式（虚拟 320x480 再放大），
+         导致 density 报 1.0、文字被放大、布局全错位。 -->
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
+
+
+    <!-- Android 11+ 包可见性：不声明 queries 时 getPackageInfo() 对未声明的包
+         会抛 NameNotFoundException，导致「宿主检测」永远显示未安装。 -->
+    <queries>
+        <package android:name="com.zhiliaoapp.musically" />
+        <package android:name="com.ss.android.ugc.trill" />
+    </queries>
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+
+    <application
+        android:label="墨存"
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+        android:icon="@drawable/ic_launcher"
+        android:allowBackup="false"
+        android:usesCleartextTraffic="true">
+
+        <activity android:name=".ui.MainActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|keyboardHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <meta-data android:name="xposedmodule" android:value="true" />
+        <meta-data android:name="xposeddescription" android:value="TikTok 无水印下载 + 图集 + SIM 地区伪装" />
+        <meta-data android:name="xposedminversion" android:value="82" />
+        <meta-data android:name="xposedscope" android:resource="@array/xposed_scope" />
+    </application>
+</manifest>

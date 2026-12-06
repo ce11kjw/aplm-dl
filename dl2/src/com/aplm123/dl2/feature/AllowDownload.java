@@ -1,0 +1,202 @@
+package com.aplm123.dl2.feature;
+
+import com.aplm123.dl2.core.Feature;
+import com.aplm123.dl2.core.L;
+
+import de.robv.android.xposed.XC_MethodHook;
+import de.robv.android.xposed.XposedBridge;
+import de.robv.android.xposed.XposedHelpers;
+
+/**
+ * 强制允许下载：作者关闭「允许保存」时，原生分享面板里的下载按钮会消失。
+ *
+ * ===== 反编译依据（47.9.3 smali3）=====
+ * com.ss.android.ugc.aweme.feed.model.AwemeStatus：
+ *   .field public downloadStatus:I
+ *   .method public final getDownloadStatus()I
+ *   .method public final setDownloadStatus(I)V
+ * 没有 isAllowDownload —— 权限判断只看这个 int。
+ *
+ * ===== 取值 =====
+ * 实测「没有下载按钮」的视频 downloadStatus != 0；允许的为 0。
+ * 所以 hook getter 一律返回 0。
+ *
+ * ⚠️ 只改 getter，不改字段本身 —— 避免影响其他逻辑（如埋点/风控上报）。
+ */
+public final class AllowDownload implements Feature {
+
+    private static final String TAG = "allowdl";
+    private static final String STATUS = "com.ss.android.ugc.aweme.feed.model.AwemeStatus";
+    private static final String CONVERT = "com.ss.android.ugc.tiktok.ConvertHelper";
+    private static final String AWEME_CLASS = "com.ss.android.ugc.aweme.feed.model.Aweme";
+
+    private volatile State state = State.IDLE;
+    private volatile String note = "未安装";
+
+    public static volatile int forced;
+    public static volatile int prevented;
+    public static volatile int aclShown;
+    public static volatile int dlAclOpen;
+    public static volatile int saveEnabled;
+    public static volatile String lastRaw = "-";
+
+    @Override public String id() { return "allow_download"; }
+    @Override public String title() { return "强制允许下载"; }
+    @Override public State state() { return state; }
+    @Override public String statusText() { return note; }
+
+    @Override
+    public boolean install(ClassLoader cl) {
+        if (cl == null) { state = State.FAILED; note = "ClassLoader 空"; return false; }
+        try {
+            Class<?> status = XposedHelpers.findClass(STATUS, cl);
+            XposedBridge.hookAllMethods(status, "getDownloadStatus", new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam p) {
+                    Object r = p.getResult();
+                    if (r instanceof Integer) {
+                        int raw = (Integer) r;
+                        if (raw != 0) {
+                            lastRaw = String.valueOf(raw);
+                            forced++;
+                        }
+                    }
+                    p.setResult(0);
+                }
+            });
+            // ==== VideoControl.allowDownload：真正的「允许下载」开关 ====
+            // ConvertHelper 里有个 Kotlin 扩展函数：
+            //   com$ss$ugc$tiktok$proto$VideoControlV2$$com$ss$ugc$aweme$feed$model$VideoControl
+            //   (LX/04s8; VideoControl) -> VideoControl
+            // 它把 API 的 allow_download 写进 model，之后 UI 才读。
+            // 名字带 $ 不好精确匹配，按「返回 VideoControl + 2 参数」筛。
+            try {
+                Class<?> conv = XposedHelpers.findClass(CONVERT, cl);
+                int hooked = 0;
+                for (java.lang.reflect.Method m : conv.getDeclaredMethods()) {
+                    if (!"com.ss.android.ugc.aweme.feed.model.VideoControl".equals(m.getReturnType().getName())) continue;
+                    if (m.getParameterCount() != 2) continue;
+                    m.setAccessible(true);
+                    XposedBridge.hookMethod(m, new XC_MethodHook() {
+                        @Override protected void afterHookedMethod(MethodHookParam p) {
+                            Object vc = p.getResult();
+                            if (vc == null) return;
+                            try {
+                                Object cur = XposedHelpers.getObjectField(vc, "allowDownload");
+                                if (cur instanceof Boolean && (Boolean) cur) return;
+                                XposedHelpers.setObjectField(vc, "allowDownload", Boolean.TRUE);
+                                forced++;
+                            } catch (Throwable ignored) { }
+                        }
+                    });
+                    hooked++;
+                }
+                L.i(TAG, "VideoControl 转换方法已挂 " + hooked + " 个");
+            } catch (Throwable t) {
+                L.w(TAG, "ConvertHelper 挂载失败: " + t);
+            }
+
+            // ==== Aweme.isPreventDownload()：真正的「禁止下载」标志 ====
+            // smali: iget-boolean v0, p0, Aweme->preventDownload:Z / return v0
+            try {
+                Class<?> aweme = XposedHelpers.findClass(AWEME_CLASS, cl);
+                XposedBridge.hookAllMethods(aweme, "isPreventDownload", new XC_MethodHook() {
+                    @Override protected void afterHookedMethod(MethodHookParam p) {
+                        if (Boolean.TRUE.equals(p.getResult())) { prevented++; p.setResult(Boolean.FALSE); }
+                    }
+                });
+                XposedBridge.hookAllMethods(aweme, "getPreventDownload$common_model_release", new XC_MethodHook() {
+                    @Override protected void afterHookedMethod(MethodHookParam p) {
+                        if (Boolean.TRUE.equals(p.getResult())) { prevented++; p.setResult(Boolean.FALSE); }
+                    }
+                });
+                L.i(TAG, "isPreventDownload 已挂");
+            } catch (Throwable t) {
+                L.w(TAG, "isPreventDownload 挂载失败: " + t);
+            }
+
+            // ==== ★ 真正的关键点：作者关了下载时，「保存」项根本不会被创建 ====
+            // 0HiL.LJIIZILJ() 里建 0HnX（key()=="save"）之前：
+            //   acl = aweme.getAwemeACLShareInfo().getDownloadGeneral()
+            //   if (acl != null && acl.getShowType() == 0) return-void;
+            // ⇒ 让 getDownloadGeneral() 返回 null，创建流程就会继续走下去。
+            //   （注意：不能把 showType 改成 1，0KCU.enable() 里 showType==1 会把项禁用变灰）
+            try {
+                Class<?> aclShare = XposedHelpers.findClass(
+                        "com.ss.android.ugc.aweme.feed.model.AwemeACLShare", cl);
+                for (String getter : new String[]{"getDownloadGeneral", "getDownloadMaskPanel"}) {
+                    XposedBridge.hookAllMethods(aclShare, getter, new XC_MethodHook() {
+                        @Override protected void afterHookedMethod(MethodHookParam p) {
+                            Object r = p.getResult();
+                            if (r == null) return;
+                            // 不返回 null（那会让面板拿到裸动作，渲染变异常），
+                            // 而是把 showType 改成 2：看起来就像服务端允许下载。
+                            try {
+                                Object st = XposedHelpers.getObjectField(r, "showType");
+                                if (st instanceof Integer && (Integer) st != 2) {
+                                    XposedHelpers.setIntField(r, "showType", 2);
+                                    dlAclOpen++;
+                                }
+                            } catch (Throwable ignored) { }
+                        }
+                    });
+                }
+                L.i(TAG, "下载 ACL showType 已强制为 2");
+            } catch (Throwable t) {
+                L.w(TAG, "AwemeACLShare 挂载失败: " + t);
+            }
+
+            // ==== ★ 最后一道：0HnX.enable() ====
+            // 0HnX（key()=="save"，就是分享面板的「保存」）的 enable()：
+            //   acl.getDownloadGeneral() 非空 && showType==2 && isSharedStoryVisible && !评论视频 才 true
+            //   其它一律 false
+            // ⇒ 把 getDownloadGeneral 置空后，创建这关过了，但 enable() 变成 false
+            //   （日志已见 "0Hi4.LIZJ 加入 key=save"，但 UI 不画）。所以这里强制 true。
+            try {
+                Class<?> saveAction = XposedHelpers.findClass("X.0HnX", cl);
+                XposedBridge.hookAllMethods(saveAction, "enable", new XC_MethodHook() {
+                    @Override protected void afterHookedMethod(MethodHookParam p) {
+                        if (!Boolean.TRUE.equals(p.getResult())) { p.setResult(Boolean.TRUE); saveEnabled++; }
+                    }
+                });
+                L.i(TAG, "0HnX.enable 已强制 true");
+            } catch (Throwable t) {
+                L.w(TAG, "0HnX 挂载失败: " + t);
+            }
+
+            // ==== 点击链路探针（轻量、常驻）====
+            // 用来区分：面板没派发 → 没 LJI；派发了但不下载 → 有 LJI 没下载链。
+            try {
+                Class<?> saveAction = XposedHelpers.findClass("X.0HnX", cl);
+                XposedBridge.hookAllMethods(saveAction, "LJI", new XC_MethodHook() {
+                    @Override protected void beforeHookedMethod(MethodHookParam p) {
+                        L.i(TAG, "点击到达 0HnX.LJI");
+                    }
+                });
+                XposedBridge.hookAllMethods(saveAction, "LJIJJLI", new XC_MethodHook() {
+                    @Override protected void beforeHookedMethod(MethodHookParam p) {
+                        L.i(TAG, "进入 0HnX.LJIJJLI（开始下载流程）");
+                    }
+                });
+                Class<?> chain = XposedHelpers.findClass("X.1QZ7", cl);
+                XposedBridge.hookAllMethods(chain, "LIZIZ", new XC_MethodHook() {
+                    @Override protected void beforeHookedMethod(MethodHookParam p) {
+                        L.i(TAG, "原生下载链 1QZ7.LIZIZ 已启动");
+                    }
+                });
+                L.i(TAG, "点击探针已挂（LJI / LJIJJLI / 1QZ7）");
+            } catch (Throwable t) {
+                L.w(TAG, "点击探针挂载失败: " + t);
+            }
+
+            state = State.OK;
+            note = "downloadStatus=0 + allowDownload=true + 禁下载=false + ACL已放开";
+            L.i(TAG, note);
+            return true;
+        } catch (Throwable t) {
+            state = State.FAILED;
+            note = "安装异常: " + t;
+            L.e(TAG, "install", t);
+            return false;
+        }
+    }
+}

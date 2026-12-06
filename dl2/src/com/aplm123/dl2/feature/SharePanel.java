@@ -1,0 +1,347 @@
+package com.aplm123.dl2.feature;
+
+import android.content.Context;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import com.aplm123.dl2.core.Feature;
+import com.aplm123.dl2.core.L;
+
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
+import java.util.WeakHashMap;
+
+import de.robv.android.xposed.XC_MethodHook;
+import de.robv.android.xposed.XposedBridge;
+import de.robv.android.xposed.XposedHelpers;
+
+/**
+ * 分享面板注入：往原生分享面板底部加一行「存封面 / 存头像」。
+ *
+ * ===== 定位方式（复用 v1 经验，不依赖 resource id）=====
+ * 宿主的 resource id 是 aapt 生成的短名（qbw / wqm），每版都变，硬编码必然失效。
+ * 这里只看 View 树的结构特征：
+ *   ① 类名含 share 且含 panel/dialog/sheet/board，且可点击子项 >= 2
+ *   ② 或：位于屏幕 70% 以下 + 文案命中 >= 2 个分享词 + 存在列表类容器
+ * 分享词：分享 / 转发 / 复制链接 / 私信 / 微信 / 朋友圈 / 保存本地 / 举报
+ *
+ * 判定收紧过：v1 原版只要「可点击 >=3 且在屏下 40%」就算，底部任何多按钮容器都会误中。
+ */
+public final class SharePanel implements Feature {
+
+    private static final String TAG = "share";
+    private static final String MARK = "aplm-dl2-share-row";
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+
+    private static final WeakHashMap<View, Boolean> DONE = new WeakHashMap<View, Boolean>();
+    private static volatile boolean installed;
+
+    public static volatile int injected;
+    public static volatile String lastPanel = "-";
+
+    private static volatile State state = State.IDLE;
+    private static volatile String note = "未安装";
+
+    @Override public String id() { return "share_panel"; }
+    @Override public String title() { return "分享面板按钮"; }
+    @Override public State state() { return state; }
+    @Override public String statusText() { return note; }
+
+    @Override
+    public boolean install(ClassLoader cl) {
+        if (installed) { state = State.OK; return true; }
+        try {
+            XposedBridge.hookAllMethods(View.class, "onAttachedToWindow", new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam p) {
+                    if (!(p.thisObject instanceof ViewGroup)) return;
+                    final ViewGroup group = (ViewGroup) p.thisObject;
+                    MAIN.post(new Runnable() { @Override public void run() { inspect(group); } });
+                    MAIN.postDelayed(new Runnable() { @Override public void run() { inspect(group); } }, 180L);
+                }
+            });
+            installed = true;
+            state = State.OK;
+            note = "已监听 View 树";
+            L.i(TAG, note);
+            return true;
+        } catch (Throwable t) {
+            state = State.FAILED;
+            note = "安装异常: " + t;
+            L.e(TAG, "install", t);
+            return false;
+        }
+    }
+
+    private static void inspect(ViewGroup group) {
+        try {
+            if (!group.isShown() || group.getWidth() == 0 || group.getHeight() == 0) return;
+            if (group.getChildCount() < 2) return;
+            if (group.findViewWithTag(MARK) != null) return;
+
+            View root = group.getRootView();
+            synchronized (DONE) {
+                if (root != null && DONE.containsKey(root)) return;
+            }
+            if (!isSharePanel(group)) return;
+
+            lastPanel = group.getClass().getName();
+            View row = createRow(group.getContext());
+            if (row == null) return;
+            row.setTag(MARK);
+            if (!addRow(group, row)) return;
+
+            synchronized (DONE) {
+                if (root != null) DONE.put(root, Boolean.TRUE);
+            }
+            injected++;
+            state = State.OK;
+            note = "已注入 " + injected + " 次";
+            L.i(TAG, "分享面板注入成功: " + lastPanel);
+        } catch (Throwable t) {
+            L.e(TAG, "inspect", t);
+        }
+    }
+
+    /** 复用 v1 收紧后的判据。 */
+    private static boolean isSharePanel(ViewGroup group) {
+        String className = group.getClass().getName().toLowerCase(Locale.ROOT);
+        boolean namedShare = className.contains("share")
+                && (className.contains("panel") || className.contains("dialog")
+                    || className.contains("sheet") || className.contains("board"));
+
+        int[] location = new int[2];
+        group.getLocationOnScreen(location);
+        int screenHeight = group.getResources().getDisplayMetrics().heightPixels;
+        boolean inLowerScreen = location[1] + group.getHeight() > screenHeight * 0.70f;
+
+        Signals s = new Signals();
+        collect(group, s, 0);
+
+        if (namedShare && s.clickable >= 2) return true;
+        return inLowerScreen && s.words.size() >= 2 && s.listLike;
+    }
+
+    private static final class Signals {
+        final Set<String> words = new HashSet<String>();
+        int clickable;
+        boolean listLike;
+    }
+
+    private static final String[] SHARE_WORDS = {
+        "分享", "转发", "复制链接", "私信", "微信", "朋友圈", "保存本地", "举报"
+    };
+
+    private static void collect(View view, Signals out, int depth) {
+        if (view == null || depth > 5) return;
+        if (view.isClickable()) out.clickable++;
+
+        String cn = view.getClass().getName().toLowerCase(Locale.ROOT);
+        if (cn.contains("recycler") || cn.contains("grid") || cn.contains("viewpager")) {
+            out.listLike = true;
+        }
+        if (view instanceof TextView) {
+            String text = String.valueOf(((TextView) view).getText());
+            for (String w : SHARE_WORDS) {
+                if (text.contains(w)) out.words.add(w);
+            }
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) view;
+            int limit = Math.min(g.getChildCount(), 24);
+            for (int i = 0; i < limit; i++) collect(g.getChildAt(i), out, depth + 1);
+        }
+    }
+
+    /** 分享面板底部：按宿主原生的样子做「圆形图标 + 下方文字」，一行五个。 */
+    private static View createRow(Context ctx) {
+        try {
+            LinearLayout row = new LinearLayout(ctx);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setTag(MARK);
+            int pad = dp(ctx, 8);
+            row.setPadding(pad, pad, pad, pad);
+
+            row.addView(nativeItem(ctx, Icons.COVER, "\u5b58\u5c01\u9762", new View.OnClickListener() {
+                @Override public void onClick(View v) { doSave(v.getContext(), true); }
+            }));
+            row.addView(nativeItem(ctx, Icons.AVATAR, "\u5b58\u5934\u50cf", new View.OnClickListener() {
+                @Override public void onClick(View v) { doSave(v.getContext(), false); }
+            }));
+            row.addView(nativeItem(ctx, Icons.MUSIC, "\u97f3\u4e50", new View.OnClickListener() {
+                @Override public void onClick(View v) { doMusic(v.getContext()); }
+            }));
+            row.addView(nativeItem(ctx, Icons.INFO, "\u4fe1\u606f", new View.OnClickListener() {
+                @Override public void onClick(View v) { doInfo(v.getContext()); }
+            }));
+            row.addView(nativeItem(ctx, Icons.MORE, "\u66f4\u591a", new View.OnClickListener() {
+                @Override public void onClick(View v) { doMore(v.getContext()); }
+            }));
+            return row;
+        } catch (Throwable t) {
+            L.e(TAG, "createRow", t);
+            return null;
+        }
+    }
+
+    /**
+     * 单个原生风格分享项：浅色圆形底 + 居中符号 + 下方文字。
+     * 尺寸参考宿主：图标 52dp、文字 11sp、各项等宽。
+     */
+    private static View nativeItem(Context ctx, final int which, String label, View.OnClickListener l) {
+        LinearLayout item = new LinearLayout(ctx);
+        item.setOrientation(LinearLayout.VERTICAL);
+        item.setGravity(Gravity.CENTER_HORIZONTAL);
+        item.setPadding(0, dp(ctx, 4), 0, dp(ctx, 4));
+
+        // 圆底 + 符号
+        FrameLayout circle = new FrameLayout(ctx);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(0xfff1f2f4);            // 宿主第二排图标的浅灰底
+        circle.setBackground(bg);
+
+        ImageView icon = new ImageView(ctx);
+        // 注意：不能用 setImageResource(R.drawable.x) —— 注入环境里那会去宿主的资源表找，
+        // 本模块的资源 ID 在宿主里不存在，结果就是空圆。所以图标由 Icons 现画。
+        icon.setImageDrawable(Icons.get(ctx, which));
+        circle.addView(icon, new FrameLayout.LayoutParams(dp(ctx, 24), dp(ctx, 24), Gravity.CENTER));
+
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(ctx, 52), dp(ctx, 52));
+        item.addView(circle, clp);
+
+        TextView tv = new TextView(ctx);
+        tv.setText(label);
+        tv.setTextSize(11f);
+        tv.setTextColor(0xff161823);
+        tv.setGravity(Gravity.CENTER);
+        tv.setSingleLine(true);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.topMargin = dp(ctx, 6);
+        item.addView(tv, tlp);
+
+        item.setClickable(true);
+        item.setOnClickListener(l);
+
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        item.setLayoutParams(ilp);
+        return item;
+    }
+
+    /** 存封面 / 存头像。 */
+    private static void doSave(Context ctx, boolean cover) {
+        Object aweme = AwemeTracker.last();
+        if (aweme == null) { toast(ctx, "还没读到作品，滑动一下再试"); return; }
+        if (cover) {
+            ExtraAssets.saveCoverOnly(aweme);
+            toast(ctx, "正在保存封面…");
+        } else {
+            ExtraAssets.saveAvatarOnly(aweme);
+            toast(ctx, "正在保存头像…");
+        }
+        L.i(TAG, (cover ? "存封面" : "存头像") + " 触发");
+    }
+
+    /** 下载背景音乐到 Music/aplm-dl。 */
+    private static void doMusic(Context ctx) {
+        Object aweme = AwemeTracker.last();
+        if (aweme == null) { toast(ctx, "还没读到作品，滑动一下再试"); return; }
+        boolean ok = ShareExtras.saveMusic(ctx, aweme);
+        toast(ctx, ok ? "正在下载音乐…" : "这条作品没有音乐地址");
+        L.i(TAG, "下载音乐 " + (ok ? "已触发" : "失败"));
+    }
+
+    /** 作品信息卡。 */
+    private static void doInfo(final Context ctx) {
+        final Object aweme = AwemeTracker.last();
+        if (aweme == null) { toast(ctx, "还没读到作品，滑动一下再试"); return; }
+        UiKit.info(ctx, "视频信息", ShareExtras.infoText(aweme));
+    }
+
+    /** 更多：模块设置 / 插眼 / 插眼列表 / 画质诊断 / 存评论图。 */
+    private static void doMore(final Context ctx) {
+        final Object aweme = AwemeTracker.last();
+        final String[] items = { "模块设置", "视频插眼", "插眼列表", "画质诊断", "存评论图" };
+        UiKit.menu(ctx, "墨存", items, new UiKit.Pick() {
+            @Override public void onPick(int which) {
+                switch (which) {
+                    case 0:
+                        if (!ShareExtras.openSettings(ctx)) toast(ctx, "打不开模块 App");
+                        break;
+                    case 1:
+                        if (aweme == null) { toast(ctx, "还没读到作品"); break; }
+                        toast(ctx, ShareExtras.pin(aweme) ? "已插眼" : "插眼失败");
+                        break;
+                    case 2:
+                        UiKit.info(ctx, "插眼列表", ShareExtras.pinsText());
+                        break;
+                    case 3:
+                        if (aweme == null) { toast(ctx, "还没读到作品"); break; }
+                        UiKit.info(ctx, "画质诊断", ShareExtras.diagnoseText(aweme));
+                        break;
+                    case 4: {
+                        int c = CommentImages.count();
+                        if (c == 0) { toast(ctx, "还没缓存到评论图"); break; }
+                        CommentImages.saveAll();
+                        toast(ctx, "正在保存 " + c + " 张…");
+                        break;
+                    }
+                    default: break;
+                }
+            }
+        });
+    }
+
+    private static int dp(Context ctx, int v) {
+        try {
+            return Math.round(v * ctx.getResources().getDisplayMetrics().density);
+        } catch (Throwable t) {
+            return v * 3;
+        }
+    }
+
+    /** 按容器类型选插入方式；失败返回 false。 */
+    private static boolean addRow(ViewGroup group, View row) {
+        try {
+            if (group instanceof LinearLayout) {
+                LinearLayout ll = (LinearLayout) group;
+                if (ll.getOrientation() == LinearLayout.VERTICAL) {
+                    ll.addView(row, new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                    return true;
+                }
+                return false;
+            }
+            FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            flp.gravity = Gravity.BOTTOM;
+            group.addView(row, flp);
+            return true;
+        } catch (Throwable t) {
+            L.e(TAG, "addRow", t);
+            return false;
+        }
+    }
+
+    private static void toast(final Context ctx, final String msg) {
+        MAIN.post(new Runnable() {
+            @Override public void run() {
+                try {
+                    android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_SHORT).show();
+                } catch (Throwable ignored) { }
+            }
+        });
+    }
+}

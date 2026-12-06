@@ -1,0 +1,769 @@
+package com.aplm123.dl2.ui;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.content.pm.PackageInfo;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import com.aplm123.dl2.core.Store;
+import com.aplm123.dl2.feature.RegionPresets;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 墨存 设置界面。
+ *
+ * 设计约束（沿用 v1 的教训）：
+ *   ① 卡片用渐变 + 棱线，不透明做主，保证可读（不做真透明）
+ *   ② 主色只做强调，不大面积铺
+ *   ③ 每个开关都带一句说明，避免「不知道开了会发生什么」
+ *   ④ 状态用灯点 / 徽章表达，而不是只有开关
+ *   ⑤ 同一份信息只出现一次
+ */
+public final class MainActivity extends Activity {
+
+    // ─────────── 设计 token ───────────
+    private static final int BG_TOP      = 0xff0f1218;
+    private static final int BG_BOTTOM   = 0xff151019;
+    private static final int CARD_TOP    = 0xff1d2230;
+    private static final int CARD_BOTTOM = 0xff17131a;
+    private static final int CARD_STROKE = 0x33ffffff;
+    private static final int TEXT        = 0xfff2f4f8;
+    private static final int DIM         = 0xff8b95a7;
+    private static final int FAINT       = 0xff5b6472;
+    private static final int ACCENT      = 0xfffe2c55;
+    private static final int CYAN        = 0xff25f4ee;
+    private static final int GREEN       = 0xff3ddc84;
+    private static final int TRACK_OFF   = 0xff2c3140;
+    private static final int THUMB_OFF   = 0xff7a8497;
+    private static final int LINE        = 0x1affffff;
+
+    private static final String HOST_A = "com.zhiliaoapp.musically";
+    private static final String HOST_B = "com.ss.android.ugc.trill";
+
+    private static final String[] SWITCH_KEYS = {
+            Store.K_SAVE_BUTTON, Store.K_ALBUM_CLEAN, Store.K_SHARE_PANEL,
+            Store.K_PURIFY, Store.K_SIM_REGION
+    };
+
+    private float d;
+    private LinearLayout root;
+    private TextView headerChip;
+    private TextView regionBadge;
+    private TextView regionName;
+    private TextView regionMeta;
+    private final List<Runnable> painters = new ArrayList<>();
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        d = density();
+        Store.init(this);
+
+        getWindow().setStatusBarColor(Color.TRANSPARENT);
+        getWindow().setNavigationBarColor(BG_BOTTOM);
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        scroll.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM, new int[]{ BG_TOP, BG_BOTTOM }));
+
+        root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        int px = dp(18);
+        root.setPadding(px, statusBarHeight() + dp(14), px, navBarHeight() + dp(22));
+        scroll.addView(root, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        buildHero();
+        buildFeatures();
+        buildRegion();
+        buildHosts();
+        buildFooter();
+
+        setContentView(scroll);
+        updateHeader();
+        updateRegion();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        updateHeader();
+        updateRegion();
+        for (Runnable r : painters) {
+            try { r.run(); } catch (Throwable ignored) { }
+        }
+    }
+
+    // ─────────── 头部 ───────────
+
+    private void buildHero() {
+        LinearLayout hero = new LinearLayout(this);
+        hero.setOrientation(LinearLayout.HORIZONTAL);
+        hero.setGravity(Gravity.CENTER_VERTICAL);
+        hero.setPadding(0, dp(2), 0, dp(16));
+
+        int sz = dp(52);
+        FrameLayout iconBox = new FrameLayout(this);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(sz, sz);
+        ilp.rightMargin = dp(14);
+        GradientDrawable ib = new GradientDrawable();
+        ib.setCornerRadius(dp(16));
+        ib.setColor(0xff1d2230);
+        ib.setStroke(1, 0x2Affffff);
+        iconBox.setBackground(ib);
+        try {
+            ImageView iv = new ImageView(this);
+            Drawable app = getPackageManager().getApplicationIcon(getPackageName());
+            iv.setImageDrawable(app);
+            int inset = dp(9);
+            iconBox.addView(iv, new FrameLayout.LayoutParams(
+                    sz - inset * 2, sz - inset * 2, Gravity.CENTER));
+        } catch (Throwable ignored) { }
+        hero.addView(iconBox, ilp);
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+
+        TextView name = new TextView(this);
+        name.setText("墨存");
+        name.setTextColor(TEXT);
+        name.setTextSize(24);
+        name.setTypeface(Typeface.DEFAULT_BOLD);
+        col.addView(name);
+
+        TextView sub = new TextView(this);
+        sub.setText("TikTok 无水印 · 原生下载");
+        sub.setTextColor(DIM);
+        sub.setTextSize(12);
+        sub.setPadding(0, dp(3), 0, dp(8));
+        col.addView(sub);
+
+        headerChip = new TextView(this);
+        headerChip.setTextSize(11);
+        headerChip.setTypeface(Typeface.DEFAULT_BOLD);
+        headerChip.setGravity(Gravity.CENTER);
+        headerChip.setPadding(dp(11), dp(5), dp(11), dp(5));
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hlp.topMargin = dp(2);
+        col.addView(headerChip, hlp);
+
+        hero.addView(col, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        hero.addView(versionChip());
+        root.addView(hero);
+    }
+
+    private View versionChip() {
+        String ver = "";
+        try {
+            ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Throwable ignored) { }
+        TextView t = new TextView(this);
+        t.setText("v" + ver);
+        t.setTextColor(0xffff8aa3);
+        t.setTextSize(11);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(9), dp(4), dp(9), dp(4));
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(100));
+        g.setColor(0x1Afe2c55);
+        g.setStroke(1, 0x44fe2c55);
+        t.setBackground(g);
+        return t;
+    }
+
+    // ─────────── 功能开关 ───────────
+
+    private void buildFeatures() {
+        LinearLayout card = card();
+        card.addView(caption("功能"));
+        card.addView(switchRow("存", 0xffff6b8a, "强制保存按钮",
+                "作者关闭下载时，面板里也能保存", Store.K_SAVE_BUTTON, true));
+        card.addView(divider());
+        card.addView(switchRow("图", 0xff7c8cff, "图集无水印",
+                "多图作品保存时去掉水印", Store.K_ALBUM_CLEAN, true));
+        card.addView(divider());
+        card.addView(switchRow("享", GREEN, "分享面板按钮",
+                "底栏加「存封面 / 存头像」", Store.K_SHARE_PANEL, true));
+        card.addView(divider());
+        card.addView(switchRow("净", CYAN, "净化",
+                "去信息流广告 / 赞助角标 / 付费墙", Store.K_PURIFY, true));
+        card.addView(divider());
+        card.addView(switchRow("区", 0xffffa94d, "地区伪装",
+                "改 SIM 归属地，刷出目标地区内容", Store.K_SIM_REGION, true));
+        root.addView(card);
+    }
+
+    // ─────────── 地区 ───────────
+
+    private void buildRegion() {
+        LinearLayout card = card();
+        card.addView(caption("地区"));
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(2), 0, dp(14));
+
+        regionBadge = new TextView(this);
+        regionBadge.setTextSize(15);
+        regionBadge.setTypeface(Typeface.DEFAULT_BOLD);
+        regionBadge.setGravity(Gravity.CENTER);
+        int bs = dp(48);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(bs, bs);
+        blp.rightMargin = dp(14);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(14));
+        bg.setColor(0x1Afe2c55);
+        bg.setStroke(1, 0x55fe2c55);
+        regionBadge.setBackground(bg);
+        regionBadge.setTextColor(0xffff8aa3);
+        row.addView(regionBadge, blp);
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        regionName = new TextView(this);
+        regionName.setTextColor(TEXT);
+        regionName.setTextSize(20);
+        regionName.setTypeface(Typeface.DEFAULT_BOLD);
+        col.addView(regionName);
+
+        regionMeta = new TextView(this);
+        regionMeta.setTextColor(DIM);
+        regionMeta.setTextSize(11);
+        regionMeta.setPadding(0, dp(3), 0, 0);
+        regionMeta.setLineSpacing(dp(3), 1f);
+        col.addView(regionMeta);
+        row.addView(col, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        card.addView(row);
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        TextView pick = pillButton("切换地区", true);
+        pick.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openRegionSheet(); }
+        });
+        TextView reset = pillButton("恢复默认", false);
+        reset.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { resetAll(); }
+        });
+        bar.addView(pick, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        bar.addView(space(dp(10)));
+        bar.addView(reset, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        card.addView(bar);
+        root.addView(card);
+    }
+
+    private void updateRegion() {
+        String code = Store.getStr(Store.K_REGION_CODE, "US");
+        RegionPresets.P p = RegionPresets.get(code);
+        if (p == null) { p = RegionPresets.def(); }
+        if (regionBadge != null) regionBadge.setText(isoOf(code));
+        if (regionName != null) regionName.setText(p.label);
+        if (regionMeta != null) {
+            regionMeta.setText("MCC/MNC  " + p.mcc + " / " + p.mnc + "    " + p.carrier
+                    + "\n时区  " + p.timezone + "    语言  " + p.language);
+        }
+    }
+
+    private static String isoOf(String code) {
+        if (code == null) return "--";
+        String c = code.trim().toUpperCase();
+        return c.length() > 2 ? c.substring(0, 2) : c;
+    }
+
+    /** 底部弹层选地区，替代系统白底 AlertDialog。 */
+    private void openRegionSheet() {
+        try {
+            final Dialog dlg = new Dialog(this);
+            dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+            LinearLayout sheet = new LinearLayout(this);
+            sheet.setOrientation(LinearLayout.VERTICAL);
+            int p = dp(18);
+            sheet.setPadding(p, dp(12), p, dp(16));
+            GradientDrawable sg = new GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{ 0xff1e2433, 0xff16121a });
+            sg.setCornerRadii(new float[]{
+                    dp(24), dp(24), dp(24), dp(24), 0, 0, 0, 0 });
+            sg.setStroke(1, 0x2Affffff);
+            sheet.setBackground(sg);
+
+            View grip = new View(this);
+            GradientDrawable gg = new GradientDrawable();
+            gg.setCornerRadius(dp(100));
+            gg.setColor(0xff3a4150);
+            grip.setBackground(gg);
+            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(dp(38), dp(4));
+            glp.gravity = Gravity.CENTER_HORIZONTAL;
+            glp.bottomMargin = dp(14);
+            sheet.addView(grip, glp);
+
+            TextView t = new TextView(this);
+            t.setText("选择地区");
+            t.setTextColor(TEXT);
+            t.setTextSize(17);
+            t.setTypeface(Typeface.DEFAULT_BOLD);
+            t.setPadding(0, 0, 0, dp(12));
+            sheet.addView(t);
+
+            ScrollView sv = new ScrollView(this);
+            sv.setVerticalScrollBarEnabled(false);
+            sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            LinearLayout grid = new LinearLayout(this);
+            grid.setOrientation(LinearLayout.VERTICAL);
+
+            String[] codes = RegionPresets.codes();
+            String[] labels = RegionPresets.labels();
+            LinearLayout rowBox = null;
+            for (int i = 0; i < codes.length; i++) {
+                if (i % 2 == 0) {
+                    rowBox = new LinearLayout(this);
+                    rowBox.setOrientation(LinearLayout.HORIZONTAL);
+                    LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT);
+                    if (i > 0) rlp.topMargin = dp(8);
+                    grid.addView(rowBox, rlp);
+                }
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (i % 2 == 0) clp.rightMargin = dp(4); else clp.leftMargin = dp(4);
+                rowBox.addView(regionChip(codes[i], labels[i], dlg), clp);
+            }
+            sv.addView(grid);
+            sheet.addView(sv, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+            dlg.setContentView(sheet);
+            dlg.setCanceledOnTouchOutside(true);
+            dlg.show();
+
+            Window w = dlg.getWindow();
+            if (w != null) {
+                w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+                w.setGravity(Gravity.BOTTOM);
+                w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
+                        (int) (screenH() * 0.72f));
+            }
+        } catch (Throwable t) {
+            Toast.makeText(this, "打不开地区列表", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private View regionChip(final String code, final String label, final Dialog dlg) {
+        RegionPresets.P p = RegionPresets.get(code);
+        boolean cur = code.equals(Store.getStr(Store.K_REGION_CODE, "US"));
+
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(dp(12), dp(10), dp(12), dp(10));
+        GradientDrawable g = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                cur ? new int[]{ 0xff3a1c28, 0xff2a1620 }
+                    : new int[]{ 0xff232937, 0xff1b1822 });
+        g.setCornerRadius(dp(14));
+        g.setStroke(1, cur ? 0x88fe2c55 : 0x1affffff);
+        c.setBackground(g);
+        c.setClickable(true);
+
+        TextView t1 = new TextView(this);
+        t1.setText(label);
+        t1.setTextColor(cur ? 0xffff8aa3 : TEXT);
+        t1.setTextSize(13);
+        t1.setTypeface(Typeface.DEFAULT_BOLD);
+        t1.setSingleLine(true);
+        t1.setEllipsize(TextUtils.TruncateAt.END);
+        c.addView(t1);
+
+        TextView t2 = new TextView(this);
+        t2.setText(isoOf(code) + " · " + (p == null ? "" : p.carrier));
+        t2.setTextColor(FAINT);
+        t2.setTextSize(10);
+        t2.setPadding(0, dp(2), 0, 0);
+        t2.setSingleLine(true);
+        t2.setEllipsize(TextUtils.TruncateAt.END);
+        c.addView(t2);
+
+        c.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Store.setStr(Store.K_REGION_CODE, code);
+                updateRegion();
+                if (dlg != null) dlg.dismiss();
+                Toast.makeText(MainActivity.this,
+                        "已选 " + label + "，重启 TikTok 生效",
+                        Toast.LENGTH_SHORT).show();
+            }
+        });
+        return c;
+    }
+
+    // ─────────── 宿主检测 ───────────
+
+    private void buildHosts() {
+        LinearLayout card = card();
+        card.addView(caption("宿主"));
+        card.addView(hostRow(HOST_A, "TikTok 国际版"));
+        card.addView(divider());
+        card.addView(hostRow(HOST_B, "TikTok 备用包"));
+        root.addView(card);
+    }
+
+    private View hostRow(String pkg, String label) {
+        String ver = hostVersion(pkg);
+        boolean on = ver != null;
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(11), 0, dp(11));
+
+        View dot = new View(this);
+        GradientDrawable dg = new GradientDrawable();
+        dg.setShape(GradientDrawable.OVAL);
+        dg.setColor(on ? GREEN : 0xff3a4150);
+        dot.setBackground(dg);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(7), dp(7));
+        dlp.rightMargin = dp(11);
+        row.addView(dot, dlp);
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        TextView n = new TextView(this);
+        n.setText(label);
+        n.setTextColor(on ? TEXT : DIM);
+        n.setTextSize(14);
+        col.addView(n);
+        TextView pk = new TextView(this);
+        pk.setText(pkg);
+        pk.setTextColor(FAINT);
+        pk.setTextSize(10);
+        pk.setPadding(0, dp(2), 0, 0);
+        col.addView(pk);
+        row.addView(col, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView badge = new TextView(this);
+        badge.setText(on ? ("v" + ver) : "未安装");
+        badge.setTextSize(10);
+        badge.setTextColor(on ? CYAN : FAINT);
+        badge.setGravity(Gravity.CENTER);
+        badge.setPadding(dp(8), dp(3), dp(8), dp(3));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(100));
+        bg.setColor(on ? 0x1A25f4ee : 0x14202836);
+        badge.setBackground(bg);
+        row.addView(badge);
+        return row;
+    }
+
+    /**
+     * 读宿主版本。targetSdk 34 在 Android 11+ 有包可见性过滤：
+     * 未在 <queries> 声明的包 getPackageInfo() 会抛 NameNotFoundException，
+     * 所以这里再用 getInstalledPackages 兜一层。
+     */
+    private String hostVersion(String pkg) {
+        try {
+            PackageInfo pi = getPackageManager().getPackageInfo(pkg, 0);
+            if (pi != null && pi.versionName != null) return pi.versionName;
+        } catch (Throwable ignored) { }
+        try {
+            for (PackageInfo pi : getPackageManager().getInstalledPackages(0)) {
+                if (pkg.equals(pi.packageName) && pi.versionName != null) return pi.versionName;
+            }
+        } catch (Throwable ignored) { }
+        return null;
+    }
+
+    // ─────────── 页脚 ───────────
+
+    private void buildFooter() {
+        TextView tip = new TextView(this);
+        tip.setText("改完开关后，把 TikTok 从最近任务划掉再打开。\n"
+                + "SIM 相关属性只在进程启动时读一次。");
+        tip.setTextColor(FAINT);
+        tip.setTextSize(11);
+        tip.setLineSpacing(dp(5), 1f);
+        tip.setPadding(dp(4), dp(4), dp(4), 0);
+        root.addView(tip);
+
+        TextView foot = new TextView(this);
+        foot.setText("墨存 · 仅自用 · 不联网");
+        foot.setTextColor(0xff3d4453);
+        foot.setTextSize(10);
+        foot.setGravity(Gravity.CENTER);
+        foot.setPadding(0, dp(16), 0, 0);
+        root.addView(foot);
+    }
+
+    // ─────────── 行为 ───────────
+
+    private void updateHeader() {
+        if (headerChip == null) return;
+        int on = 0;
+        for (String k : SWITCH_KEYS) if (Store.getBool(k, true)) on++;
+        headerChip.setText(on + " / " + SWITCH_KEYS.length + " 已开启");
+        headerChip.setTextColor(on > 0 ? CYAN : FAINT);
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(100));
+        g.setColor(on > 0 ? 0x1A25f4ee : 0x14202836);
+        g.setStroke(1, on > 0 ? 0x4425f4ee : 0x22ffffff);
+        headerChip.setBackground(g);
+    }
+
+    private void resetAll() {
+        Store.setBool(Store.K_SAVE_BUTTON, true);
+        Store.setBool(Store.K_ALBUM_CLEAN, true);
+        Store.setBool(Store.K_SHARE_PANEL, true);
+        Store.setBool(Store.K_PURIFY, true);
+        Store.setBool(Store.K_SIM_REGION, true);
+        Store.setBool(Store.K_VIDEO_CLEAN, false);
+        Store.setBool(Store.K_SAVE_OVERRIDE, false);
+        Store.setStr(Store.K_REGION_CODE, "US");
+        for (Runnable r : painters) {
+            try { r.run(); } catch (Throwable ignored) { }
+        }
+        updateHeader();
+        updateRegion();
+        Toast.makeText(this, "已恢复默认", Toast.LENGTH_SHORT).show();
+    }
+
+    // ─────────── 组件 ───────────
+
+    private LinearLayout card() {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(dp(16), dp(12), dp(16), dp(12));
+        GradientDrawable g = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{ CARD_TOP, CARD_BOTTOM });
+        g.setCornerRadius(dp(20));
+        g.setStroke(1, CARD_STROKE);
+        c.setBackground(g);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(10);
+        c.setLayoutParams(lp);
+        return c;
+    }
+
+    private TextView caption(String s) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextColor(FAINT);
+        t.setTextSize(11);
+        t.setLetterSpacing(0.10f);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setPadding(0, 0, 0, dp(9));
+        return t;
+    }
+
+    private View divider() {
+        View v = new View(this);
+        v.setBackgroundColor(LINE);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 1);
+        lp.leftMargin = dp(44);
+        v.setLayoutParams(lp);
+        return v;
+    }
+
+    private View iconBlock(String glyph, int color) {
+        TextView v = new TextView(this);
+        v.setText(glyph);
+        v.setTextSize(13);
+        v.setTextColor(color);
+        v.setTypeface(Typeface.DEFAULT_BOLD);
+        v.setGravity(Gravity.CENTER);
+        int s = dp(32);
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(10));
+        g.setColor(withAlpha(color, 0x24));
+        g.setStroke(1, withAlpha(color, 0x44));
+        v.setBackground(g);
+        v.setLayoutParams(new LinearLayout.LayoutParams(s, s));
+        return v;
+    }
+
+    private View switchRow(String glyph, int iconColor, String label, String desc,
+                           final String key, boolean def) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(9), 0, dp(9));
+
+        row.addView(iconBlock(glyph, iconColor));
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+
+        TextView t = new TextView(this);
+        t.setText(label);
+        t.setTextColor(TEXT);
+        t.setTextSize(15);
+        col.addView(t);
+
+        TextView ds = new TextView(this);
+        ds.setText(desc);
+        ds.setTextColor(DIM);
+        ds.setTextSize(11);
+        ds.setPadding(0, dp(3), 0, 0);
+        ds.setLineSpacing(dp(2), 1f);
+        col.addView(ds);
+
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        clp.leftMargin = dp(12);
+        row.addView(col, clp);
+        row.addView(toggle(key, def));
+        return row;
+    }
+
+    /** 自绘胶囊开关：不依赖 OEM 的 Switch（实测在本机上被挤成两个字）。 */
+    private View toggle(final String key, final boolean def) {
+        final FrameLayout box = new FrameLayout(this);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(50), dp(30));
+        lp.leftMargin = dp(12);
+        box.setLayoutParams(lp);
+
+        final View track = new View(this);
+        box.addView(track, new FrameLayout.LayoutParams(dp(50), dp(30)));
+
+        final View thumb = new View(this);
+        FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(dp(24), dp(24));
+        tlp.leftMargin = dp(3);
+        tlp.topMargin = dp(3);
+        thumb.setLayoutParams(tlp);
+        box.addView(thumb);
+
+        final boolean[] cur = { Store.getBool(key, def) };
+        paintToggle(track, thumb, cur[0], false);
+
+        box.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                cur[0] = !cur[0];
+                Store.setBool(key, cur[0]);
+                paintToggle(track, thumb, cur[0], true);
+                updateHeader();
+            }
+        });
+
+        painters.add(new Runnable() {
+            @Override public void run() {
+                cur[0] = Store.getBool(key, def);
+                paintToggle(track, thumb, cur[0], true);
+            }
+        });
+        return box;
+    }
+
+    private void paintToggle(View track, View thumb, boolean on, boolean animate) {
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(100));
+        g.setColor(on ? ACCENT : TRACK_OFF);
+        if (!on) g.setStroke(1, 0x33ffffff);
+        track.setBackground(g);
+
+        GradientDrawable tg = new GradientDrawable();
+        tg.setShape(GradientDrawable.OVAL);
+        tg.setColor(on ? 0xffffffff : THUMB_OFF);
+        thumb.setBackground(tg);
+        thumb.setElevation(on ? dp(1) : 0f);
+
+        float target = on ? dp(23) : 0f;
+        if (animate) thumb.animate().translationX(target).setDuration(150).start();
+        else thumb.setTranslationX(target);
+    }
+
+    private TextView pillButton(String text, boolean primary) {
+        TextView b = new TextView(this);
+        b.setText(text);
+        b.setTextSize(13);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setTextColor(primary ? 0xffffffff : TEXT);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(dp(18), dp(10), dp(18), dp(10));
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(100));
+        if (primary) {
+            g.setColors(new int[]{ 0xffff4d70, ACCENT });
+            g.setOrientation(GradientDrawable.Orientation.LEFT_RIGHT);
+        } else {
+            g.setColor(0xff262c3a);
+            g.setStroke(1, 0x22ffffff);
+        }
+        b.setBackground(g);
+        b.setClickable(true);
+        return b;
+    }
+
+    private View space(int px) {
+        View v = new View(this);
+        v.setLayoutParams(new LinearLayout.LayoutParams(px, 1));
+        return v;
+    }
+
+    private static int withAlpha(int color, int alpha) {
+        return (color & 0x00ffffff) | ((alpha & 0xff) << 24);
+    }
+
+    // ─────────── 尺寸 ───────────
+
+    private float density() {
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        float dd = dm.density;
+        if (dd < 1.5f && dm.widthPixels > 0) dd = dm.widthPixels / 411f;
+        return dd;
+    }
+
+    private int statusBarHeight() {
+        int id = getResources().getIdentifier("status_bar_height", "dimen", "android");
+        return id > 0 ? getResources().getDimensionPixelSize(id) : dp(28);
+    }
+
+    private int navBarHeight() {
+        int id = getResources().getIdentifier("navigation_bar_height", "dimen", "android");
+        return id > 0 ? getResources().getDimensionPixelSize(id) : dp(24);
+    }
+
+    private int screenH() {
+        try {
+            android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
+            getWindowManager().getDefaultDisplay().getMetrics(dm);
+            return dm.heightPixels;
+        } catch (Throwable t) { return dp(640); }
+    }
+
+    private int dp(int v) {
+        return Math.round(v * d);
+    }
+}
