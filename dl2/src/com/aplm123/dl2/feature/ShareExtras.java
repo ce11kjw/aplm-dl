@@ -175,11 +175,11 @@ public final class ShareExtras {
                     if (os == null) return;
                     byte[] buf = new byte[64 * 1024];
                     int n;
-                    long done = 0;
+                    long written = 0;   // 不能叫 done —— 下面 ContentValues done 会撞名
                     while ((n = in.read(buf)) > 0) {
                         os.write(buf, 0, n);
-                        done += n;
-                        DownloadProgress.update(ctx, name, done, total);
+                        written += n;
+                        DownloadProgress.update(ctx, name, written, total);
                     }
                     os.flush();
                     os.close();
@@ -189,7 +189,7 @@ public final class ShareExtras {
                         app.getContentResolver().update(uri, done, null, null);
                     }
                     L.i(TAG, "视频已保存 " + name);
-                    DownloadProgress.ok(ctx, name, done);
+                    DownloadProgress.ok(ctx, name, written);
                     if (realId != null && realId.length() > 0) DoneLog.add(realId);
                 } catch (Throwable t) {
                     L.e(TAG, "saveVideo", t);
