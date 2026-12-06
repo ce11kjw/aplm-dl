@@ -5,6 +5,7 @@ import android.content.Context;
 import android.graphics.drawable.ColorDrawable;
 import android.text.InputFilter;
 import android.view.Gravity;
+import android.view.inputmethod.EditorInfo;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
@@ -71,6 +72,8 @@ public final class InputDialog {
 
         final EditText et = new EditText(ctx);
         et.setSingleLine(true);
+        // 键盘右下角显示"完成"而不是换行符 —— 单行输入框上换行没有意义
+        et.setImeOptions(EditorInfo.IME_ACTION_DONE);
         et.setText(initial == null ? "" : initial);
         et.setHint(hint == null ? "" : hint);
         et.setTextSize(15);
@@ -109,6 +112,20 @@ public final class InputDialog {
         View gap = new View(ctx);
         bar.addView(gap, new LinearLayout.LayoutParams(0, dp(ctx, 1), 1f));
 
+        // 回车 = 确定。单行输入框上摆一个"确定"却要用户去点，
+        // 是移动端最常见的一处多余操作。
+        et.setOnEditorActionListener(new android.widget.TextView.OnEditorActionListener() {
+            @Override public boolean onEditorAction(android.widget.TextView v, int actionId,
+                                                    android.view.KeyEvent e) {
+                if (actionId == EditorInfo.IME_ACTION_DONE
+                        || (e != null && e.getKeyCode() == android.view.KeyEvent.KEYCODE_ENTER)) {
+                    commit(dlg, et, onDone);
+                    return true;
+                }
+                return false;
+            }
+        });
+
         TextView ok = new TextView(ctx);
         ok.setText("确定");
         ok.setTextSize(14);
@@ -118,11 +135,7 @@ public final class InputDialog {
         ok.setClickable(true);
         ok.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                String text = et.getText() == null ? "" : et.getText().toString();
-                try { dlg.dismiss(); } catch (Throwable ignored) { }
-                if (onDone != null) {
-                    try { onDone.done(text); } catch (Throwable ignored) { }
-                }
+                commit(dlg, et, onDone);
             }
         });
         bar.addView(ok);
@@ -152,6 +165,15 @@ public final class InputDialog {
         // 再让用户点一下输入框纯属多余
         try { et.requestFocus(); } catch (Throwable ignored) { }
         GlassKit.enter(root, 0, 10f);
+    }
+
+    /** 提交：先关窗再回调 —— 回调里可能又弹一个浮层，顺序反了会闪一下。 */
+    private static void commit(Dialog dlg, EditText et, OnDone onDone) {
+        String text = et.getText() == null ? "" : et.getText().toString();
+        try { dlg.dismiss(); } catch (Throwable ignored) { }
+        if (onDone != null) {
+            try { onDone.done(text); } catch (Throwable ignored) { }
+        }
     }
 
     private static int dp(Context c, float v) {
