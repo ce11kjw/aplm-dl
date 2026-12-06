@@ -152,7 +152,7 @@ public final class ShareExtras {
                     c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) TikTok");
                     c.connect();
                     if (c.getResponseCode() != 200) {
-                        L.e(TAG, "saveVideo HTTP " + c.getResponseCode());
+                        L.w(TAG, "saveVideo HTTP " + c.getResponseCode());   // L.e 是三参签名
                         return;
                     }
                     in = c.getInputStream();
