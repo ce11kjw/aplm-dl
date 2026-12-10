@@ -1,0 +1,289 @@
+package com.aplm123.dl2.feature.twitter;
+
+import android.content.Context;
+import android.net.Uri;
+
+import com.aplm123.dl2.core.Ctx;
+import com.aplm123.dl2.core.Feature;
+import com.aplm123.dl2.core.L;
+import com.aplm123.dl2.core.Store;
+
+import java.util.Collections;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import de.robv.android.xposed.XC_MethodHook;
+import de.robv.android.xposed.XposedBridge;
+import de.robv.android.xposed.XposedHelpers;
+
+/**
+ * X 的视频下载：把「跳 Premium 购买页」改成「直接下载」。
+ *
+ * ===== 反编译依据（X 12.50.0-prod.01 / versionCode 312500001）=====
+ * 1) 付费墙入口（唯一，且很好认）
+ *    com.x.premium.upsell.a#b(s) 里：instanceof com.x.premium.upsell.r → "video_download"
+ *        —— 这就是「下载视频」这个动作的 referring_page 标识
+ *    com.x.navigation.mo#t() → "https://x.com/i/premium_sign_up?referring_page=video_download&tier=premium"
+ *    com.x.premiummanagement.paywall.deeplink.b#b(android.net.Uri) : List
+ *        实现 com.x.deeplink.n，命中 /i/premium_sign_up 后返回导航参数列表
+ *        ★ 这里就是「跳转」真正发生的地方 —— 返回空列表即不跳
+ *
+ * 2) 原生下载链路（不走它，因为它产出带水印的中间文件）
+ *    com.x.media.download.d#a(String,String,e) → File，目录 getCacheDir()/watermarked_video_download
+ *    com.x.media.download.d#c(String url,String mime,e,r)   OkHttp 真正下载
+ *    com.x.media.download.d#f(String,String,e) → a          结果记录
+ *
+ * 3) ★ 主锚点：视频页的下载入口（已定位，classes8）
+ *    com.x.video.tab.k0#g(com.x.models.media.u3, com.x.models.s1)
+ *        if (!this.l.a.f()) { this.L0.a(b0(2)→upsell.r.a); return; }   ← 付费墙就这一句
+ *        D = com.google.firebase.crashlytics.internal.model.u1.D(u3.d());
+ *        if (c5==null || !switch("subscriptions_watermarked_video_download_enabled")
+ *            || g0.b(e, s1, c5)==null)  network.x.a(d, D.a, D.c, ...);
+ *        else                           e_downloader.c(D.a, D.c, e, null);
+ *      u3.d() 就是 variants 列表，元素是 com.x.models.media.d3（a=url / c=content_type / b=码率）。
+ *      —— 所以在 k0#g 之前接管，就同时拿到了「哪条推文(s1)」和「所有变体(u3.d())」。
+ *
+ * 4) 「当前是哪条推文」的另一把钥匙
+ *    com.x.media.download.e 的 toString：WatermarkedVideoDownloadStatus(postId, mediaId, postAuthorId, authorScreenName)
+ *    com.google.android.gms.internal.mlkit_vision_text_common.g0#b(download.f, s1, c5) → e
+ *
+ * ===== 本 Feature 做的事 =====
+ *   ⓪ hook k0#g(u3, s1) 之前：选出最高码率 mp4 → 自己下 → 吞掉原方法（不跳付费墙、不走带水印链路）
+ *   ① hook deeplink.b#b(Uri)：referring_page == "video_download" 时不跳转（兜底，防止遗漏入口）
+ *   ② hook media.download.e#<init>：记下 (postId, mediaId)
+ *   ③ hook media.download.d#c / #f：把 X 自己要下的直链记下来
+ *   ④ 直链兜底：TwMedia 两条路径（X 自己的变体选择器 / 公开 syndication 接口）
+ */
+public final class TwDownload implements Feature {
+
+    private static final String TAG = "twdl";
+
+    private static final String CLS_DEEPLINK = "com.x.premiummanagement.paywall.deeplink.b";
+    private static final String CLS_DL = "com.x.media.download.d";
+    private static final String CLS_STATUS = "com.x.media.download.e";
+    private static final String CLS_VIDEO_TAB = "com.x.video.tab.k0";
+
+    private static final String REF_VIDEO_DOWNLOAD = "video_download";
+
+    static volatile ClassLoader CL;
+
+    private volatile State state = State.IDLE;
+    private volatile String note = "未安装";
+
+    // 诊断计数，给设置页看
+    public static final AtomicInteger upsellHit = new AtomicInteger();
+    public static final AtomicInteger captured = new AtomicInteger();
+    public static final AtomicInteger entryHit = new AtomicInteger();
+    public static volatile String lastUrl = "-";
+    public static volatile String lastMime = "-";
+    public static volatile String lastPostId = "-";
+    public static volatile String lastMediaId = "-";
+    public static volatile boolean entryHooked;
+    public static volatile boolean deeplinkHooked;
+    public static volatile boolean dlHooked;
+    public static volatile boolean statusHooked;
+
+    @Override public String id() { return "tw_download"; }
+    @Override public String title() { return "X 视频下载（绕过 Premium）"; }
+    @Override public State state() { return state; }
+    @Override public String statusText() { return note; }
+
+    @Override
+    public boolean install(ClassLoader cl) {
+        if (cl == null) { state = State.FAILED; note = "ClassLoader 空"; return false; }
+        CL = cl;
+        boolean ok = false;
+
+        // ⓪ 主锚点：视频页的「下载」入口
+        //    com.x.video.tab.k0#g(com.x.models.media.u3, com.x.models.s1)
+        //      if (!this.l.a.f()) { 弹 video_download 付费墙; return; }     ← 就是这里跳转
+        //      D = u1.D(u3.d())  →  d.c(D.a, D.c, e) 或 network.x.a(...)
+        //    我们在这个方法「之前」接管：拿到 u3 就拿到了 variants 列表，直接下，然后吞掉原方法。
+        try {
+            Class<?> vt = XposedHelpers.findClass(CLS_VIDEO_TAB, cl);
+            java.util.List<java.lang.reflect.Method> cands = new java.util.ArrayList<>();
+            for (java.lang.reflect.Method m : vt.getDeclaredMethods()) {
+                Class<?>[] pt = m.getParameterTypes();
+                if (pt.length != 2) continue;
+                if (!"com.x.models.s1".equals(pt[1].getName())) continue;
+                String p0 = pt[0].getName();
+                if (!p0.startsWith("com.x.models.")) continue;
+                cands.add(m);
+            }
+            if (cands.isEmpty()) throw new NoSuchMethodException("k0 里没有 (media, s1) 双参方法");
+            XC_MethodHook entry = new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam p) {
+                    try {
+                        Object u3 = p.args[0];
+                        if (u3 == null) return;
+                        if (!isVideo(u3)) return;                 // 图片/GIF 交给原生
+                        Object list = invokeNoArg(u3, "d");
+                        TwMedia.Pick pick = TwMedia.pickBest(list, TwDownload.CL);
+                        if (pick == null || pick.url == null) {
+                            L.i(TAG, "入口命中，但没选出可下的变体，放行原生");
+                            return;
+                        }
+                        p.setResult(null);                        // 吞掉原方法：不跳付费墙、不走 X 下载器
+                        entryHit.incrementAndGet();
+                        lastUrl = pick.url;
+                        L.i(TAG, "入口接管，直接下载 " + pick);
+                        downloadAsync(pick, lastPostId);
+                    } catch (Throwable t) {
+                        L.e(TAG, "入口 hook 异常，放行原生", t);
+                    }
+                }
+            };
+            for (java.lang.reflect.Method m : cands) XposedBridge.hookMethod(m, entry);
+            entryHooked = true;
+            ok = true;
+            L.i(TAG, "入口已接管 " + CLS_VIDEO_TAB + "（" + cands.size() + " 个候选方法）");
+        } catch (Throwable t) {
+            L.w(TAG, "入口没装上（退回只拦 deeplink）: " + t);
+        }
+
+        // ① 拦截「跳 Premium」，改成本地下载
+        try {
+            Class<?> dep = XposedHelpers.findClass(CLS_DEEPLINK, cl);
+            XposedBridge.hookAllMethods(dep, "b", new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam p) {
+                    try {
+                        Object a0 = p.args.length > 0 ? p.args[0] : null;
+                        if (!(a0 instanceof Uri)) return;
+                        Uri uri = (Uri) a0;
+                        String ref = uri.getQueryParameter("referring_page");
+                        if (!REF_VIDEO_DOWNLOAD.equals(ref)) return;
+                        upsellHit.incrementAndGet();
+                        // 不跳转：返回空列表
+                        p.setResult(Collections.emptyList());
+                        L.i(TAG, "拦下 premium 跳转 referring_page=" + ref);
+                        startOwnDownload();
+                    } catch (Throwable t) {
+                        L.e(TAG, "deeplink hook 异常", t);
+                    }
+                }
+            });
+            deeplinkHooked = true;
+            ok = true;
+            L.i(TAG, "deeplink 拦截已装 " + CLS_DEEPLINK);
+        } catch (Throwable t) {
+            L.w(TAG, "deeplink 拦截没装上: " + t);
+        }
+
+        // ② 记录 X 自己要下的直链（有就复用，省得再解析模型）
+        try {
+            Class<?> dl = XposedHelpers.findClass(CLS_DL, cl);
+            XC_MethodHook recorder = new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam p) {
+                    try {
+                        if (p.args.length < 2) return;
+                        Object u = p.args[0];
+                        Object m = p.args[1];
+                        if (!(u instanceof String)) return;
+                        String url = (String) u;
+                        if (!url.contains("video.twimg.com") || url.contains(".m3u8")) return;
+                        lastUrl = url;
+                        lastMime = m instanceof String ? (String) m : "-";
+                        captured.incrementAndGet();
+                        L.i(TAG, "捕获直链 " + lastMime + " " + url);
+                    } catch (Throwable ignored) { }
+                }
+            };
+            XposedBridge.hookAllMethods(dl, "c", recorder);
+            XposedBridge.hookAllMethods(dl, "f", recorder);
+            dlHooked = true;
+            ok = true;
+            L.i(TAG, "下载器记录已装 " + CLS_DL);
+        } catch (Throwable t) {
+            L.w(TAG, "下载器记录没装上: " + t);
+        }
+
+        // ③ 记下「当前是哪条推文」：WatermarkedVideoDownloadStatus(postId, mediaId, ...)
+        try {
+            Class<?> st = XposedHelpers.findClass(CLS_STATUS, cl);
+            XposedBridge.hookAllConstructors(st, new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam p) {
+                    try {
+                        if (p.args.length < 2) return;
+                        if (p.args[0] instanceof String) lastPostId = (String) p.args[0];
+                        if (p.args[1] instanceof String) lastMediaId = (String) p.args[1];
+                        L.i(TAG, "当前条目 postId=" + lastPostId + " mediaId=" + lastMediaId);
+                    } catch (Throwable ignored) { }
+                }
+            });
+            statusHooked = true;
+            ok = true;
+            L.i(TAG, "条目状态已装 " + CLS_STATUS);
+        } catch (Throwable t) {
+            L.w(TAG, "条目状态没装上: " + t);
+        }
+
+        if (ok) {
+            state = entryHooked ? State.OK : State.PARTIAL;
+            note = (entryHooked ? "入口✓" : "入口✗") + " " + (deeplinkHooked ? "拦截✓" : "拦截✗")
+                    + " " + (dlHooked ? "直链✓" : "直链✗") + " " + (statusHooked ? "条目✓" : "条目✗");
+        } else {
+            state = State.NOT_FOUND;
+            note = "两个锚点都没找到（宿主版本变了？）";
+        }
+        return ok;
+    }
+    /** deeplink 拦截后的兜底入口：有捕获到的直链就用，没有就用 postId 换。 */
+    private static void startOwnDownload() {
+        String direct = lastUrl;
+        downloadAsync(direct != null && direct.startsWith("http") ? new TwMedia.Pick(direct, 0) : null, lastPostId);
+    }
+
+    /** 统一出口：给了 pick 就直接下；没有就用 postId 走公开 syndication 接口换。 */
+    private static void downloadAsync(final TwMedia.Pick pick, final String postId) {
+        final Context ctx = Ctx.get();
+        if (ctx == null) { L.w(TAG, "无 Context，跳过下载"); return; }
+        if (!Store.getBool(Store.K_TW_DOWNLOAD, true)) { L.i(TAG, "开关关闭，不下载"); return; }
+        new Thread(new Runnable() {
+            @Override public void run() {
+                TwMedia.Pick p = pick;
+                if (p == null || p.url == null) {
+                    if (postId == null || postId.length() == 0 || "-".equals(postId)) {
+                        L.w(TAG, "既没有直链也没有 postId，放弃");
+                        return;
+                    }
+                    L.i(TAG, "无直链，走 syndication 换 variants，postId=" + postId);
+                    p = TwMedia.fetchByStatusId(postId);
+                }
+                if (p == null || p.url == null) {
+                    L.w(TAG, "换不到直链（postId=" + postId + "）");
+                    return;
+                }
+                String name = TwSave.fileName(postId, p.bitrate);
+                TwSave.download(ctx, p.url, name, "https://x.com/", null);
+            }
+        }, "tw-dl").start();
+    }
+
+    /** u3.h()：这条媒体是不是视频（图片/GIF 交给原生，不动）。 */
+    private static boolean isVideo(Object u3) {
+        try {
+            for (java.lang.reflect.Method m : u3.getClass().getMethods()) {
+                if ("h".equals(m.getName()) && m.getParameterTypes().length == 0
+                        && m.getReturnType() == boolean.class) {
+                    m.setAccessible(true);
+                    return ((Boolean) m.invoke(u3)).booleanValue();
+                }
+            }
+        } catch (Throwable ignored) { }
+        return true;   // 判定不出来就不拦
+    }
+
+    /** u3.d()：variants 列表（kotlinx.collections.immutable.c，本质是 List）。 */
+    private static Object invokeNoArg(Object o, String name) {
+        try {
+            for (java.lang.reflect.Method m : o.getClass().getMethods()) {
+                if (name.equals(m.getName()) && m.getParameterTypes().length == 0) {
+                    m.setAccessible(true);
+                    return m.invoke(o);
+                }
+            }
+        } catch (Throwable t) {
+            L.w(TAG, "调用 " + name + "() 失败: " + t);
+        }
+        return null;
+    }
+}

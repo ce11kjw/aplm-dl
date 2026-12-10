@@ -5,6 +5,7 @@ import android.content.Context;
 
 import com.aplm123.dl2.core.Ctx;
 import com.aplm123.dl2.core.FeatureManager;
+import com.aplm123.dl2.core.Hosts;
 import com.aplm123.dl2.core.L;
 import com.aplm123.dl2.core.Store;
 import com.aplm123.dl2.feature.AllowDownload;
@@ -22,6 +23,7 @@ import com.aplm123.dl2.feature.SharePanel;
 import com.aplm123.dl2.feature.SimRegion;
 import com.aplm123.dl2.feature.VideoClean;
 import com.aplm123.dl2.feature.WatermarkKiller;
+import com.aplm123.dl2.feature.twitter.TwDownload;
 
 import de.robv.android.xposed.IXposedHookLoadPackage;
 import de.robv.android.xposed.IXposedHookZygoteInit;
@@ -47,6 +49,7 @@ public final class MainHook implements IXposedHookLoadPackage, IXposedHookZygote
     private static final String[] HOSTS = {
             "com.zhiliaoapp.musically",   // 国际版
             "com.ss.android.ugc.trill",   // 备用包名
+            "com.twitter.android",        // X
     };
 
     @Override
@@ -83,6 +86,17 @@ public final class MainHook implements IXposedHookLoadPackage, IXposedHookZygote
     private static void onAppReady(Context ctx, ClassLoader cl) {
         Store.init(ctx);
         Ctx.set(ctx);
+
+        // ★ 按宿主族分流：X 进程只装 twitter/ 下的 Feature。
+        //   否则下面这 18 个 TikTok Feature 会挨个 NOT_FOUND，日志全糊，
+        //   还会去 hook 一堆 X 里根本不存在的 aweme 类。
+        if (Hosts.isX(ctx.getPackageName())) {
+            registerXFeatures(cl);
+            FeatureManager.installAll(cl);
+            L.i(TAG, "ready x " + ctx.getPackageName());
+            return;
+        }
+
         ShareExtras.setContext(ctx);   // 分享面板下载音乐需要它
 
         // ── 地区伪装：必须最早，否则刷不出内容，其它功能没法测 ──
@@ -138,6 +152,13 @@ public final class MainHook implements IXposedHookLoadPackage, IXposedHookZygote
 
         FeatureManager.installAll(cl);
         L.i(TAG, "ready " + ctx.getPackageName());
+    }
+
+    /** X（Twitter）族：目前只有视频下载一条。 */
+    private static void registerXFeatures(ClassLoader cl) {
+        if (Store.getBool(Store.K_TW_DOWNLOAD, true)) {
+            FeatureManager.register(new TwDownload());
+        }
     }
 
     private static boolean supported(String pkg) {

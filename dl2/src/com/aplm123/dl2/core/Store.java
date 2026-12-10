@@ -155,4 +155,5 @@ public final class Store {
     public static final String K_SHARE_PANEL   = "share_panel";    // 分享面板存封面/存头像
     public static final String K_PURIFY        = "purify";         // 净化
     public static final String K_SAVE_OVERRIDE = "save_override";  // 写盘后覆盖（历史方案）
+    public static final String K_TW_DOWNLOAD   = "tw_download";    // X（Twitter）视频下载
 }
