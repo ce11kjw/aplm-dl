@@ -61,6 +61,8 @@ public final class TwDownload implements Feature {
     private static final String CLS_DL = "com.x.media.download.d";
     private static final String CLS_STATUS = "com.x.media.download.e";
     private static final String CLS_VIDEO_TAB = "com.x.video.tab.k0";
+    private static final String CLS_UPSELL_W = "com.x.premium.upsell.w";
+    private static final String CLS_UPSELL_R = "com.x.premium.upsell.r";
 
     private static final String REF_VIDEO_DOWNLOAD = "video_download";
 
@@ -216,6 +218,49 @@ public final class TwDownload implements Feature {
             L.w(TAG, "条目状态没装上: " + t);
         }
 
+        // ④ 详情页/沉浸播放器：k0#p(long) 会把推文(id)解析成 s1，
+        //    反编译依据（com.x.sharedtransitions.q3 case 27）：
+        //        k0Var2.p(longValue) -> com.x.models.s1，然后 p.a.g() 取媒体列表
+        //    这里不拦任何东西，只把「当前这条推文的最高码率直链」记到 lastUrl，
+        //    供支付墙兜底（⑤）与 syndication 兜底使用。
+        try {
+            Class<?> vt = XposedHelpers.findClass(CLS_VIDEO_TAB, cl);
+            XposedBridge.hookAllMethods(vt, "p", new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam p) {
+                    try {
+                        Object s1 = p.getResult();
+                        if (s1 == null) return;
+                        captureFromPost(s1);
+                    } catch (Throwable ignored) { }
+                }
+            });
+            L.i(TAG, "详情页取条目已装 " + CLS_VIDEO_TAB + "#p");
+        } catch (Throwable t) {
+            L.w(TAG, "详情页取条目没装上: " + t);
+        }
+
+        // ⑤ 兜底：任何入口（含详情页）走到「视频下载付费墙」时，把文件下下来
+        //    依据：com.x.video.tab.k0#g 里付费分支走 b0(2) → upsell.r.a，
+        //    最终 upsell.w#a(reason, source) 被调用；reason 是 upsell.r 就是下载动作。
+        try {
+            final Class<?> rCls = XposedHelpers.findClass(CLS_UPSELL_R, cl);
+            Class<?> wCls = XposedHelpers.findClass(CLS_UPSELL_W, cl);
+            XposedBridge.hookAllMethods(wCls, "a", new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam p) {
+                    try {
+                        if (p.args.length == 0 || p.args[0] == null) return;
+                        if (!rCls.isInstance(p.args[0])) return;
+                        upsellHit.incrementAndGet();
+                        L.i(TAG, "命中下载付费墙（任意入口），改用本地下载");
+                        downloadAsync(null, lastPostId);
+                    } catch (Throwable ignored) { }
+                }
+            });
+            L.i(TAG, "付费墙兜底已装 " + CLS_UPSELL_W);
+        } catch (Throwable t) {
+            L.w(TAG, "付费墙兜底没装上: " + t);
+        }
+
         if (ok) {
             state = entryHooked ? State.OK : State.PARTIAL;
             note = (entryHooked ? "入口✓" : "入口✗") + " " + (deeplinkHooked ? "拦截✓" : "拦截✗")
@@ -256,6 +301,58 @@ public final class TwDownload implements Feature {
                 TwSave.download(ctx, p.url, name, "https://x.com/", null);
             }
         }, "tw-dl").start();
+    }
+
+    /** 从 com.x.models.s1（推文模型）取媒体列表 → 选最高码率 mp4 → 记进 lastUrl。 */
+    private static void captureFromPost(Object s1) {
+        try {
+            Object mediaList = null;
+            // q3 里的写法：p.a.g() —— 字段 a 里挂着内容，g() 返回媒体列表
+            for (java.lang.reflect.Field f : s1.getClass().getDeclaredFields()) {
+                if (f.getType().isPrimitive()) continue;
+                f.setAccessible(true);
+                Object v = f.get(s1);
+                if (v == null) continue;
+                Object g = invokeNoArg(v, "g");
+                if (g instanceof java.util.List && !((java.util.List<?>) g).isEmpty()) {
+                    mediaList = g;
+                    break;
+                }
+            }
+            if (mediaList == null) return;
+            for (Object item : (java.util.List<?>) mediaList) {
+                if (item == null || !isVideo(item)) continue;
+                Object variants = invokeNoArg(item, "d");
+                TwMedia.Pick pick = TwMedia.pickBest(variants, CL);
+                if (pick != null && pick.url != null) {
+                    lastUrl = pick.url;
+                    String pid = guessPostId(s1);
+                    if (pid != null) lastPostId = pid;
+                    L.i(TAG, "详情页条目已取址 " + pick);
+                    return;
+                }
+            }
+        } catch (Throwable t) {
+            L.w(TAG, "从推文取址失败: " + t);
+        }
+    }
+
+    /** 推文模型里形如 15~25 位纯数字的 String 字段就是 postId。 */
+    private static String guessPostId(Object s1) {
+        try {
+            for (java.lang.reflect.Field f : s1.getClass().getDeclaredFields()) {
+                if (f.getType() != String.class) continue;
+                f.setAccessible(true);
+                String v = (String) f.get(s1);
+                if (v == null || v.length() < 15 || v.length() > 25) continue;
+                boolean digits = true;
+                for (int i = 0; i < v.length(); i++) {
+                    if (!Character.isDigit(v.charAt(i))) { digits = false; break; }
+                }
+                if (digits) return v;
+            }
+        } catch (Throwable ignored) { }
+        return null;
     }
 
     /** u3.h()：这条媒体是不是视频（图片/GIF 交给原生，不动）。 */
