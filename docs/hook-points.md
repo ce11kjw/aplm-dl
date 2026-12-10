@@ -8,6 +8,7 @@
 |---|---|---|---|---|
 | com.zhiliaoapp.musically | TikTok | tiktok | tiktok.com | 跳过 downloadAddr |
 | com.ss.android.ugc.trill | TikTok 分支 | tiktok | tiktok.com | 同上 |
+| com.twitter.android | X | x | x.com | 自己按 variants 取最高码率 mp4（X 原生链路产出带水印中间文件） |
 
 本身无水印，带水印的是 `downloadAddr`，所以取址链不回落到它（`Hosts.avoidDownloadAddr`）。
 
@@ -68,6 +69,27 @@ v0.6.3 曾用 id 优先，是错的，v0.7.0 已改。
 评论插图   id=iv_image
 ```
 
+## X（Twitter）12.50.0-prod.01 / versionCode 312500001
+
+X 的包路径**没有被混淆**（`com.x.media.download`、`com.x.premium.upsell` 都是实名），
+被混淆的只有最后一级类名和字段名 —— 所以按「实名包 + 参数形状」定位，比 TikTok 好找。
+
+| 用途 | 类 / 方法 | 备注 |
+|---|---|---|
+| 下载总入口 | `com.x.video.tab.k0#g(com.x.models.media.u3, com.x.models.s1)` | 方法体第一句 `if (!this.l.a.f())` 就是付费墙；在此之前接管，`setResult(null)` 即整段跳过 |
+| 详情页取条目 | `com.x.video.tab.k0#p(long) → com.x.models.s1` | 由 `com.x.sharedtransitions.q3` case 27 调用，随后 `p.a.g()` 取媒体列表 |
+| 付费墙兜底 | `com.x.premium.upsell.w#a(com.x.premium.upsell.s, String)` | `reason instanceof com.x.premium.upsell.r` 即 video_download |
+| 深链兜底 | `com.x.premiummanagement.paywall.deeplink.b#b(android.net.Uri) : List` | `referring_page=video_download` 时返回空 List |
+| 下载状态（带 postId） | `com.x.media.download.e#<init>(postId, mediaId, postAuthorId, authorScreenName)` | 由 `com.google.android.gms.internal.mlkit_vision_text_common.g0#b(download.f, s1, c5)` 产出 |
+| 变体选择 | `com.x.models.media.d3`（a=url / c=content_type / b=码率）；选择器 `u1.D` 按码率降序取第一个非 `x-mpegURL` | 模块优先反射调用 X 自己的选择器 |
+| 特性开关 | `subscriptions_watermarked_video_download_enabled` | 为真时 X 走自己的下载器（带水印状态），为假时走通用下载 |
+
+**已排除的错误线索**：`passes_premium_check`（DM 会话权限）、`allow_video_downloads`
+（账号设置项）都不是视频下载门。别再往这两处查。
+
+采集方式：`base.apk` 从 APKPure 取同版本 XAPK，包内 `com.twitter.android.apk` 与你手机上
+装的那份 MD5 一致（`e2fe9f2d793c4e33a40c1500bc5de7fe`），17 个 dex 用 jadx 反编译后核对。
+
 ## 适配状态
 
 口径见 `FeatureRegistry` 注释。宿主列依据 40.2.0 真机采集；TikTok 列因
@@ -84,6 +106,9 @@ v0.6.3 曾用 id 优先，是错的，v0.7.0 已改。
 | 主页背景图 | ⚠ 锚点已采，取址未验证 | ? |
 | 评论图片 | ⚠ 类名确认，UI 未接 | × |
 | 批量下载 | × | × |
+
+X 族（`com.twitter.android`）：视频下载 **代码已合并（`feat/x-download`）**，
+反编译实证齐全，真机复核中 —— 见 [`x-download.md`](x-download.md)。
 
 ## 采集方法
 
