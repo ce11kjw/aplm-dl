@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- LSPosed 作用域：TikTok 两包 + X（Twitter）。
+         加进作用域只代表「可以勾选」，实际注入还受 MainHook 的族判定约束：
+         X 进程只装 twitter/ 下的 Feature，TikTok 进程只装原 Feature，互不干扰。 -->
     <string-array name="xposed_scope">
         <item>com.zhiliaoapp.musically</item>
         <item>com.ss.android.ugc.trill</item>
+        <item>com.twitter.android</item>
     </string-array>
 </resources>
