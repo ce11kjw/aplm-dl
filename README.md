@@ -29,7 +29,10 @@
 | TikTok | `com.zhiliaoapp.musically` | ✅ 视频 / 图集 |
 | TikTok 分支 | `com.ss.android.ugc.trill` | ✅ 同上 |
 
-作用域只声明这两个包（`res/values/arrays.xml`）。注入进别的进程只会让诊断日志
+X（Twitter）**只由 `dl2/` 线支持**（同一个包 `com.aplm123.dl2`，按宿主族分流），
+见 [`dl2/README.md`](dl2/README.md) 与 [`docs/x-download.md`](docs/x-download.md)。
+
+本目录（v1）作用域只声明这两个包（`res/values/arrays.xml`）。注入进别的进程只会让诊断日志
 混在一起，分不清是哪个宿主的问题。
 
 ## 用法

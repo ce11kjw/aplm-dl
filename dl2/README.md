@@ -1,6 +1,7 @@
 # 墨存（aplm-dl2）— `com.aplm123.dl2`
 
-TikTok 无水印下载 + 图集 + SIM 地区伪装的 LSPosed 模块。**v2.7.3（versionCode 273）**。
+TikTok 无水印下载 + 图集 + SIM 地区伪装，以及 **X（Twitter）视频下载**的 LSPosed 模块。
+**v2.7.3（versionCode 273）**。一个 APK 同时服务两类宿主，按「宿主族」分流（见下文）。
 
 这是本仓库里与根目录 v1 并列的**第二代实现**，两者目标相同、架构完全不同，包名也不同
 （`com.aplm123.dl2` vs `com.aplm123.dl`），**可以同时装在手机上互不覆盖**。
@@ -43,7 +44,7 @@ src/com/aplm123/dl2/
 │   ├── Diag.java              诊断（供 App 内读）
 │   ├── L.java                 日志
 │   └── WmProbe.java           水印探针
-├── feature/                   18 个功能，见下表
+├── feature/                   18 个 TikTok 功能 + twitter/（X 族），见下表
 └── ui/MainActivity.java       模块自己的界面（深色玻璃卡 + 品牌红）
 ```
 
@@ -70,6 +71,32 @@ src/com/aplm123/dl2/
 | `UiKit` | 模块自己的二级弹窗（深色玻璃卡） |
 | `Icons` | 分享面板矢量图标，Canvas 直绘不走资源 |
 | `Compat`（core） | 宿主版本适配判定：实机验证过的版本数组，独立 App 的宿主卡据此标绿/红 |
+
+## X（Twitter）：把「跳 Premium」改成「直接下载」
+
+同一份 APK，作用域多一个 `com.twitter.android`。入口按族分流：
+`Hosts.isX(pkg)` 为真时只注册 `feature/twitter/` 里的功能，
+TikTok 的 18 个 Feature 不会在 X 进程里白跑一遍。
+
+| Feature | 作用 |
+|---|---|
+| `twitter/TwDownload` | 接管下载入口：不弹付费墙、不走带水印链路，自己按最高码率下载 |
+| `twitter/TwMedia` | 变体选择：优先借 X 自己的选择器 `u1.D`，退回按值形状取；另有公开 syndication 兜底 |
+| `twitter/TwSave` | 自带 `HttpURLConnection` 下载 + MediaStore 落 `Movies/aplm-dl/`（保持零第三方依赖） |
+
+适配版本：X `12.50.0-prod.01`（versionCode `312500001`）。
+实证与判据见 [`docs/x-download.md`](../docs/x-download.md)，
+主要 hook 点：
+
+| 锚点 | 用途 |
+|---|---|
+| `com.x.video.tab.k0#g(u3, s1)` | ★ 下载总入口；方法体第一句就是付费判定，前面接管即可 |
+| `com.x.video.tab.k0#p(long)` | 详情页/沉浸页把推文 id 解析成 `s1`，顺路把直链备好 |
+| `com.x.premium.upsell.w#a(reason, source)` | 任意入口落到付费墙时的兜底下载 |
+| `com.x.premiummanagement.paywall.deeplink.b#b(Uri)` | 深链兜底：返回空 List 即不跳转 |
+| `com.x.media.download.e#<init>` | 记 `postId` / `mediaId`（诊断 + syndication 兜底） |
+
+产物：`Movies/aplm-dl/x_<postId>_<码率>k.mp4`。
 
 ## 构建
 
@@ -139,7 +166,10 @@ private static final String[] SUPPORTED = {
 
 ## 已知
 
-- 本目录**没有 GitHub Actions 工作流**（仓库里的 `build.yml` 只构建根目录的 v1）。
-  想让它也进 CI，需要另加一个 `dl2/build.yml` 并把 keystore 放进 secrets。
-- 反编译依据来自 TikTok **47.9.3**（versionCode 2024709030），
+- 本目录的 CI 是 `.github/workflows/dl2.yml`（产物 `aplm-dl2-apk`）；
+  根目录的 `build.yml` 只构建 v1，两者互不影响。
+- TikTok 反编译依据来自 **47.9.3**（versionCode 2024709030），
   手机上的实机版本可能是别的号段，类名与资源 id 需按实际版本核对。
+- X 反编译依据来自 **12.50.0-prod.01**（versionCode 312500001）；
+  X 每版都会换混淆名，换成新版本时先跑一遍日志，看 `feature/twitter` 的
+  `入口✓/拦截✓/直链✓/条目✓` 四段状态，缺哪段补哪段。
