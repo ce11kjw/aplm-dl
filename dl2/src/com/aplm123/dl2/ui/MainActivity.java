@@ -140,7 +140,7 @@ public final class MainActivity extends Activity {
             showPage(2);
         }
 
-        com.aplm123.dl2.core.LogBridge.installApp(this,
+        com.aplm123.dl2.core.LogBridge.installApp(getApplicationContext(),
                 new com.aplm123.dl2.core.LogBridge.Sink() {
                     @Override public void onLog(final String pkg, final String text) {
                         if (pkg == null || !pkg.equals(logPkg)) return;

@@ -45,7 +45,8 @@ public final class TwBall {
 
     private static final Handler UI = new Handler(Looper.getMainLooper());
 
-    private static volatile Activity host;
+    /** 弱引用：下载可能持续几十秒，别把 Activity 钉在内存里。 */
+    private static java.lang.ref.WeakReference<Activity> hostRef;
     private static BallView view;
 
     private static volatile int pct = -1;       // -1 = 不确定进度
@@ -65,8 +66,8 @@ public final class TwBall {
                 @Override protected void afterHookedMethod(MethodHookParam p) {
                     try {
                         if (!(p.thisObject instanceof Activity)) return;
-                        host = (Activity) p.thisObject;
-                        if (visible) attach(host);
+                        hostRef = new java.lang.ref.WeakReference<Activity>((Activity) p.thisObject);
+                        if (visible) attach(host());
                     } catch (Throwable ignored) { }
                 }
             });
@@ -86,7 +87,7 @@ public final class TwBall {
         visible = true;
         hideAt = 0;
         UI.post(new Runnable() {
-            @Override public void run() { attach(host); apply(); }
+            @Override public void run() { attach(host()); apply(); }
         });
     }
 
@@ -129,6 +130,11 @@ public final class TwBall {
                 }, 4100);
             }
         });
+    }
+
+    private static Activity host() {
+        java.lang.ref.WeakReference<Activity> r = hostRef;
+        return r == null ? null : r.get();
     }
 
     private static void hide() {
@@ -259,7 +265,7 @@ public final class TwBall {
                 ring.setColor(curFailed ? 0xFFf87171 : 0xFFfe2c55);
                 float start = (System.currentTimeMillis() / 8) % 360;
                 c.drawArc(arc, start, 90, false, ring);
-                postInvalidateDelayed(60);
+                if (isAttachedToWindow()) postInvalidateDelayed(60);
             }
 
             label.setColor(curFailed ? 0xFFf87171 : 0xFFFFFFFF);

@@ -36,6 +36,8 @@ public final class LogBridge {
     public static final String MODULE_PKG = "com.aplm123.dl2";
 
     private static final int LINES = 400;
+    /** 同一进程 1 秒内只回一次：广播是导出的，防别家 App 反复拉日志（读文件+回信）。 */
+    private static volatile long lastReplyAt;
     private static final int MAX_CHARS = 120_000;   // 广播 extras 走 Binder，别撑爆
 
     public interface Sink {
@@ -64,6 +66,9 @@ public final class LogBridge {
             register(ctx, new BroadcastReceiver() {
                 @Override public void onReceive(Context c, Intent i) {
                     try {
+                        long now = System.currentTimeMillis();
+                        if (now - lastReplyAt < 1000L) return;
+                        lastReplyAt = now;
                         String text = L.tail(LINES);
                         if (text == null) text = "";
                         if (text.length() > MAX_CHARS) {
@@ -85,9 +90,12 @@ public final class LogBridge {
         }
     }
 
-    /** App 侧：收宿主回信。 */
+    private static boolean appInstalled;
+
+    /** App 侧：收宿主回信。用 ApplicationContext 注册一次，Activity 重建不会再挂一个。 */
     public static void installApp(Context ctx, final Sink sink) {
-        if (ctx == null) return;
+        if (ctx == null || appInstalled) return;
+        appInstalled = true;
         register(ctx, new BroadcastReceiver() {
             @Override public void onReceive(Context c, Intent i) {
                 if (i == null) return;
