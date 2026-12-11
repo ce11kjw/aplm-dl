@@ -33,7 +33,9 @@ jobs:
       #   [skip ci] 保证这次自增提交不会再把工作流拉起来（否则无限循环）。
       #   打 tag 的构建不自增：tag 就是要发的那一版，版本号必须是已提交值。
       - name: 版本号 +1
-        if: github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/') && !contains(github.event.head_commit.message, '[skip ci]')
+        # [no-bump]：跨大版本时（2.7.x → 2.8.0）要发一个精确的 .0，
+        # 自增会把它推成 2.8.1，所以允许提交信息里显式关掉这一次自增。
+        if: github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/') && !contains(github.event.head_commit.message, '[skip ci]') && !contains(github.event.head_commit.message, '[no-bump]')
         run: |
           set -e
           F=dl2/AndroidManifest.xml
@@ -136,6 +138,22 @@ jobs:
           cp "$APK" "out/aplm-dl2-v$VER.apk"
           ls -l out/
 
+      # ── 门禁：模块包必须带 xposed_init，否则 LSPosed 根本加载不到入口 ──
+      #   2.7.30 就是因为 Gradle 的 sourceSets 漏声明 assets，打了个"看着能装
+      #   但 LSPosed 里没有"的包，静默跑了好几版。这一关以后每次都验。
+      - name: 模块元数据校验
+        run: |
+          set -e
+          APK=$(ls dl2/out/aplm-dl2-v*.apk | head -1)
+          echo "校验 $APK"
+          unzip -l "$APK" | grep -E 'assets/xposed_init' \
+            || { echo "::error::APK 内没有 assets/xposed_init —— LSPosed 无法加载模块"; exit 1; }
+          BT=/opt/android-sdk/build-tools/36.0.0
+          $BT/aapt2 dump xmltree --file AndroidManifest.xml "$APK" \
+            | grep -q 'xposedmodule' \
+            || { echo "::error::清单里没有 xposedmodule 元数据"; exit 1; }
+          echo "OK：assets/xposed_init + xposedmodule 都在"
+
       - name: 产物校验（真签名也验，指纹写进日志）
         run: |
           # 只在"一次性 keystore"时改名，避免验证包被当正式件分发
@@ -206,12 +224,13 @@ jobs:
           {
             echo "**墨存（com.aplm123.dl2）** —— 一个 APK 同时服务 TikTok 与 X。"
             echo ""
-            echo "本版新增：**X（Twitter）视频下载**"
+            echo "本版（2.8.0）："
             echo ""
-            echo "- 点「下载视频」不再跳 Premium 购买页，直接下最高码率 mp4"
-            echo "- 不走 X 原生下载链路（那条会产出带水印的中间文件）"
-            echo "- 产物落 \`Movies/aplm-dl/x_<postId>_<码率>k.mp4\`"
-            echo "- 适配 X \`12.50.0-prod.01\`（versionCode 312500001）"
+            echo "- **修复**：LSPosed 里看不到 / 加载不了这个模块 —— APK 缺 \`assets/xposed_init\`"
+            echo "  （Gradle 的 sourceSets 没声明 assets 目录），现已打进包并随包校验"
+            echo "- **界面**：功能开关从横向滚动 chip 改为竖向列表，图标 + 标题 + 说明 + 开关，整行可点"
+            echo "- **界面**：页签改 Material 3 segmented（单轨道等分），按钮统一 48dp 高"
+            echo "- 版本 2.7.30 → **2.8.0**（versionCode 300 → 301，可直接覆盖升级）"
             echo ""
             echo "用法：LSPosed 勾选 \`com.aplm123.dl2\`，作用域勾 TikTok 和/或 X，强停宿主再打开。"
             echo "实证与 hook 点见 \`docs/x-download.md\`。"

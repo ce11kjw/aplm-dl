@@ -19,6 +19,10 @@ android {
             manifest.srcFile("AndroidManifest.xml")
             java.srcDirs("src")
             res.srcDirs("res")
+            // ★ 必须有这一行：xposed_init 在 dl2/assets/ 下，而 AGP 默认只看
+            //   src/main/assets。不声明的话 APK 里不存在 assets/xposed_init，
+            //   LSPosed 读不到入口类 → 模块装了也不出现在可加载列表里。
+            assets.srcDirs("assets")
         }
     }
 

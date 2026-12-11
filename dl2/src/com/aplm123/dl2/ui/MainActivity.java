@@ -15,7 +15,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -265,17 +264,25 @@ public final class MainActivity extends Activity {
         return l;
     }
 
-    /** 页签：已装宿主各一段 + 日志，只切可见性，不重建视图。 */
+    /** 页签：M3 segmented button —— 一条轨道，各格等分，选中格用容器色填充。 */
     private View segmented() {
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setPadding(0, 0, 0, dp(12));
+        LinearLayout track = new LinearLayout(this);
+        track.setOrientation(LinearLayout.HORIZONTAL);
+        int pad = dp(4);
+        track.setPadding(pad, pad, pad, pad);
+        GradientDrawable tb = new GradientDrawable();
+        tb.setCornerRadius(dp(24));
+        tb.setColor(0xff2b2930);                        // surfaceContainerHigh
+        track.setBackground(tb);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.bottomMargin = dp(14);
+        track.setLayoutParams(tlp);
 
         if (hasTt) {
             segTt = pill("TikTok");
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            bar.addView(segTt, lp);
+            track.addView(segTt, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             segTt.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { showPage(0); }
             });
@@ -284,8 +291,8 @@ public final class MainActivity extends Activity {
             segX = pill("X");
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            lp.leftMargin = dp(8);
-            bar.addView(segX, lp);
+            lp.leftMargin = dp(4);
+            track.addView(segX, lp);
             segX.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { showPage(1); }
             });
@@ -293,12 +300,12 @@ public final class MainActivity extends Activity {
         segLog = pill("日志");
         LinearLayout.LayoutParams lp3 = new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        lp3.leftMargin = dp(8);
-        bar.addView(segLog, lp3);
+        lp3.leftMargin = dp(4);
+        track.addView(segLog, lp3);
         segLog.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showPage(2); refreshLog(); }
         });
-        return bar;
+        return track;
     }
 
     private TextView pill(String label) {
@@ -307,9 +314,9 @@ public final class MainActivity extends Activity {
         t.setTextSize(13);
         t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setGravity(Gravity.CENTER);
-        t.setPadding(0, dp(10), 0, dp(10));
         t.setMinHeight(dp(40));
-        t.setGravity(Gravity.CENTER);
+        t.setPadding(0, dp(8), 0, dp(8));
+        t.setClickable(true);
         return t;
     }
 
@@ -330,9 +337,8 @@ public final class MainActivity extends Activity {
     private void paintPill(TextView t, boolean on) {
         if (t == null) return;
         GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(20));                 // M3 segmented button
+        bg.setCornerRadius(dp(20));
         bg.setColor(on ? ACCENT_CTR : 0x00000000);
-        bg.setStroke(1, on ? 0x00000000 : LINE);
         t.setBackground(bg);
         t.setTextColor(on ? ON_ACC_CTR : DIM);
         t.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
@@ -432,12 +438,14 @@ public final class MainActivity extends Activity {
     private TextView chip(String label) {
         TextView t = new TextView(this);
         t.setText(label);
-        t.setTextSize(11);
+        t.setTextSize(12);
         t.setTextColor(TEXT);
-        t.setPadding(dp(10), dp(6), dp(10), dp(6));
+        t.setGravity(Gravity.CENTER);
+        t.setMinHeight(dp(36));
+        t.setPadding(dp(14), dp(8), dp(14), dp(8));
         GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(100));
-        bg.setColor(0x14202836);
+        bg.setCornerRadius(dp(18));
+        bg.setColor(0xff2b2930);
         t.setBackground(bg);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -552,98 +560,50 @@ public final class MainActivity extends Activity {
     private void buildTtFeatures() {
         LinearLayout card = card();
         card.addView(caption("功能"));
-        TextView hint = featureHint("五个开关都在这里横着排，点一下切换，下面的说明会跟着变。");
-        HorizontalScrollView hs = new HorizontalScrollView(this);
-        hs.setHorizontalScrollBarEnabled(false);
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.addView(toggleChip("存", "保存按钮", "作者关掉下载时，原生保存按钮仍然出现", Store.K_SAVE_BUTTON, true, hint));
-        row.addView(toggleChip("图", "图集", "多图作品保存时去掉水印", Store.K_ALBUM_CLEAN, true, hint));
-        row.addView(toggleChip("享", "分享面板", "底栏加「存封面 / 存头像」", Store.K_SHARE_PANEL, true, hint));
-        row.addView(toggleChip("净", "净化", "去信息流广告、赞助角标、付费墙", Store.K_PURIFY, true, hint));
-        row.addView(toggleChip("区", "地区伪装", "改 SIM 归属地，刷出目标地区内容", Store.K_SIM_REGION, true, hint));
-        hs.addView(row);
-        card.addView(hs);
-        card.addView(hint);
+
+        card.addView(switchRow("存", 0xffff8aa3, "保存按钮",
+                "作者关掉下载时，原生保存按钮仍然出现", Store.K_SAVE_BUTTON, true));
+        card.addView(divider());
+        card.addView(switchRow("图", 0xff9aa8ff, "图集",
+                "多图作品保存时去掉水印", Store.K_ALBUM_CLEAN, true));
+        card.addView(divider());
+        card.addView(switchRow("享", 0xff5ad2a0, "分享面板",
+                "底栏加「存封面 / 存头像」", Store.K_SHARE_PANEL, true));
+        card.addView(divider());
+        card.addView(switchRow("净", 0xff4fc3d9, "净化",
+                "去信息流广告、赞助角标、付费墙", Store.K_PURIFY, true));
+        card.addView(divider());
+        card.addView(switchRow("区", 0xffe0a35a, "地区伪装",
+                "改 SIM 归属地，刷出目标地区内容", Store.K_SIM_REGION, true));
+
         target.addView(card);
     }
 
     private void buildXFeatures() {
         LinearLayout card = card();
         card.addView(caption("功能"));
-        TextView hint = featureHint("下载相关的四个开关，横着排。默认只开了「视频下载」和「复制链接」。");
-        HorizontalScrollView hs = new HorizontalScrollView(this);
-        hs.setHorizontalScrollBarEnabled(false);
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.addView(toggleChip("下", "视频下载", "点下载不再跳 Premium，直取最高码率 mp4", Store.K_TW_DOWNLOAD, true, hint));
-        row.addView(toggleChip("显", "显示下载项", "让 X 菜单里出现「下载视频」（服务端没给权限时也显示）", Store.K_TW_SHOW_DL, true, hint));
-        row.addView(toggleChip("链", "复制即下载", "没有「下载」项的推文：长按复制链接就会自动下", Store.K_TW_CLIP, true, hint));
-        row.addView(toggleChip("锁", "解锁权限", "本地伪造已订阅判定，付费墙不再出现", Store.K_TW_UNLOCK, true, hint));
-        row.addView(toggleChip("墙", "去推销", "拦掉「订阅以解锁」的跳转页", Store.K_TW_PAYWALL, false, hint));
-        hs.addView(row);
-        card.addView(hs);
-        card.addView(hint);
+
+        card.addView(switchRow("下", 0xffff8aa3, "视频下载",
+                "点下载不再跳 Premium，直取最高码率 mp4", Store.K_TW_DOWNLOAD, true));
+        card.addView(divider());
+        card.addView(switchRow("显", 0xff9aa8ff, "显示下载项",
+                "服务端没给权限时，也让 X 菜单里出现「下载视频」", Store.K_TW_SHOW_DL, true));
+        card.addView(divider());
+        card.addView(switchRow("链", 0xff5ad2a0, "复制即下载",
+                "没有下载项时，长按复制链接就自动开始下载", Store.K_TW_CLIP, true));
+        card.addView(divider());
+        card.addView(switchRow("锁", 0xff4fc3d9, "解锁权限",
+                "本地伪造已订阅判定，付费墙不再出现", Store.K_TW_UNLOCK, true));
+        card.addView(divider());
+        card.addView(switchRow("墙", 0xffe0a35a, "去推销",
+                "拦掉「订阅以解锁」的跳转页", Store.K_TW_PAYWALL, false));
 
         card.addView(divider());
         card.addView(factRow("产物位置", "Movies/aplm-dl/x_<推文id>_<码率>k.mp4"));
         target.addView(card);
     }
 
-    private TextView featureHint(String init) {
-        TextView t = new TextView(this);
-        t.setText(init);
-        t.setTextColor(FAINT);
-        t.setTextSize(10.5f);
-        t.setLineSpacing(dp(3), 1f);
-        t.setPadding(0, dp(11), 0, dp(4));
-        return t;
-    }
-
-    /** 横向分段里的一格。点一下 = 翻转开关 + 更新下方说明。 */
-    private View toggleChip(String glyph, String label, final String desc,
-                            final String key, final boolean def, final TextView hint) {
-        final TextView t = new TextView(this);
-        boolean on = Store.getBool(key, def);
-        t.setText(on ? "\u2713 " + label : label);
-        t.setTextSize(13);
-        t.setGravity(Gravity.CENTER);
-        // M3 filter chip：32dp 高、8dp 圆角；为保证可点，外面套 44dp 的触控高度
-        t.setPadding(dp(14), dp(8), dp(14), dp(8));
-        t.setMinHeight(dp(44));
-        t.setMinWidth(dp(44));
-        t.setContentDescription(label + "，当前" + (on ? "已开启" : "已关闭"));
-        paintChip(t, on);
-
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.rightMargin = dp(8);
-        t.setLayoutParams(lp);
-
-        t.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                boolean next = !Store.getBool(key, def);
-                Store.setBool(key, next);
-                paintChip(t, next);
-                t.setText(next ? "\u2713 " + label : label);
-                t.setContentDescription(label + "，当前" + (next ? "已开启" : "已关闭"));
-                if (hint != null) hint.setText((next ? "已开 · " : "已关 · ") + desc);
-            }
-        });
-        return t;
-    }
-
-    private void paintChip(TextView t, boolean on) {
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(8));                  // M3 chip: small shape
-        bg.setColor(on ? ACCENT_CTR : 0x00000000);
-        bg.setStroke(1, on ? 0x00000000 : LINE);
-        t.setBackground(bg);
-        t.setTextColor(on ? ON_ACC_CTR : DIM);
-        t.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-    }
-
-    /** 一行「名称 —— 值」，用于 X 区里的只读信息（不占一个开关的位置）。 */
+    /** 一行「名称 —— 值」，用于只读信息（不占一个开关的位置）。 */
     private View factRow(String label, String value) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.VERTICAL);
@@ -992,9 +952,29 @@ public final class MainActivity extends Activity {
 
     private void updateHeader() {
         if (headerChip == null) return;
-        int on = 0;
-        for (String k : SWITCH_KEYS) if (Store.getBool(k, true)) on++;
-        headerChip.setText(on + " / " + SWITCH_KEYS.length + " 已开启");
+        // 只统计「这台机器上真的存在」的开关：只装 X 的人不该看到 5/10
+        int on = 0, total = 0;
+        if (hasTt) {
+            total += SWITCH_KEYS.length;
+            for (String k : SWITCH_KEYS) if (Store.getBool(k, true)) on++;
+        }
+        if (hasX) {
+            String[] xk = { Store.K_TW_DOWNLOAD, Store.K_TW_SHOW_DL, Store.K_TW_CLIP,
+                    Store.K_TW_UNLOCK, Store.K_TW_PAYWALL };
+            boolean[] xd = { true, true, true, true, false };
+            total += xk.length;
+            for (int i = 0; i < xk.length; i++) if (Store.getBool(xk[i], xd[i])) on++;
+        }
+        if (total == 0) {
+            headerChip.setText("未检测到宿主");
+            headerChip.setTextColor(FAINT);
+            GradientDrawable eg = new GradientDrawable();
+            eg.setCornerRadius(dp(100));
+            eg.setColor(0x14202836);
+            headerChip.setBackground(eg);
+            return;
+        }
+        headerChip.setText(on + " / " + total + " 已开启");
         headerChip.setTextColor(on > 0 ? CYAN : FAINT);
         GradientDrawable g = new GradientDrawable();
         g.setCornerRadius(dp(100));
@@ -1054,7 +1034,7 @@ public final class MainActivity extends Activity {
         v.setBackgroundColor(LINE);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 1);
-        lp.leftMargin = dp(44);
+        lp.leftMargin = dp(54);
         v.setLayoutParams(lp);
         return v;
     }
@@ -1062,15 +1042,14 @@ public final class MainActivity extends Activity {
     private View iconBlock(String glyph, int color) {
         TextView v = new TextView(this);
         v.setText(glyph);
-        v.setTextSize(13);
+        v.setTextSize(14);
         v.setTextColor(color);
         v.setTypeface(Typeface.DEFAULT_BOLD);
         v.setGravity(Gravity.CENTER);
-        int s = dp(32);
+        int s = dp(40);
         GradientDrawable g = new GradientDrawable();
-        g.setCornerRadius(dp(10));
-        g.setColor(withAlpha(color, 0x24));
-        g.setStroke(1, withAlpha(color, 0x44));
+        g.setCornerRadius(dp(12));
+        g.setColor(withAlpha(color, 0x22));
         v.setBackground(g);
         v.setLayoutParams(new LinearLayout.LayoutParams(s, s));
         return v;
@@ -1081,7 +1060,10 @@ public final class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, dp(9), 0, dp(9));
+        row.setPadding(0, dp(13), 0, dp(13));
+        // 整行可点，不必瞄准 52dp 的开关 —— 手机上一排开关最容易点空的就是这一步
+        row.setClickable(true);
+        row.setBackground(touchable());
 
         row.addView(iconBlock(glyph, iconColor));
 
@@ -1097,31 +1079,51 @@ public final class MainActivity extends Activity {
         TextView ds = new TextView(this);
         ds.setText(desc);
         ds.setTextColor(DIM);
-        ds.setTextSize(11);
+        ds.setTextSize(11.5f);
         ds.setPadding(0, dp(3), 0, 0);
         ds.setLineSpacing(dp(2), 1f);
         col.addView(ds);
 
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        clp.leftMargin = dp(12);
+        clp.leftMargin = dp(14);
+        clp.rightMargin = dp(12);
         row.addView(col, clp);
-        row.addView(toggle(key, def));
+
+        final View sw = toggle(key, def);
+        row.addView(sw);
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { sw.performClick(); }
+        });
         return row;
+    }
+
+    /** 40dp 高的触控反馈区：点按有底色变化，避免「点了没反应」的错觉。 */
+    private Drawable touchable() {
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(10));
+        g.setColor(0x00000000);
+        android.graphics.drawable.StateListDrawable s = new android.graphics.drawable.StateListDrawable();
+        GradientDrawable pressed = new GradientDrawable();
+        pressed.setCornerRadius(dp(10));
+        pressed.setColor(0x14ffffff);
+        s.addState(new int[]{ android.R.attr.state_pressed }, pressed);
+        s.addState(new int[]{}, g);
+        return s;
     }
 
     /** 自绘胶囊开关：不依赖 OEM 的 Switch（实测在本机上被挤成两个字）。 */
     private View toggle(final String key, final boolean def) {
         final FrameLayout box = new FrameLayout(this);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(50), dp(30));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(52), dp(32));
         lp.leftMargin = dp(12);
         box.setLayoutParams(lp);
 
         final View track = new View(this);
-        box.addView(track, new FrameLayout.LayoutParams(dp(50), dp(30)));
+        box.addView(track, new FrameLayout.LayoutParams(dp(52), dp(32)));
 
         final View thumb = new View(this);
-        FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(dp(24), dp(24));
+        FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(dp(26), dp(26));
         tlp.leftMargin = dp(3);
         tlp.topMargin = dp(3);
         thumb.setLayoutParams(tlp);
@@ -1157,32 +1159,29 @@ public final class MainActivity extends Activity {
 
         GradientDrawable tg = new GradientDrawable();
         tg.setShape(GradientDrawable.OVAL);
-        tg.setColor(on ? 0xffffffff : THUMB_OFF);
+        tg.setColor(on ? ON_ACCENT : FAINT);
         thumb.setBackground(tg);
         thumb.setElevation(on ? dp(1) : 0f);
 
-        float target = on ? dp(23) : 0f;
+        // 52 - 26 - 3 - 3 = 20：写死 23 会滑出轨道 3dp
+        float target = on ? dp(20) : 0f;
         if (animate) thumb.animate().translationX(target).setDuration(150).start();
         else thumb.setTranslationX(target);
     }
 
+    /** M3 按钮：filled（primary）/ tonal（secondary），统一 48dp 高。 */
     private TextView pillButton(String text, boolean primary) {
         TextView b = new TextView(this);
         b.setText(text);
-        b.setTextSize(13);
+        b.setTextSize(14);
         b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setTextColor(primary ? 0xffffffff : TEXT);
+        b.setTextColor(primary ? ON_ACCENT : ACCENT);
         b.setGravity(Gravity.CENTER);
-        b.setPadding(dp(18), dp(10), dp(18), dp(10));
+        b.setMinHeight(dp(48));
+        b.setPadding(dp(18), dp(12), dp(18), dp(12));
         GradientDrawable g = new GradientDrawable();
-        g.setCornerRadius(dp(100));
-        if (primary) {
-            g.setColors(new int[]{ 0xffff4d70, ACCENT });
-            g.setOrientation(GradientDrawable.Orientation.LEFT_RIGHT);
-        } else {
-            g.setColor(0xff262c3a);
-            g.setStroke(1, 0x22ffffff);
-        }
+        g.setCornerRadius(dp(24));
+        g.setColor(primary ? ACCENT : 0x1fffb3b8);
         b.setBackground(g);
         b.setClickable(true);
         return b;
