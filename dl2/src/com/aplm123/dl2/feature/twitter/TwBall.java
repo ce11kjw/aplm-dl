@@ -54,6 +54,8 @@ public final class TwBall {
     private static volatile String sub = "";
     private static volatile boolean failed;
     private static volatile boolean visible;
+    /** 详情面板当前是否展开。下载开始时置 true（不用点也能看到进度），结束后置 false。 */
+    private static volatile boolean expandedPref = true;
     private static long hideAt;
 
     private TwBall() {}
@@ -80,6 +82,7 @@ public final class TwBall {
     // ───────── 状态 ─────────
 
     public static void begin(String name) {
+        expandedPref = true;
         pct = 0;
         title = name;
         sub = "准备下载…";
@@ -100,6 +103,7 @@ public final class TwBall {
     }
 
     public static void done(String msg) {
+        expandedPref = false;
         pct = 100;
         sub = msg;
         hideAt = System.currentTimeMillis() + 2500;
@@ -116,6 +120,7 @@ public final class TwBall {
     }
 
     public static void fail(String msg) {
+        expandedPref = false;
         failed = true;
         pct = -1;
         sub = msg;
@@ -158,6 +163,7 @@ public final class TwBall {
         v.setTitle(title);
         v.setSub(sub);
         v.setFailed(failed);
+        v.setExpanded(expandedPref);
         v.invalidate();
     }
 
@@ -233,9 +239,11 @@ public final class TwBall {
         void setSub(String s) { curSub = s == null ? "" : s; }
         void setFailed(boolean f) { curFailed = f; }
 
-        private void setExpanded(boolean on) {
+        /** 用户点按由这里回写全局偏好；下载流程改状态走 TwBall.expandedPref。 */
+        void setExpanded(boolean on) {
             if (expanded == on) return;
             expanded = on;
+            expandedPref = on;
             ViewGroup.LayoutParams lp = getLayoutParams();
             if (lp != null) {
                 lp.width = on ? dp(getContext(), BASE_DP * 3) : basePx;
