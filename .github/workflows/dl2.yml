@@ -215,8 +215,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -e
-          # 产物名 aplm-dl2-v2.7.8.apk → tag dl2-v2.7.8
+          # 不 set -e：单次 gh 失败要能进重试，而不是让整个 job 立刻挂掉
+          set -uo pipefail
+          # 产物名 aplm-dl2-v2.8.4.apk → tag dl2-v2.8.4
           VER=$(basename dist/*.apk | sed -E 's/^aplm-dl2-v//; s/\.apk$//')
           TAG="dl2-v$VER"
           echo "版本 $VER → tag $TAG"
@@ -224,24 +225,39 @@ jobs:
           {
             echo "**墨存（com.aplm123.dl2）** —— 一个 APK 同时服务 TikTok 与 X。"
             echo ""
-            echo "本版（2.8.0）："
+            echo "本版（2.8.x）："
             echo ""
-            echo "- **修复**：LSPosed 里看不到 / 加载不了这个模块 —— APK 缺 \`assets/xposed_init\`"
-            echo "  （Gradle 的 sourceSets 没声明 assets 目录），现已打进包并随包校验"
-            echo "- **界面**：功能开关从横向滚动 chip 改为竖向列表，图标 + 标题 + 说明 + 开关，整行可点"
-            echo "- **界面**：页签改 Material 3 segmented（单轨道等分），按钮统一 48dp 高"
-            echo "- 版本 2.7.30 → **2.8.0**（versionCode 300 → 301，可直接覆盖升级）"
+            echo "- **修复**：LSPosed 里看不到 / 加载不了模块 —— APK 缺 `assets/xposed_init`"
+            echo "  （Gradle sourceSets 没声明 assets），现已打进包，并加了发布前门禁校验"
+            echo "- **修复**：菜单里的「下载视频」点了不出圆圈 —— 接管点从入口方法下沉到网络层"
+            echo "  （`com.x.network.x#a` / `com.x.media.download.d#c`），只要 X 真的要下 mp4 就被接管"
+            echo "- **界面**：功能开关改竖向列表（图标 + 标题 + 说明 + 开关，整行可点）"
+            echo "- **界面**：页签改 Material 3 segmented，按钮统一 48dp 高"
+            echo "- **日志**：由宿主写入 App 私有目录，看日志不需要 root，也不再申请存储权限"
             echo ""
-            echo "用法：LSPosed 勾选 \`com.aplm123.dl2\`，作用域勾 TikTok 和/或 X，强停宿主再打开。"
-            echo "实证与 hook 点见 \`docs/x-download.md\`。"
+            echo "用法：LSPosed 勾选 `com.aplm123.dl2`，作用域勾 TikTok 和/或 X，强停宿主再打开。"
+            echo "实证与 hook 点见 `docs/x-download.md`。"
           } > "$NOTE"
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/*.apk --clobber --repo "$GITHUB_REPOSITORY"
-          else
-            gh release create "$TAG" dist/*.apk --repo "$GITHUB_REPOSITORY" \
-              --title "墨存 $TAG" --notes-file "$NOTE" --draft=false
-          fi
-          # gh 在某些情况下会建出草稿（v2.7.4 就踩到了：Release 建了但 draft=true，
-          # 前台列表看不到、只有带 token 查得到）。这里强制转正，并确认可访问。
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,url --jq '.' 
+
+          # 幂等 + 重试：gh 偶发 5xx、草稿竞态都不该让发布链断掉。
+          # create 报「tag 已存在但没有 release」时，删掉那个空 tag 再来一次。
+          ok=0
+          for i in 1 2 3 4; do
+            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              gh release upload "$TAG" dist/*.apk --clobber --repo "$GITHUB_REPOSITORY" && ok=1 && break
+            else
+              if gh release create "$TAG" dist/*.apk --repo "$GITHUB_REPOSITORY" \
+                   --title "墨存 $TAG" --notes-file "$NOTE" --draft=false; then
+                ok=1
+                break
+              fi
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" >/dev/null 2>&1 || true
+            fi
+            echo "第 $i 次发布没成功，10 秒后重试"
+            sleep 10
+          done
+          [ "$ok" = 1 ] || { echo "::error::发布四次都失败"; exit 1; }
+
+          # gh 某些情况下会建出 draft（v2.7.4 踩过），强制转正；这步失败不影响已发布的包
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false || true
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,url --jq '.' || true
