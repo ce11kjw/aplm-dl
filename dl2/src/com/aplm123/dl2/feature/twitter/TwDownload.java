@@ -165,7 +165,16 @@ public final class TwDownload implements Feature {
                         if (!(clip instanceof android.content.ClipData)) return;
                         android.content.ClipData cd = (android.content.ClipData) clip;
                         if (cd.getItemCount() == 0) return;
-                        CharSequence cs = cd.getItemAt(0).coerceToText(Ctx.get());
+
+                        // 只认纯文本或 https 链接。
+                        // 不用 coerceToText：它会把 content:// 的剪贴板项真的解析一遍，
+                        // 等于替别的应用读了它复制的内容 —— 越权读取，不做。
+                        android.content.ClipData.Item item = cd.getItemAt(0);
+                        CharSequence cs = item.getText();
+                        if (cs == null) {
+                            android.net.Uri u = item.getUri();
+                            if (u != null && "https".equals(u.getScheme())) cs = u.toString();
+                        }
                         String text = cs == null ? null : cs.toString();
                         if (text == null) return;
                         String id = TwMedia.statusIdOf(text);
