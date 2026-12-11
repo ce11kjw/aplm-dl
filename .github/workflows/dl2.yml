@@ -47,8 +47,14 @@ jobs:
           sed -i -E "s/versionCode=\"[0-9]+\"/versionCode=\"$NEWVC\"/; s/versionName=\"[^\"]+\"/versionName=\"$NEWVN\"/" "$F"
           git config user.name  'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -am "chore(dl2): 版本号 $VN → $NEWVN (versionCode $VC → $NEWVC) [skip ci]"
-          git push
+          # 幂等：重跑（rerun）时清单已经是新值，没有 diff 就跳过，不要 commit 失败
+          if git diff --quiet -- "$F"; then
+            echo "版本号已是最新，跳过自增"
+            exit 0
+          fi
+          git commit -qam "chore(dl2): 版本号 $VN → $NEWVN (versionCode $VC → $NEWVC) [skip ci]"
+          # 并发推送可能被拒；失败不阻断出包（构建用的还是工作区里的新版本号）
+          git push || echo "::warning::版本号提交没推上去（可能并发），本次仍按 $NEWVN 构建"
           echo "新版本：$NEWVN ($NEWVC)"
 
       - name: JDK 17
