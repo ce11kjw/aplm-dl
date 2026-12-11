@@ -89,6 +89,7 @@ public final class TwDownload implements Feature {
     public static volatile boolean unlockHooked;
     public static final AtomicInteger unlocked = new AtomicInteger();
     public static final AtomicInteger noWatermarkSwitch = new AtomicInteger();
+    public static final AtomicInteger clipHit = new AtomicInteger();
 
     @Override public String id() { return "tw_download"; }
     @Override public String title() { return "X 视频下载（绕过 Premium）"; }
@@ -146,6 +147,37 @@ public final class TwDownload implements Feature {
             L.i(TAG, "入口已接管 " + CLS_VIDEO_TAB + "（" + cands.size() + " 个候选方法）");
         } catch (Throwable t) {
             L.w(TAG, "入口没装上（退回只拦 deeplink）: " + t);
+        }
+
+        // ⓪-b 下载悬浮球（圆圈边框 = 环形进度，点开看详情，长按取消）
+        try { TwBall.install(cl); } catch (Throwable t) { L.w(TAG, "悬浮球没装上: " + t); }
+
+        // ⓪-c 复制链接即下载：X 里没有「下载」项的推文，用户长按选「复制视频链接」，
+        //      我们在这里接住 —— 从 x.com/<user>/status/<id> 抠出 id，走 syndication 取直链。
+        try {
+            Class<?> cm = XposedHelpers.findClass("android.content.ClipboardManager", cl);
+            XposedBridge.hookAllMethods(cm, "setPrimaryClip", new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam p) {
+                    try {
+                        if (!Store.getBool(Store.K_TW_CLIP, true)) return;
+                        if (p.args.length < 1 || p.args[0] == null) return;
+                        Object clip = p.args[0];
+                        if (!(clip instanceof android.content.ClipData)) return;
+                        android.content.ClipData cd = (android.content.ClipData) clip;
+                        if (cd.getItemCount() == 0) return;
+                        CharSequence cs = cd.getItemAt(0).coerceToText(Ctx.get());
+                        String text = cs == null ? null : cs.toString();
+                        if (text == null) return;
+                        String id = TwMedia.statusIdOf(text);
+                        clipHit.incrementAndGet();
+                        L.i(TAG, "剪贴板命中推文链接 id=" + id + "，开始下载");
+                        downloadAsync(null, id);
+                    } catch (Throwable ignored) { }
+                }
+            });
+            L.i(TAG, "复制链接即下载已装");
+        } catch (Throwable t) {
+            L.w(TAG, "剪贴板钩子没装上: " + t);
         }
 
         // ① 拦截「跳 Premium」，改成本地下载
@@ -391,7 +423,17 @@ public final class TwDownload implements Feature {
                     return;
                 }
                 String name = TwSave.fileName(postId, p.bitrate);
-                TwSave.download(ctx, p.url, name, "https://x.com/", null);
+                TwBall.begin(name);
+                TwSave.resetCancel();
+                TwSave.download(ctx, p.url, name, "https://x.com/", new TwSave.Cb() {
+                    @Override public void onStart(long total) { TwBall.update(0, total); }
+                    @Override public void onProgress(long done, long total) { TwBall.update(done, total); }
+                    @Override public void onDone(String where) { TwBall.done("已保存到相册"); }
+                    @Override public void onError(Throwable t) {
+                        String m = String.valueOf(t.getMessage());
+                        TwBall.fail("已取消".equals(m) ? "已取消" : "下载失败");
+                    }
+                });
             }
         }, "tw-dl").start();
     }

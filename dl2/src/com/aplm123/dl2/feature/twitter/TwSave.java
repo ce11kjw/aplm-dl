@@ -40,6 +40,13 @@ public final class TwSave {
         void onError(Throwable t);
     }
 
+    private static volatile boolean cancelled;
+
+    /** 悬浮球长按 → 取消。下载线程每读一块检查一次。 */
+    public static void cancel() { cancelled = true; }
+
+    public static void resetCancel() { cancelled = false; }
+
     private TwSave() {}
 
     /** 文件名：x_<statusId>_<bitrate>k.mp4 */
@@ -125,6 +132,7 @@ public final class TwSave {
         long last = 0;
         int n;
         while ((n = in.read(buf)) > 0) {
+            if (cancelled) throw new IllegalStateException("已取消");
             os.write(buf, 0, n);
             done += n;
             // 每 256KB 回调一次，别把 UI 线程/日志刷爆

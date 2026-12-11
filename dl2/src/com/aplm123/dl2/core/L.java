@@ -165,12 +165,15 @@ public final class L {
     /** 依次尝试可写路径：宿主自己的 files 目录 > sdcard > /data/local/tmp。 */
     private static java.io.File pickFile() {
         if (LOG_FILE != null) return LOG_FILE;
+        // 顺序很重要：先写 sdcard（宿主自己的 external files 目录，不需要任何权限，
+        // 配上 App 的「所有文件访问」就能直接读，不必 root）；/data/data 兜底。
         String[] cand = {
+            "/storage/emulated/0/Android/data/com.zhiliaoapp.musically/files/aplm-dl2.log",
+            "/storage/emulated/0/Android/data/com.ss.android.ugc.trill/files/aplm-dl2.log",
+            "/storage/emulated/0/Android/data/com.twitter.android/files/aplm-dl2.log",
             "/data/data/com.zhiliaoapp.musically/files/aplm-dl2.log",
             "/data/data/com.ss.android.ugc.trill/files/aplm-dl2.log",
             "/data/data/com.twitter.android/files/aplm-dl2.log",
-            "/storage/emulated/0/Android/data/com.zhiliaoapp.musically/files/aplm-dl2.log",
-            "/storage/emulated/0/Android/data/com.twitter.android/files/aplm-dl2.log",
             "/data/local/tmp/aplm-dl2.log"
         };
         for (String c : cand) {

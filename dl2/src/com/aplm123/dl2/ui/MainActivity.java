@@ -369,6 +369,12 @@ public final class MainActivity extends Activity {
             @Override public void onClick(View v) { refreshLog(); }
         });
         bar.addView(r);
+
+        TextView perm = chip("授权读取");
+        perm.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { ensureAllFiles(); }
+        });
+        bar.addView(perm);
         card.addView(bar);
 
         logView = new TextView(this);
@@ -430,15 +436,19 @@ public final class MainActivity extends Activity {
         }, "read-log").start();
     }
 
-    /** 依次试：宿主自己的 files → sdcard → /data/local/tmp（都是 su 读）。 */
+    /** 先直接读文件（App 有「所有文件访问」时不需要 root），读不到再退回 su。 */
     private String readLog(String pkg) {
-        String[] cmds = {
-                "cat /data/data/" + pkg + "/files/aplm-dl2.log",
-                "cat /storage/emulated/0/Android/data/" + pkg + "/files/aplm-dl2.log",
-                "cat /data/local/tmp/aplm-dl2.log"
+        String[] paths = {
+                "/storage/emulated/0/Android/data/" + pkg + "/files/aplm-dl2.log",
+                "/data/data/" + pkg + "/files/aplm-dl2.log",
+                "/data/local/tmp/aplm-dl2.log"
         };
-        for (String c : cmds) {
-            String out = su(c);
+        for (String p : paths) {
+            String txt = readFile(p);
+            if (txt != null && txt.trim().length() > 0) return tail(txt, 400);
+        }
+        for (String p : paths) {
+            String out = su("cat " + p);
             if (out != null && out.trim().length() > 0) return tail(out, 400);
         }
         return "读不到日志。\n\n可能原因：\n"
@@ -446,6 +456,35 @@ public final class MainActivity extends Activity {
                 + "2) 模块还没在 " + pkg + " 里跑过 —— 先打开一次该应用\n"
                 + "3) 日志落在 /data/local/tmp/aplm-dl2.log\n\n"
                 + "手工看：su -c \"tail -n 200 /data/local/tmp/aplm-dl2.log\"";
+    }
+
+    private String readFile(String path) {
+        java.io.FileInputStream in = null;
+        try {
+            java.io.File f = new java.io.File(path);
+            if (!f.exists() || !f.canRead()) return null;
+            in = new java.io.FileInputStream(f);
+            byte[] buf = new byte[8192];
+            StringBuilder b = new StringBuilder();
+            int n;
+            while ((n = in.read(buf)) > 0) b.append(new String(buf, 0, n, "UTF-8"));
+            return b.toString();
+        } catch (Throwable t) {
+            return null;
+        } finally {
+            if (in != null) try { in.close(); } catch (Throwable ignored) { }
+        }
+    }
+
+    /** 没有「所有文件访问」→ 引导用户去系统设置授予（否则读不到 Android/data）。 */
+    private void ensureAllFiles() {
+        if (android.os.Build.VERSION.SDK_INT < 30) return;
+        try {
+            if (android.os.Environment.isExternalStorageManager()) return;
+            startActivity(new android.content.Intent(
+                    android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    android.net.Uri.parse("package:" + getPackageName())));
+        } catch (Throwable ignored) { }
     }
 
     private String su(String cmd) {
@@ -507,6 +546,10 @@ public final class MainActivity extends Activity {
         card.addView(switchRow("锁", 0xff7ee787, "解锁下载权限",
                 "本地伪造「已订阅」判定：付费墙直接消失（服务端该拦的照旧）",
                 Store.K_TW_UNLOCK, true));
+        card.addView(divider());
+        card.addView(switchRow("链", 0xff7dd3fc, "复制链接即下载",
+                "没有「下载」项的推文：长按复制视频链接就会自动下",
+                Store.K_TW_CLIP, true));
         card.addView(divider());
         card.addView(switchRow("墙", 0xffa78bfa, "去 Premium 推销",
                 "拦掉「订阅以解锁」的跳转页，不弹购买墙", Store.K_TW_PAYWALL, false));
