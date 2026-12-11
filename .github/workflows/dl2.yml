@@ -150,10 +150,11 @@ jobs:
           echo "--- dl2/out/javac.log（若有）---"
           [ -f dl2/out/javac.log ] && tail -80 dl2/out/javac.log || echo "无 javac 日志（失败在编译之前）"
 
-  # ── 打 tag（dl2-v*）时自动发布：APK 挂到 GitHub Release，手机/服务器直接下 ──
+  # ── 每次 push 到 main 都发布：APK 挂到 GitHub Release，手机/服务器可直接下 ──
   release:
     needs: build
-    if: startsWith(github.ref, 'refs/tags/')
+    # 用 push 到 main 触发，不用 tag：本仓库实测 tag 推送不会生成 run（v2.7.5/v2.7.7 都空跑）。
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: 取产物
@@ -176,7 +177,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
-          TAG="${GITHUB_REF_NAME}"
+          # 产物名 aplm-dl2-v2.7.8.apk → tag dl2-v2.7.8
+          VER=$(basename dist/*.apk | sed -E 's/^aplm-dl2-v//; s/\.apk$//')
+          TAG="dl2-v$VER"
+          echo "版本 $VER → tag $TAG"
           NOTE="$RUNNER_TEMP/notes.md"
           {
             echo "**墨存（com.aplm123.dl2）** —— 一个 APK 同时服务 TikTok 与 X。"
