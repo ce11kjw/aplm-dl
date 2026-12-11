@@ -16,10 +16,12 @@ on:
     paths:
       - 'dl2/**'
       - '.github/workflows/dl2.yml'
+    tags:
+      - 'dl2-v*'
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -126,3 +128,51 @@ jobs:
         run: |
           echo "--- dl2/out/javac.log（若有）---"
           [ -f dl2/out/javac.log ] && tail -80 dl2/out/javac.log || echo "无 javac 日志（失败在编译之前）"
+
+  # ── 打 tag（dl2-v*）时自动发布：APK 挂到 GitHub Release，手机/服务器直接下 ──
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - name: 取产物
+        uses: actions/download-artifact@v4
+        with:
+          name: aplm-dl2-apk
+          path: dist
+
+      - name: 拒绝发布验证包
+        run: |
+          set -e
+          ls -la dist
+          if ls dist/*-ci-unsigned.apk >/dev/null 2>&1; then
+            echo "::error::产物带 -ci-unsigned 后缀，说明仓库没配签名 secrets，拒绝发布"
+            exit 1
+          fi
+
+      - name: 发布 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          TAG="${GITHUB_REF_NAME}"
+          NOTE="$RUNNER_TEMP/notes.md"
+          {
+            echo "**墨存（com.aplm123.dl2）** —— 一个 APK 同时服务 TikTok 与 X。"
+            echo ""
+            echo "本版新增：**X（Twitter）视频下载**"
+            echo ""
+            echo "- 点「下载视频」不再跳 Premium 购买页，直接下最高码率 mp4"
+            echo "- 不走 X 原生下载链路（那条会产出带水印的中间文件）"
+            echo "- 产物落 \`Movies/aplm-dl/x_<postId>_<码率>k.mp4\`"
+            echo "- 适配 X \`12.50.0-prod.01\`（versionCode 312500001）"
+            echo ""
+            echo "用法：LSPosed 勾选 \`com.aplm123.dl2\`，作用域勾 TikTok 和/或 X，强停宿主再打开。"
+            echo "实证与 hook 点见 \`docs/x-download.md\`。"
+          } > "$NOTE"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.apk --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" dist/*.apk --repo "$GITHUB_REPOSITORY" \
+              --title "墨存 $TAG" --notes-file "$NOTE"
+          fi
