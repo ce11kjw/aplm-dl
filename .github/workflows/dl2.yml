@@ -130,7 +130,10 @@ jobs:
           cd dl2
           gradle assembleRelease --no-daemon --console=plain 2>&1 | tail -60
           mkdir -p out
-          cp build/outputs/apk/release/app-release.apk "out/aplm-dl2-v$VER.apk"
+          # AGP 的产物名是 <project>-<buildType>.apk，不是固定的 app-release.apk
+          APK=$(ls build/outputs/apk/release/*.apk | head -1)
+          echo "产物: $APK"
+          cp "$APK" "out/aplm-dl2-v$VER.apk"
           ls -l out/
 
       - name: 产物校验（真签名也验，指纹写进日志）
