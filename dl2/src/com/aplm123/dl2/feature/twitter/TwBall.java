@@ -227,11 +227,11 @@ public final class TwBall {
             ring.setStrokeWidth(dp(c, 3));
             ring.setStrokeCap(Paint.Cap.ROUND);
             bg.setStyle(Paint.Style.FILL);
-            bg.setColor(0xE6141820);
+            bg.setColor(0xE6211F26);            // M3 surfaceContainer
             label.setColor(Color.WHITE);
             label.setTextAlign(Paint.Align.CENTER);
             panel.setStyle(Paint.Style.FILL);
-            panel.setColor(0xF2141820);
+            panel.setColor(0xF22B2930);          // M3 surfaceContainerHigh
         }
 
         void setPct(int p) { curPct = p; }
@@ -262,21 +262,21 @@ public final class TwBall {
 
             float inset = dp(getContext(), 5);
             arc.set(cx - r + inset, cy - r + inset, cx + r - inset, cy + r - inset);
-            ring.setColor(0x33FFFFFF);
+            ring.setColor(0xFF49454F);
             c.drawArc(arc, 0, 360, false, ring);
 
             int p = curPct;
             if (p >= 0) {
-                ring.setColor(curFailed ? 0xFFf87171 : 0xFFfe2c55);
+                ring.setColor(curFailed ? 0xFFFFB4AB : 0xFFFFB3B8);   // M3 primary / error
                 c.drawArc(arc, -90, 360f * Math.min(p, 100) / 100f, false, ring);
             } else {
-                ring.setColor(curFailed ? 0xFFf87171 : 0xFFfe2c55);
+                ring.setColor(curFailed ? 0xFFFFB4AB : 0xFFFFB3B8);
                 float start = (System.currentTimeMillis() / 8) % 360;
                 c.drawArc(arc, start, 90, false, ring);
                 if (isAttachedToWindow()) postInvalidateDelayed(60);
             }
 
-            label.setColor(curFailed ? 0xFFf87171 : 0xFFFFFFFF);
+            label.setColor(curFailed ? 0xFFFFB4AB : 0xFFE6E0E9);
             label.setTextSize(dp(getContext(), 14));
             label.setFakeBoldText(true);
             String mid = p >= 0 ? p + "%" : (curFailed ? "!" : "↓");
@@ -295,15 +295,15 @@ public final class TwBall {
             float right = w - dp(getContext(), 2);
             RectF rf = new RectF(right - pw, h - basePx - ph - dp(getContext(), 6), right,
                     h - basePx - dp(getContext(), 6));
-            c.drawRoundRect(rf, dp(getContext(), 10), dp(getContext(), 10), panel);
+            c.drawRoundRect(rf, dp(getContext(), 12), dp(getContext(), 12), panel);
 
             label.setTextAlign(Paint.Align.LEFT);
             label.setTextSize(dp(getContext(), 12));
-            label.setColor(0xFFFFFFFF);
+            label.setColor(0xFFE6E0E9);
             label.setFakeBoldText(false);
             c.drawText(clip(curTitle, pw - pad * 2), rf.left + pad, rf.top + dp(getContext(), 19), label);
             label.setTextSize(dp(getContext(), 10));
-            label.setColor(0xFF9BA6B5);
+            label.setColor(0xFFCAC4D0);
             c.drawText(clip(curSub, pw - pad * 2), rf.left + pad, rf.top + dp(getContext(), 37), label);
             label.setTextAlign(Paint.Align.CENTER);
         }

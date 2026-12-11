@@ -42,22 +42,25 @@ import java.util.List;
 public final class MainActivity extends Activity {
 
     // ─────────── 设计 token ───────────
-    private static final int BG_TOP      = 0xff08090b;
-    private static final int BG_BOTTOM   = 0xff0c0e12;
-    private static final int CARD_TOP    = 0xff14171d;
-    private static final int CARD_BOTTOM = 0xff111419;
-    private static final int CARD_STROKE = 0x1affffff;
-    private static final int TEXT        = 0xffeef1f6;
-    private static final int DIM         = 0xff98a1b0;
-    private static final int FAINT       = 0xff5d6675;
-    private static final int ACCENT      = 0xfffe2c55;
+    // ── Material 3 · dark 角色映射（品牌红作为 primary，取 tonal 80/20）
+    private static final int BG_TOP      = 0xff141218;   // surface
+    private static final int BG_BOTTOM   = 0xff141218;   // surface（M3 不做渐变底）
+    private static final int CARD_TOP    = 0xff211f26;   // surfaceContainer
+    private static final int CARD_BOTTOM = 0xff2b2930;   // surfaceContainerHigh
+    private static final int CARD_STROKE = 0x00000000;   // M3 filled card 无描边
+    private static final int TEXT        = 0xffe6e0e9;   // onSurface
+    private static final int DIM         = 0xffcac4d0;   // onSurfaceVariant
+    private static final int FAINT       = 0xff938f99;   // outline
+    private static final int ACCENT      = 0xffffb3b8;   // primary（tonal 80）
+    private static final int ON_ACCENT   = 0xff69001a;   // onPrimary（tonal 20）
+    private static final int ACCENT_CTR  = 0xff93002a;   // primaryContainer（tonal 30）
+    private static final int ON_ACC_CTR  = 0xffffd9dc;   // onPrimaryContainer（tonal 90）
     private static final int CYAN        = 0xff25f4ee;
     private static final int GREEN       = 0xff3ddc84;
-    /** 未适配的红色：深色底上用偏亮的红，0xffe5484d 在这个底上偏暗。 */
-    private static final int BAD         = 0xfff87171;
-    private static final int TRACK_OFF   = 0xff2c3140;
-    private static final int THUMB_OFF   = 0xff7a8497;
-    private static final int LINE        = 0x1affffff;
+    private static final int BAD         = 0xffffb4ab;   // error（tonal 80）
+    private static final int TRACK_OFF   = 0xff49454f;   // surfaceVariant
+    private static final int THUMB_OFF   = 0xffcac4d0;
+    private static final int LINE        = 0xff49454f;   // outline（M3 用实色而非半透明白）
 
     private static final String HOST_A = "com.zhiliaoapp.musically";
     private static final String HOST_B = "com.ss.android.ugc.trill";
@@ -202,10 +205,9 @@ public final class MainActivity extends Activity {
         TextView name = new TextView(this);
         name.setText("墨存");
         name.setTextColor(TEXT);
-        name.setTextSize(26);
-        // 衬线 + 负字距：和网页版同一套调性（编辑感，不是系统默认）
-        name.setTypeface(Typeface.create("serif", Typeface.BOLD));
-        name.setLetterSpacing(-0.02f);
+        name.setTextSize(22);                       // M3 titleLarge
+        name.setTypeface(Typeface.DEFAULT_BOLD);
+        name.setLetterSpacing(0f);
         col.addView(name);
 
         TextView sub = new TextView(this);
@@ -213,7 +215,7 @@ public final class MainActivity extends Activity {
         else if (hasX)     sub.setText("X 视频下载 · 绕过 Premium");
         else               sub.setText("TikTok 无水印 · 原生下载");
         sub.setTextColor(DIM);
-        sub.setTextSize(12);
+        sub.setTextSize(13);
         sub.setPadding(0, dp(3), 0, dp(8));
         col.addView(sub);
 
@@ -305,7 +307,9 @@ public final class MainActivity extends Activity {
         t.setTextSize(13);
         t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setGravity(Gravity.CENTER);
-        t.setPadding(0, dp(9), 0, dp(9));
+        t.setPadding(0, dp(10), 0, dp(10));
+        t.setMinHeight(dp(40));
+        t.setGravity(Gravity.CENTER);
         return t;
     }
 
@@ -326,12 +330,13 @@ public final class MainActivity extends Activity {
     private void paintPill(TextView t, boolean on) {
         if (t == null) return;
         GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(100));
-        bg.setColor(on ? ACCENT : 0x0dffffff);
-        bg.setStroke(1, on ? ACCENT : LINE);
+        bg.setCornerRadius(dp(20));                 // M3 segmented button
+        bg.setColor(on ? ACCENT_CTR : 0x00000000);
+        bg.setStroke(1, on ? 0x00000000 : LINE);
         t.setBackground(bg);
-        t.setTextColor(on ? 0xffffffff : DIM);
+        t.setTextColor(on ? ON_ACC_CTR : DIM);
         t.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        t.setTextSize(13);
     }
 
     private void fillTt() {
@@ -599,13 +604,13 @@ public final class MainActivity extends Activity {
                             final String key, final boolean def, final TextView hint) {
         final TextView t = new TextView(this);
         boolean on = Store.getBool(key, def);
-        t.setText(glyph + "\u2002" + label);
-        t.setTextSize(12.5f);
+        t.setText(on ? "\u2713 " + label : label);
+        t.setTextSize(13);
         t.setGravity(Gravity.CENTER);
-        t.setPadding(dp(14), dp(11), dp(14), dp(11));
-        // 触控目标 ≥44dp：11dp 上下留白 + 12.5sp 文字只有 36dp，手指容易点空
+        // M3 filter chip：32dp 高、8dp 圆角；为保证可点，外面套 44dp 的触控高度
+        t.setPadding(dp(14), dp(8), dp(14), dp(8));
         t.setMinHeight(dp(44));
-        t.setGravity(Gravity.CENTER);
+        t.setMinWidth(dp(44));
         t.setContentDescription(label + "，当前" + (on ? "已开启" : "已关闭"));
         paintChip(t, on);
 
@@ -619,6 +624,7 @@ public final class MainActivity extends Activity {
                 boolean next = !Store.getBool(key, def);
                 Store.setBool(key, next);
                 paintChip(t, next);
+                t.setText(next ? "\u2713 " + label : label);
                 t.setContentDescription(label + "，当前" + (next ? "已开启" : "已关闭"));
                 if (hint != null) hint.setText((next ? "已开 · " : "已关 · ") + desc);
             }
@@ -628,11 +634,11 @@ public final class MainActivity extends Activity {
 
     private void paintChip(TextView t, boolean on) {
         GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(12));
-        bg.setColor(on ? ACCENT : 0x0dffffff);
-        bg.setStroke(1, on ? ACCENT : LINE);
+        bg.setCornerRadius(dp(8));                  // M3 chip: small shape
+        bg.setColor(on ? ACCENT_CTR : 0x00000000);
+        bg.setStroke(1, on ? 0x00000000 : LINE);
         t.setBackground(bg);
-        t.setTextColor(on ? 0xffffffff : DIM);
+        t.setTextColor(on ? ON_ACC_CTR : DIM);
         t.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
     }
 
@@ -1018,11 +1024,10 @@ public final class MainActivity extends Activity {
     private LinearLayout card() {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setPadding(dp(18), dp(14), dp(18), dp(14));
-        GradientDrawable g = new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{ CARD_TOP, CARD_BOTTOM });
-        g.setCornerRadius(dp(18));
+        c.setPadding(dp(16), dp(16), dp(16), dp(16));
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(CARD_TOP);
+        g.setCornerRadius(dp(12));          // M3 shape: medium
         g.setStroke(1, CARD_STROKE);
         c.setBackground(g);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -1034,12 +1039,12 @@ public final class MainActivity extends Activity {
 
     private TextView caption(String s) {
         TextView t = new TextView(this);
-        t.setText("— " + s);
-        t.setTextColor(FAINT);
-        t.setTextSize(10.5f);
-        t.setLetterSpacing(0.14f);
+        t.setText(s);
+        t.setTextColor(DIM);
+        t.setTextSize(12);
+        t.setLetterSpacing(0.01f);
         t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setPadding(0, 0, 0, dp(9));
+        t.setPadding(0, 0, 0, dp(10));
         return t;
     }
 
