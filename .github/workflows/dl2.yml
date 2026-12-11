@@ -78,6 +78,11 @@ jobs:
           sudo ln -sfn "$ANDROID_SDK_ROOT" /opt/android-sdk
           ls /opt/android-sdk/build-tools /opt/android-sdk/platforms
 
+      - name: Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
       - name: 准备签名材料
         id: sign
         env:
@@ -111,11 +116,16 @@ jobs:
           # 绝对路径：dl2/build.sh 会 cd 到自己目录，相对路径会解析错
           echo "STORE_FILE=$KS" >> "$GITHUB_ENV"
 
-      - name: dl2/build.sh
+      - name: gradle assembleRelease
         run: |
-          set -o pipefail
-          chmod +x dl2/build.sh
-          ./dl2/build.sh 2>&1 | tail -50
+          set -euo pipefail
+          VER=$(grep -oE 'versionName="[^"]+"' dl2/AndroidManifest.xml | cut -d'"' -f2)
+          echo "版本 $VER"
+          cd dl2
+          gradle assembleRelease --no-daemon --console=plain 2>&1 | tail -60
+          mkdir -p out
+          cp build/outputs/apk/release/app-release.apk "out/aplm-dl2-v$VER.apk"
+          ls -l out/
 
       - name: 产物校验（真签名也验，指纹写进日志）
         run: |
@@ -144,11 +154,13 @@ jobs:
           path: dl2/out/aplm-dl2-v*.apk
           if-no-files-found: error
 
-      - name: 失败时贴出 javac 日志
+      - name: 失败时贴出 Gradle 日志
         if: failure()
         run: |
-          echo "--- dl2/out/javac.log（若有）---"
-          [ -f dl2/out/javac.log ] && tail -80 dl2/out/javac.log || echo "无 javac 日志（失败在编译之前）"
+          echo "--- gradle 构建目录 ---"
+          ls -R dl2/build/outputs 2>/dev/null | head -20 || true
+          echo "--- 编译错误（若有）---"
+          find dl2/build -name "*.log" -o -name "*.txt" 2>/dev/null | head -5 || true
 
   # ── 每次 push 到 main 都发布：APK 挂到 GitHub Release，手机/服务器可直接下 ──
   release:
