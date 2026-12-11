@@ -60,6 +60,7 @@ public final class MainActivity extends Activity {
 
     private static final String HOST_A = "com.zhiliaoapp.musically";
     private static final String HOST_B = "com.ss.android.ugc.trill";
+    private static final String HOST_X = "com.twitter.android";
 
     private static final String[] SWITCH_KEYS = {
             Store.K_SAVE_BUTTON, Store.K_ALBUM_CLEAN, Store.K_SHARE_PANEL,
@@ -158,7 +159,7 @@ public final class MainActivity extends Activity {
         col.addView(name);
 
         TextView sub = new TextView(this);
-        sub.setText("TikTok 无水印 · 原生下载");
+        sub.setText("TikTok / X 无水印 · 原生下载");
         sub.setTextColor(DIM);
         sub.setTextSize(12);
         sub.setPadding(0, dp(3), 0, dp(8));
@@ -438,10 +439,13 @@ public final class MainActivity extends Activity {
         card.addView(hostRow(HOST_A, "TikTok 国际版"));
         card.addView(divider());
         card.addView(hostRow(HOST_B, "TikTok 备用包"));
+        card.addView(divider());
+        card.addView(hostRow(HOST_X, "X（Twitter）"));
 
         // 脚注：把适配范围写出来，用户看到红色就知道该退到哪个版本
         TextView foot = new TextView(this);
-        foot.setText("适配版本 " + Compat.supportedList());
+        foot.setText("TikTok 适配 " + Compat.supportedList(HOST_A)
+                + "  ·  X 适配 " + Compat.supportedList(HOST_X));
         foot.setTextSize(10);
         foot.setTextColor(FAINT);
         foot.setPadding(0, dp(10), 0, dp(2));
@@ -493,7 +497,7 @@ public final class MainActivity extends Activity {
         right.setGravity(Gravity.END);
 
         if (on) {
-            boolean ok = Compat.adapted(ver);
+            boolean ok = Compat.adapted(pkg, ver);
             int color = ok ? GREEN : BAD;
             TextView badge = new TextView(this);
             badge.setText("v" + ver);
@@ -549,7 +553,7 @@ public final class MainActivity extends Activity {
 
     private void buildFooter() {
         TextView tip = new TextView(this);
-        tip.setText("改完开关后，把 TikTok 从最近任务划掉再打开。\n"
+        tip.setText("改完开关后，把宿主（TikTok / X）从最近任务划掉再打开。\n"
                 + "SIM 相关属性只在进程启动时读一次。");
         tip.setTextColor(FAINT);
         tip.setTextSize(11);

@@ -15,6 +15,8 @@
     <queries>
         <package android:name="com.zhiliaoapp.musically" />
         <package android:name="com.ss.android.ugc.trill" />
+        <!-- X：不加这段，独立 App 进程在 Android 11+ 读不到它的 versionName，界面只会显示「未安装」 -->
+        <package android:name="com.twitter.android" />
     </queries>
 
     <uses-permission android:name="android.permission.INTERNET" />

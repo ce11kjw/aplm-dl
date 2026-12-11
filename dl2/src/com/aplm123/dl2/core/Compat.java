@@ -25,11 +25,22 @@ import android.content.Context;
  */
 public final class Compat {
 
-    /** 实机验证过的宿主版本。新增版本请连同 versionCode 一起记在类注释里。 */
+    /** TikTok 实机验证过的宿主版本。新增版本请连同 versionCode 一起记在类注释里。 */
     private static final String[] SUPPORTED = {
             "47.9.3",
             "47.7.3",
             "47.0.3",
+    };
+
+    /**
+     * X（Twitter）的适配版本。
+     *
+     * X 每版都会换最后一级类名与字段名，所以适配是按**具体版本**算的，
+     * 不做"看起来能跑就算"。12.50.0-prod.01 是我们反编译定位 + 代码落地的那个构建
+     * （versionCode 312500001）。
+     */
+    private static final String[] SUPPORTED_X = {
+            "12.50.0-prod.01",
     };
 
     public static final int STATE_UNKNOWN = 0;   // 读不到宿主版本
@@ -84,13 +95,35 @@ public final class Compat {
         }
     }
 
+    /** TikTok 的适配判定（历史签名，等价于 adapted("com.zhiliaoapp.musically", v)）。 */
     public static boolean adapted(String version) {
+        return adapted("com.zhiliaoapp.musically", version);
+    }
+
+    /** 按宿主包名选适配数组：TikTok 两个包共用一份，X 单独一份。 */
+    public static boolean adapted(String pkg, String version) {
         if (version == null) return false;
         String v = version.trim();
-        for (String s : SUPPORTED) {
-            if (s.equals(v)) return true;
+        String[] list = isX(pkg) ? SUPPORTED_X : SUPPORTED;
+        for (String s : list) {
+            if (s.equalsIgnoreCase(v)) return true;
         }
         return false;
+    }
+
+    private static boolean isX(String pkg) {
+        return pkg != null && pkg.startsWith("com.twitter");
+    }
+
+    /** 某个宿主的适配版本清单，给界面脚注用。 */
+    public static String supportedList(String pkg) {
+        String[] list = isX(pkg) ? SUPPORTED_X : SUPPORTED;
+        StringBuilder b = new StringBuilder();
+        for (String s : list) {
+            if (b.length() > 0) b.append('、');
+            b.append(s);
+        }
+        return b.toString();
     }
 
     public static int stateOf(Context ctx, String pkg) {
