@@ -11,13 +11,10 @@ name: dl2-build
 # 签名同样双轨：有 secrets → 真签名；没有 → 一次性 keystore，产物加 -ci-unsigned。
 
 on:
-  # 故意不加 paths 过滤：tag 推送时 GitHub 会拿 paths 去比对新旧 tag 的差异，
-  # 打完 tag 直接推（内容没变）就匹配不上，v2.7.5 的 tag 构建就这样被静默跳过了。
-  # 宁可多跑几次构建，也不要「打了 tag 却什么都没发生」。
+  # 什么都不筛：branches/tags/paths 任何一层过滤都可能让「打了 tag 却什么都没发生」。
+  # 实测踩过两次：v2.7.5 被 paths 吃掉、v2.7.6 加了 tags 仍没触发（只能手动 dispatch）。
+  # 构建时长两分钟，宁可多跑，也不要发布链路静默失败。
   push:
-    branches: ['**']
-    tags:
-      - 'dl2-v*'
   workflow_dispatch:
 
 permissions:
