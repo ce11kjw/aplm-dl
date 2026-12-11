@@ -67,6 +67,9 @@ public final class MainActivity extends Activity {
             Store.K_PURIFY, Store.K_SIM_REGION
     };
 
+    /** 装了哪一族宿主，决定下面显示哪些区块。只装 X 的人不该看到 TikTok 的开关。 */
+    private boolean hasTt, hasX;
+
     private float d;
     private LinearLayout root;
     private TextView headerChip;
@@ -79,6 +82,7 @@ public final class MainActivity extends Activity {
         super.onCreate(b);
         d = density();
         Store.init(this);
+        detectHosts();
 
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(BG_BOTTOM);
@@ -159,7 +163,9 @@ public final class MainActivity extends Activity {
         col.addView(name);
 
         TextView sub = new TextView(this);
-        sub.setText("TikTok / X 无水印 · 原生下载");
+        if (hasTt && hasX) sub.setText("TikTok / X 无水印 · 原生下载");
+        else if (hasX)     sub.setText("X 视频下载 · 绕过 Premium");
+        else               sub.setText("TikTok 无水印 · 原生下载");
         sub.setTextColor(DIM);
         sub.setTextSize(12);
         sub.setPadding(0, dp(3), 0, dp(8));
@@ -204,28 +210,80 @@ public final class MainActivity extends Activity {
     // ─────────── 功能开关 ───────────
 
     private void buildFeatures() {
-        LinearLayout card = card();
-        card.addView(caption("功能"));
-        card.addView(switchRow("存", 0xffff6b8a, "强制显示保存按钮",
-                "作者关闭下载时，原生保存按钮仍然出现", Store.K_SAVE_BUTTON, true));
-        card.addView(divider());
-        card.addView(switchRow("图", 0xff7c8cff, "图集无水印",
-                "多图作品保存时去掉水印", Store.K_ALBUM_CLEAN, true));
-        card.addView(divider());
-        card.addView(switchRow("享", GREEN, "分享面板按钮",
-                "底栏加「存封面 / 存头像」", Store.K_SHARE_PANEL, true));
-        card.addView(divider());
-        card.addView(switchRow("净", CYAN, "净化",
-                "去信息流广告 / 赞助角标 / 付费墙", Store.K_PURIFY, true));
-        card.addView(divider());
-        card.addView(switchRow("区", 0xffffa94d, "地区伪装",
-                "改 SIM 归属地，刷出目标地区内容", Store.K_SIM_REGION, true));
-        root.addView(card);
+        if (!hasTt && !hasX) {
+            LinearLayout card = card();
+            card.addView(caption("未检测到宿主"));
+            TextView t = new TextView(this);
+            t.setText("装好 TikTok 或 X 之后回到这里，就会出现对应的开关。\n"
+                    + "两个都装了就分成两块，各管各的。");
+            t.setTextColor(DIM);
+            t.setTextSize(12);
+            t.setLineSpacing(dp(4), 1f);
+            t.setPadding(0, dp(4), 0, dp(8));
+            card.addView(t);
+            root.addView(card);
+            return;
+        }
+
+        if (hasTt) {
+            LinearLayout card = card();
+            card.addView(caption(hasX ? "TikTok 功能" : "功能"));
+            card.addView(switchRow("存", 0xffff6b8a, "强制显示保存按钮",
+                    "作者关闭下载时，原生保存按钮仍然出现", Store.K_SAVE_BUTTON, true));
+            card.addView(divider());
+            card.addView(switchRow("图", 0xff7c8cff, "图集无水印",
+                    "多图作品保存时去掉水印", Store.K_ALBUM_CLEAN, true));
+            card.addView(divider());
+            card.addView(switchRow("享", GREEN, "分享面板按钮",
+                    "底栏加「存封面 / 存头像」", Store.K_SHARE_PANEL, true));
+            card.addView(divider());
+            card.addView(switchRow("净", CYAN, "净化",
+                    "去信息流广告 / 赞助角标 / 付费墙", Store.K_PURIFY, true));
+            card.addView(divider());
+            card.addView(switchRow("区", 0xffffa94d, "地区伪装",
+                    "改 SIM 归属地，刷出目标地区内容", Store.K_SIM_REGION, true));
+            root.addView(card);
+        }
+
+        if (hasX) {
+            LinearLayout card = card();
+            card.addView(caption(hasTt ? "X 功能" : "功能"));
+            card.addView(switchRow("下", ACCENT, "视频下载",
+                    "点下载不再跳 Premium，直接下最高码率 mp4", Store.K_TW_DOWNLOAD, true));
+            card.addView(divider());
+            card.addView(factRow("产物位置", "Movies/aplm-dl/x_<推文id>_<码率>k.mp4"));
+            card.addView(divider());
+            card.addView(factRow("适配版本", "X 12.50.0-prod.01（312500001）"));
+            root.addView(card);
+        }
+    }
+
+    /** 一行「名称 —— 值」，用于 X 区里的只读信息（不占一个开关的位置）。 */
+    private View factRow(String label, String value) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(0, dp(10), 0, dp(10));
+
+        TextView t = new TextView(this);
+        t.setText(label);
+        t.setTextColor(TEXT);
+        t.setTextSize(13);
+        row.addView(t);
+
+        TextView v = new TextView(this);
+        v.setText(value);
+        v.setTextColor(FAINT);
+        v.setTextSize(10);
+        v.setPadding(0, dp(3), 0, 0);
+        row.addView(v);
+        return row;
     }
 
     // ─────────── 地区 ───────────
 
     private void buildRegion() {
+        // 地区伪装改的是 TikTok 的 SIM 归属地，X 那边没有对应概念 —— 没装 TikTok 就不显示
+        if (!hasTt) return;
         LinearLayout card = card();
         card.addView(caption("地区"));
 
@@ -536,6 +594,12 @@ public final class MainActivity extends Activity {
      * 未在 <queries> 声明的包 getPackageInfo() 会抛 NameNotFoundException，
      * 所以这里再用 getInstalledPackages 兜一层。
      */
+    /** 装了哪些宿主；读不到就当没装（<queries> 里已声明，正常都能读到）。 */
+    private void detectHosts() {
+        hasTt = hostVersion(HOST_A) != null || hostVersion(HOST_B) != null;
+        hasX = hostVersion(HOST_X) != null;
+    }
+
     private String hostVersion(String pkg) {
         try {
             PackageInfo pi = getPackageManager().getPackageInfo(pkg, 0);
@@ -553,8 +617,11 @@ public final class MainActivity extends Activity {
 
     private void buildFooter() {
         TextView tip = new TextView(this);
-        tip.setText("改完开关后，把宿主（TikTok / X）从最近任务划掉再打开。\n"
-                + "SIM 相关属性只在进程启动时读一次。");
+        String hostWord = (hasTt && hasX) ? "宿主（TikTok / X）" : (hasX ? "X" : "TikTok");
+        String second = hasTt
+                ? "SIM 相关属性只在进程启动时读一次。"
+                : "X 的下载开关在下次打开 X 时生效。";
+        tip.setText("改完开关后，把" + hostWord + "从最近任务划掉再打开。\n" + second);
         tip.setTextColor(FAINT);
         tip.setTextSize(11);
         tip.setLineSpacing(dp(5), 1f);
