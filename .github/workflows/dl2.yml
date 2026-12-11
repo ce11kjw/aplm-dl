@@ -174,5 +174,9 @@ jobs:
             gh release upload "$TAG" dist/*.apk --clobber --repo "$GITHUB_REPOSITORY"
           else
             gh release create "$TAG" dist/*.apk --repo "$GITHUB_REPOSITORY" \
-              --title "墨存 $TAG" --notes-file "$NOTE"
+              --title "墨存 $TAG" --notes-file "$NOTE" --draft=false
           fi
+          # gh 在某些情况下会建出草稿（v2.7.4 就踩到了：Release 建了但 draft=true，
+          # 前台列表看不到、只有带 token 查得到）。这里强制转正，并确认可访问。
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,url --jq '.' 
