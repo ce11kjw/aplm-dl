@@ -141,8 +141,16 @@ private static final String[] SUPPORTED = {
 ## 日志
 
 落盘位置（首个可写者）：
-`<宿主>/files/aplm-dl2.log` → `/storage/emulated/0/Android/data/<宿主>/files/` → `/data/local/tmp/aplm-dl2.log`。
+App 进程 `files/aplm-dl2.log` → 宿主 `getExternalFilesDir()` → `/data/local/tmp/aplm-dl2.log`。
 超过 1.5MB 自删重来。
+
+**App 里能直接看日志，不需要 root，也不需要「所有文件访问」。** 宿主进程通过
+`LogProvider`（`content://com.aplm123.dl2.logsink`）把日志实时写进 App 自己的私有目录，
+App 读自己的文件天然有权限。宿主侧另留一份在自己的 external files 下，
+广播通道（`LogBridge`）读的就是那份 —— 比文件新，能拿到最后几百毫秒的行。
+
+⚠️ 别再试图让 App 去读 `/Android/data/<宿主>/`：Android 11+ 把其他应用的
+`Android/data` 从文件系统和 SAF 里一起封死，给 MANAGE_EXTERNAL_STORAGE 也没用。
 
 ```
 12:34:56.789 [I] aplm-dl2/share: 已注入 3 次

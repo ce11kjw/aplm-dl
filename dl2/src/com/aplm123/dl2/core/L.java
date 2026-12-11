@@ -191,11 +191,90 @@ public final class L {
 
     // ───────── 落盘 ─────────
 
+    /**
+     * 模块 App 的包名。宿主进程把日志副本推给它，App 读自己的私有文件——
+     * 这条路上没有 root，也没有任何存储权限（原因见 LogProvider 注释）。
+     */
+    private static final String MODULE_PKG = "com.aplm123.dl2";
+
+    private static final StringBuilder PEND = new StringBuilder(4096);
+    private static long lastFlushAt;
+    /** App 没装 / provider 被系统禁用：只试一次就放弃，别让每条日志都抛一次 */
+    private static boolean sinkBroken;
+
+    /**
+     * 宿主侧把日志攒成批交给 App。
+     *
+     * Ctx 还没 attach 时（Application 之前那些 hook 日志）也要先攒着 ——
+     * 直接丢掉的话，App 里永远看不到「已注入」这类最早的几行，
+     * 而它们恰恰是判断模块有没有跑起来的关键。attach 完由 flushPending() 补推。
+     */
+    private static synchronized void pushToApp(String s) {
+        android.content.Context c = Ctx.get();
+        if (c != null && MODULE_PKG.equals(c.getPackageName())) return;  // App 自己写自己
+        if (sinkBroken) return;
+        PEND.append(s);
+        if (c == null) {
+            if (PEND.length() > 64 * 1024) PEND.setLength(0);   // 别无限攒
+            return;
+        }
+        long now = System.currentTimeMillis();
+        // 攒到 2KB 或每 400ms 推一次：Binder 调用次数比日志行数少两个数量级
+        if (PEND.length() < 2048 && now - lastFlushAt < 400L) return;
+        callSink(c);
+    }
+
+    /** 宿主 attach 之后补推之前攒下的行（由 Ctx.set 调用）。 */
+    public static synchronized void flushPending() {
+        android.content.Context c = Ctx.get();
+        if (c == null || MODULE_PKG.equals(c.getPackageName()) || sinkBroken) {
+            PEND.setLength(0);
+            return;
+        }
+        if (PEND.length() == 0) return;
+        callSink(c);
+    }
+
+    private static void callSink(android.content.Context c) {
+        try {
+            android.os.Bundle b = new android.os.Bundle();
+            b.putString(LogProvider.K_TOKEN, LogProvider.TOKEN);
+            b.putString(LogProvider.K_TEXT, PEND.toString());
+            c.getContentResolver().call(LogProvider.URI, LogProvider.M_APPEND, null, b);
+            PEND.setLength(0);
+            lastFlushAt = System.currentTimeMillis();
+        } catch (Throwable t) {
+            // App 没装 / provider 被系统禁用：只试一次，之后不再走这条
+            sinkBroken = true;
+            PEND.setLength(0);
+        }
+    }
+
     /** 依次尝试可写路径：宿主自己的 files 目录 > sdcard > /data/local/tmp。 */
     private static java.io.File pickFile() {
         if (LOG_FILE != null) return LOG_FILE;
-        // 顺序很重要：先写 sdcard（宿主自己的 external files 目录，不需要任何权限，
-        // 配上 App 的「所有文件访问」就能直接读，不必 root）；/data/data 兜底。
+        // ★ App 自己的进程：日志就写在自己的私有目录，读它不需要任何权限、不需要 root。
+        //   宿主进程里的副本由 pushToApp 投递到这里（LogProvider 落的就是这个文件）。
+        android.content.Context own = Ctx.get();
+        if (own != null && MODULE_PKG.equals(own.getPackageName())) {
+            try {
+                LOG_FILE = LogProvider.file(own);
+                return LOG_FILE;
+            } catch (Throwable ignored) { }
+        }
+        // 宿主进程：直接问它自己的 external files 目录（零权限，且天然按包名对，
+        // 不用在下面那张硬编码表里逐个试）。App 读不到这里 —— 分区存储封死，
+        // 所以给 App 的副本另走 LogProvider。
+        if (own != null) {
+            try {
+                java.io.File dir = own.getExternalFilesDir(null);
+                if (dir != null && dir.exists()) {
+                    java.io.File f = new java.io.File(dir, "aplm-dl2.log");
+                    if (f.exists() || f.createNewFile()) { LOG_FILE = f; return f; }
+                }
+            } catch (Throwable ignored) { }
+        }
+        // /data/data 只在有 root 时才有意义，留作 adb 排障兜底。
         String[] cand = {
             "/storage/emulated/0/Android/data/com.zhiliaoapp.musically/files/aplm-dl2.log",
             "/storage/emulated/0/Android/data/com.ss.android.ugc.trill/files/aplm-dl2.log",
@@ -231,6 +310,10 @@ public final class L {
      */
     private static void toFileRaw(String s) {
         if (s == null || s.length() == 0 || s.contains("[探]")) return;
+        // ① 推给模块 App（它写自己私有目录，App 侧直接可读）
+        pushToApp(s);
+        // ② 本地留一份：宿主自己的 external files，广播通道仍读它，
+        //    adb / 文件管理器也能直接看
         try {
             java.io.File f = pickFile();
             if (f.length() > 1500000L) f.delete();

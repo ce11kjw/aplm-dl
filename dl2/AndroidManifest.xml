@@ -19,8 +19,8 @@
     </queries>
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- 只为在 App 里直接读宿主写在 Android/data/<宿主>/files 下的日志，不碰用户文件 -->
-    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <!-- 日志改用 LogProvider 由宿主直接写进本 App 私有目录，所以不再需要
+         「所有文件访问」这类敏感权限（分区存储本来也读不到别的 App 的 Android/data）。 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
 
@@ -39,6 +39,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- 日志接收端：宿主（另一个 uid）通过 content://…logsink 把日志交给 App，
+             App 落在自己的 files/aplm-dl2.log。exported 是必须的，用固定 token 挡乱写。 -->
+        <provider
+            android:name=".core.LogProvider"
+            android:authorities="com.aplm123.dl2.logsink"
+            android:exported="true" />
 
         <meta-data android:name="xposedmodule" android:value="true" />
         <meta-data android:name="xposeddescription" android:value="TikTok / X 无水印下载：原生按钮直取最高码率，绕过 Premium 与地区限制" />

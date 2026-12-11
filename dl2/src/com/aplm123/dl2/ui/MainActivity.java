@@ -97,6 +97,9 @@ public final class MainActivity extends Activity {
         super.onCreate(b);
         d = density();
         Store.init(this);
+        // ★ 让 L 在这个进程也能定位到自己的私有目录：App 自己打的日志、
+        //   以及宿主投递进来的日志，都落在 files/aplm-dl2.log
+        com.aplm123.dl2.core.Ctx.set(getApplicationContext());
         detectHosts();
 
         getWindow().setStatusBarColor(Color.TRANSPARENT);
@@ -402,11 +405,6 @@ public final class MainActivity extends Activity {
         });
         bar.addView(r);
 
-        TextView perm = chip("授权读取");
-        perm.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { ensureAllFiles(); }
-        });
-        bar.addView(perm);
         card.addView(bar);
 
         logView = new TextView(this);
@@ -416,7 +414,7 @@ public final class MainActivity extends Activity {
         logView.setTextIsSelectable(true);
         logView.setLineSpacing(dp(1), 1f);
         logView.setPadding(dp(10), dp(10), dp(10), dp(10));
-        logView.setText("点「刷新」读取。需要 root（su）才能读宿主目录。");
+        logView.setText("点「刷新」读取。日志由宿主实时写进本 App 的私有目录，不需要 root。");
 
         ScrollView sv = new ScrollView(this);
         sv.setLayoutParams(new LinearLayout.LayoutParams(
@@ -459,92 +457,39 @@ public final class MainActivity extends Activity {
         final String pkg = logPkg;
         final long seq = ++bridgeSeq;
         bridgeGot = false;
-        logView.setText("读取中…");
 
-        // ① 零权限通道：问宿主进程要，1.2 秒内没回信再走文件
+        // ① 本地副本：宿主进程通过 LogProvider 已经写进来的那份，直接读，秒出
+        String local = com.aplm123.dl2.core.L.tail(400);
+        if (local != null && local.trim().length() > 0) {
+            logView.setText(local);
+        } else {
+            logView.setText("读取中…");
+        }
+
+        // ② 顺手问一次还在运行的宿主进程 —— 比本地文件更新（能拿到最后 400ms 内的行）
         com.aplm123.dl2.core.LogBridge.pull(this, pkg);
         new android.os.Handler(getMainLooper()).postDelayed(new Runnable() {
             @Override public void run() {
                 if (seq != bridgeSeq || bridgeGot) return;
-                new Thread(new Runnable() {
-                    @Override public void run() {
-                        final String txt = readLog(pkg);
-                        runOnUiThread(new Runnable() {
-                            @Override public void run() {
-                                if (seq == bridgeSeq && logView != null) logView.setText(txt);
-                            }
-                        });
-                    }
-                }, "read-log").start();
+                if (seq == bridgeSeq && logView != null) logView.setText(readLog(pkg));
             }
         }, 1200);
     }
 
-    /** 先直接读文件（App 有「所有文件访问」时不需要 root），读不到再退回 su。 */
+    /**
+     * 读的是**本 App 自己的私有文件**：宿主进程把日志实时写进
+     * getFilesDir()/aplm-dl2.log，App 读自己的文件天然有权限。
+     * 不需要 root，也不需要「所有文件访问」—— 之前那条路是被 Android 11+
+     * 的分区存储封死的，给多大权限都读不到别的 App 的 Android/data。
+     */
     private String readLog(String pkg) {
-        String[] paths = {
-                "/storage/emulated/0/Android/data/" + pkg + "/files/aplm-dl2.log",
-                "/data/data/" + pkg + "/files/aplm-dl2.log",
-                "/data/local/tmp/aplm-dl2.log"
-        };
-        for (String p : paths) {
-            String txt = readFile(p);
-            if (txt != null && txt.trim().length() > 0) return tail(txt, 400);
-        }
-        for (String p : paths) {
-            String out = su("cat " + p);
-            if (out != null && out.trim().length() > 0) return tail(out, 400);
-        }
-        return "读不到日志。\n\n可能原因：\n"
-                + "1) su 授权被拒（模块没有 root 权限）\n"
-                + "2) 模块还没在 " + pkg + " 里跑过 —— 先打开一次该应用\n"
-                + "3) 日志落在 /data/local/tmp/aplm-dl2.log\n\n"
-                + "手工看：su -c \"tail -n 200 /data/local/tmp/aplm-dl2.log\"";
-    }
-
-    private String readFile(String path) {
-        java.io.FileInputStream in = null;
-        try {
-            java.io.File f = new java.io.File(path);
-            if (!f.exists() || !f.canRead()) return null;
-            in = new java.io.FileInputStream(f);
-            byte[] buf = new byte[8192];
-            StringBuilder b = new StringBuilder();
-            int n;
-            while ((n = in.read(buf)) > 0) b.append(new String(buf, 0, n, "UTF-8"));
-            return b.toString();
-        } catch (Throwable t) {
-            return null;
-        } finally {
-            if (in != null) try { in.close(); } catch (Throwable ignored) { }
-        }
-    }
-
-    /** 没有「所有文件访问」→ 引导用户去系统设置授予（否则读不到 Android/data）。 */
-    private void ensureAllFiles() {
-        if (android.os.Build.VERSION.SDK_INT < 30) return;
-        try {
-            if (android.os.Environment.isExternalStorageManager()) return;
-            startActivity(new android.content.Intent(
-                    android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                    android.net.Uri.parse("package:" + getPackageName())));
-        } catch (Throwable ignored) { }
-    }
-
-    private String su(String cmd) {
-        try {
-            Process p = Runtime.getRuntime().exec(new String[]{"su", "-c", cmd});
-            java.io.BufferedReader br = new java.io.BufferedReader(
-                    new java.io.InputStreamReader(p.getInputStream(), "UTF-8"));
-            StringBuilder b = new StringBuilder();
-            String line;
-            while ((line = br.readLine()) != null) b.append(line).append('\n');
-            br.close();
-            p.waitFor();
-            return b.toString();
-        } catch (Throwable t) {
-            return null;
-        }
+        String local = com.aplm123.dl2.core.L.tail(400);
+        if (local != null && local.trim().length() > 0) return local;
+        return "还没有日志。\n\n"
+                + "日志是宿主跑起来之后才有的，先确认两件事：\n"
+                + "1) LSPosed 里勾选了「墨存」，作用域勾上 " + pkg + "\n"
+                + "2) 强停 " + pkg + " 再打开，随便刷两下\n\n"
+                + "日志由宿主进程写进本 App 私有目录，不需要 root，也不用授「所有文件访问」。";
     }
 
     private String tail(String s, int lines) {
