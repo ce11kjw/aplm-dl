@@ -75,6 +75,7 @@ public final class TwDownload implements Feature {
     public static final AtomicInteger upsellHit = new AtomicInteger();
     public static final AtomicInteger captured = new AtomicInteger();
     public static final AtomicInteger entryHit = new AtomicInteger();
+    public static final AtomicInteger paywallBlocked = new AtomicInteger();
     public static volatile String lastUrl = "-";
     public static volatile String lastMime = "-";
     public static volatile String lastPostId = "-";
@@ -152,12 +153,27 @@ public final class TwDownload implements Feature {
                         if (!(a0 instanceof Uri)) return;
                         Uri uri = (Uri) a0;
                         String ref = uri.getQueryParameter("referring_page");
-                        if (!REF_VIDEO_DOWNLOAD.equals(ref)) return;
-                        upsellHit.incrementAndGet();
+                        boolean isDl = REF_VIDEO_DOWNLOAD.equals(ref);
+                        // 「去 Premium 推销」开关：把任何指向购买页的跳转都拦掉
+                        boolean blockAll = Store.getBool(Store.K_TW_PAYWALL, false);
+                        if (!isDl && !blockAll) return;
+
+                        // 只处理真正指向购买页的 uri（别的 https 跳转不碰）
+                        String path = uri.getPath() == null ? "" : uri.getPath();
+                        if (!path.contains("premium_sign_up")
+                                && !path.contains("twitter_blue_sign_up")
+                                && !path.contains("subscriptions/join")) return;
+
                         // 不跳转：返回空列表
                         p.setResult(Collections.emptyList());
-                        L.i(TAG, "拦下 premium 跳转 referring_page=" + ref);
-                        startOwnDownload();
+                        if (isDl) {
+                            upsellHit.incrementAndGet();
+                            L.i(TAG, "拦下 premium 跳转 referring_page=" + ref);
+                            startOwnDownload();
+                        } else {
+                            paywallBlocked.incrementAndGet();
+                            L.i(TAG, "拦下付费墙推销 " + path);
+                        }
                     } catch (Throwable t) {
                         L.e(TAG, "deeplink hook 异常", t);
                     }

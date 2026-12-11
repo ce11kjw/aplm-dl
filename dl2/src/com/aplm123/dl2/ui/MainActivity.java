@@ -70,6 +70,12 @@ public final class MainActivity extends Activity {
     /** 装了哪一族宿主，决定下面显示哪些区块。只装 X 的人不该看到 TikTok 的开关。 */
     private boolean hasTt, hasX;
 
+    /** 两个宿主都装时分成两页：ttPage / xPage；只装一个时直接挂那一页。 */
+    private LinearLayout ttPage, xPage;
+    /** 构建目标容器：下面各 build* 方法都往这里加（避免每个方法都传容器）。 */
+    private LinearLayout target;
+    private TextView segTt, segX;
+
     private float d;
     private LinearLayout root;
     private TextView headerChip;
@@ -106,10 +112,17 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         buildHero();
-        buildFeatures();
-        buildRegion();
-        buildHosts();
-        buildFooter();
+
+        // 两个宿主都装 → 分成两页（TikTok / X），各页只放自己的东西；
+        // 只装一个 → 不显示页签，那一页直接铺开。
+        if (hasTt && hasX) root.addView(segmented());
+
+        ttPage = page();
+        xPage = page();
+        if (hasTt) { fillTt(); root.addView(ttPage); }
+        if (hasX)  { fillX();  root.addView(xPage); }
+        if (!hasTt && !hasX) root.addView(emptyCard());
+        else if (hasTt && hasX) showPage(true);
 
         setContentView(scroll);
         updateHeader();
@@ -209,53 +222,135 @@ public final class MainActivity extends Activity {
 
     // ─────────── 功能开关 ───────────
 
-    private void buildFeatures() {
-        if (!hasTt && !hasX) {
-            LinearLayout card = card();
-            card.addView(caption("未检测到宿主"));
-            TextView t = new TextView(this);
-            t.setText("装好 TikTok 或 X 之后回到这里，就会出现对应的开关。\n"
-                    + "两个都装了就分成两块，各管各的。");
-            t.setTextColor(DIM);
-            t.setTextSize(12);
-            t.setLineSpacing(dp(4), 1f);
-            t.setPadding(0, dp(4), 0, dp(8));
-            card.addView(t);
-            root.addView(card);
-            return;
-        }
+    // ─────────── 两页 ───────────
 
-        if (hasTt) {
-            LinearLayout card = card();
-            card.addView(caption(hasX ? "TikTok 功能" : "功能"));
-            card.addView(switchRow("存", 0xffff6b8a, "强制显示保存按钮",
-                    "作者关闭下载时，原生保存按钮仍然出现", Store.K_SAVE_BUTTON, true));
-            card.addView(divider());
-            card.addView(switchRow("图", 0xff7c8cff, "图集无水印",
-                    "多图作品保存时去掉水印", Store.K_ALBUM_CLEAN, true));
-            card.addView(divider());
-            card.addView(switchRow("享", GREEN, "分享面板按钮",
-                    "底栏加「存封面 / 存头像」", Store.K_SHARE_PANEL, true));
-            card.addView(divider());
-            card.addView(switchRow("净", CYAN, "净化",
-                    "去信息流广告 / 赞助角标 / 付费墙", Store.K_PURIFY, true));
-            card.addView(divider());
-            card.addView(switchRow("区", 0xffffa94d, "地区伪装",
-                    "改 SIM 归属地，刷出目标地区内容", Store.K_SIM_REGION, true));
-            root.addView(card);
-        }
+    private LinearLayout page() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        return l;
+    }
 
-        if (hasX) {
-            LinearLayout card = card();
-            card.addView(caption(hasTt ? "X 功能" : "功能"));
-            card.addView(switchRow("下", ACCENT, "视频下载",
-                    "点下载不再跳 Premium，直接下最高码率 mp4", Store.K_TW_DOWNLOAD, true));
-            card.addView(divider());
-            card.addView(factRow("产物位置", "Movies/aplm-dl/x_<推文id>_<码率>k.mp4"));
-            card.addView(divider());
-            card.addView(factRow("适配版本", "X 12.50.0-prod.01（312500001）"));
-            root.addView(card);
+    /** 页签：两段胶囊，只切可见性，不重建视图。 */
+    private View segmented() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setPadding(0, 0, 0, dp(12));
+
+        segTt = pill("TikTok");
+        segX = pill("X");
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        bar.addView(segTt, lp);
+        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lp2.leftMargin = dp(8);
+        bar.addView(segX, lp2);
+
+        segTt.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showPage(true); }
+        });
+        segX.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showPage(false); }
+        });
+        return bar;
+    }
+
+    private TextView pill(String label) {
+        TextView t = new TextView(this);
+        t.setText(label);
+        t.setTextSize(13);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(0, dp(9), 0, dp(9));
+        return t;
+    }
+
+    private void showPage(boolean tt) {
+        if (tt) {
+            if (ttPage != null) ttPage.setVisibility(View.VISIBLE);
+            if (xPage != null) xPage.setVisibility(View.GONE);
+        } else {
+            if (ttPage != null) ttPage.setVisibility(View.GONE);
+            if (xPage != null) xPage.setVisibility(View.VISIBLE);
         }
+        paintPill(segTt, tt);
+        paintPill(segX, !tt);
+    }
+
+    private void paintPill(TextView t, boolean on) {
+        if (t == null) return;
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(100));
+        bg.setColor(on ? 0x22fe2c55 : 0x14202836);
+        bg.setStroke(1, on ? ACCENT : 0x1affffff);
+        t.setBackground(bg);
+        t.setTextColor(on ? ACCENT : DIM);
+    }
+
+    private void fillTt() {
+        target = ttPage;
+        buildTtFeatures();
+        buildRegion();
+        buildHosts(true);
+        buildFooter("TikTok", "SIM 相关属性只在进程启动时读一次。");
+    }
+
+    private void fillX() {
+        target = xPage;
+        buildXFeatures();
+        buildHosts(false);
+        buildFooter("X", "X 的开关在下次打开 X 时生效。");
+    }
+
+    private View emptyCard() {
+        LinearLayout card = card();
+        card.addView(caption("未检测到宿主"));
+        TextView t = new TextView(this);
+        t.setText("装好 TikTok 或 X 之后回到这里，就会出现对应的页面。");
+        t.setTextColor(DIM);
+        t.setTextSize(12);
+        t.setLineSpacing(dp(4), 1f);
+        t.setPadding(0, dp(4), 0, dp(8));
+        card.addView(t);
+        return card;
+    }
+
+    // ─────────── 功能 ───────────
+
+    private void buildTtFeatures() {
+        LinearLayout card = card();
+        card.addView(caption("功能"));
+        card.addView(switchRow("存", 0xffff6b8a, "强制显示保存按钮",
+                "作者关闭下载时，原生保存按钮仍然出现", Store.K_SAVE_BUTTON, true));
+        card.addView(divider());
+        card.addView(switchRow("图", 0xff7c8cff, "图集无水印",
+                "多图作品保存时去掉水印", Store.K_ALBUM_CLEAN, true));
+        card.addView(divider());
+        card.addView(switchRow("享", GREEN, "分享面板按钮",
+                "底栏加「存封面 / 存头像」", Store.K_SHARE_PANEL, true));
+        card.addView(divider());
+        card.addView(switchRow("净", CYAN, "净化",
+                "去信息流广告 / 赞助角标 / 付费墙", Store.K_PURIFY, true));
+        card.addView(divider());
+        card.addView(switchRow("区", 0xffffa94d, "地区伪装",
+                "改 SIM 归属地，刷出目标地区内容", Store.K_SIM_REGION, true));
+        target.addView(card);
+    }
+
+    private void buildXFeatures() {
+        LinearLayout card = card();
+        card.addView(caption("功能"));
+        card.addView(switchRow("下", ACCENT, "视频下载",
+                "点下载不再跳 Premium，直接下最高码率 mp4", Store.K_TW_DOWNLOAD, true));
+        card.addView(divider());
+        card.addView(switchRow("墙", 0xffa78bfa, "去 Premium 推销",
+                "拦掉「订阅以解锁」的跳转页，不弹购买墙", Store.K_TW_PAYWALL, false));
+        card.addView(divider());
+        card.addView(factRow("产物位置", "Movies/aplm-dl/x_<推文id>_<码率>k.mp4"));
+        card.addView(divider());
+        card.addView(factRow("适配版本", "X 12.50.0-prod.01（312500001）"));
+        target.addView(card);
     }
 
     /** 一行「名称 —— 值」，用于 X 区里的只读信息（不占一个开关的位置）。 */
@@ -341,7 +436,7 @@ public final class MainActivity extends Activity {
         bar.addView(reset, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         card.addView(bar);
-        root.addView(card);
+        target.addView(card);
     }
 
     private void updateRegion() {
@@ -491,25 +586,27 @@ public final class MainActivity extends Activity {
 
     // ─────────── 宿主检测 ───────────
 
-    private void buildHosts() {
+    private void buildHosts(boolean tt) {
         LinearLayout card = card();
         card.addView(caption("宿主"));
-        card.addView(hostRow(HOST_A, "TikTok 国际版"));
-        card.addView(divider());
-        card.addView(hostRow(HOST_B, "TikTok 备用包"));
-        card.addView(divider());
-        card.addView(hostRow(HOST_X, "X（Twitter）"));
+        if (tt) {
+            card.addView(hostRow(HOST_A, "TikTok 国际版"));
+            card.addView(divider());
+            card.addView(hostRow(HOST_B, "TikTok 备用包"));
+        } else {
+            card.addView(hostRow(HOST_X, "X（Twitter）"));
+        }
 
         // 脚注：把适配范围写出来，用户看到红色就知道该退到哪个版本
         TextView foot = new TextView(this);
-        foot.setText("TikTok 适配 " + Compat.supportedList(HOST_A)
-                + "  ·  X 适配 " + Compat.supportedList(HOST_X));
+        foot.setText((tt ? "TikTok 适配 " : "X 适配 ")
+                + Compat.supportedList(tt ? HOST_A : HOST_X));
         foot.setTextSize(10);
         foot.setTextColor(FAINT);
         foot.setPadding(0, dp(10), 0, dp(2));
         card.addView(foot);
 
-        root.addView(card);
+        target.addView(card);
     }
 
     private View hostRow(String pkg, String label) {
@@ -615,18 +712,14 @@ public final class MainActivity extends Activity {
 
     // ─────────── 页脚 ───────────
 
-    private void buildFooter() {
+    private void buildFooter(String hostWord, String second) {
         TextView tip = new TextView(this);
-        String hostWord = (hasTt && hasX) ? "宿主（TikTok / X）" : (hasX ? "X" : "TikTok");
-        String second = hasTt
-                ? "SIM 相关属性只在进程启动时读一次。"
-                : "X 的下载开关在下次打开 X 时生效。";
         tip.setText("改完开关后，把" + hostWord + "从最近任务划掉再打开。\n" + second);
         tip.setTextColor(FAINT);
         tip.setTextSize(11);
         tip.setLineSpacing(dp(5), 1f);
         tip.setPadding(dp(4), dp(4), dp(4), 0);
-        root.addView(tip);
+        target.addView(tip);
 
         TextView foot = new TextView(this);
         foot.setText("墨存 · 仅自用 · 不联网");
@@ -634,7 +727,7 @@ public final class MainActivity extends Activity {
         foot.setTextSize(10);
         foot.setGravity(Gravity.CENTER);
         foot.setPadding(0, dp(16), 0, 0);
-        root.addView(foot);
+        target.addView(foot);
     }
 
     // ─────────── 行为 ───────────
