@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>墨存 · 把下载权还给用户</title>
+<style>
+  :root{
+    --ink:#0a0b0d;
+    --ink-2:#101216;
+    --panel:#14171c;
+    --line:rgba(255,255,255,.09);
+    --line-2:rgba(255,255,255,.16);
+    --text:#eef1f6;
+    --dim:#98a1b0;
+    --faint:#5d6675;
+    --red:#fe2c55;
+    --red-soft:rgba(254,44,85,.14);
+    --cyan:#25f4ee;
+    --r:16px;
+    --pad:clamp(20px,5vw,56px);
+    --mono:"SFMono-Regular",ui-monospace,"JetBrains Mono",Menlo,Consolas,monospace;
+    --sans:"HarmonyOS Sans SC","PingFang SC","Source Han Sans SC","Noto Sans SC",system-ui,sans-serif;
+    --serif:"Songti SC","Noto Serif SC",Georgia,serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    background:var(--ink); color:var(--text); font-family:var(--sans);
+    font-size:16px; line-height:1.6; -webkit-font-smoothing:antialiased;
+    /* 一层极轻的噪点 + 顶部红晕，避免大面积纯黑发死 */
+    background-image:
+      radial-gradient(900px 420px at 82% -8%, rgba(254,44,85,.16), transparent 62%),
+      radial-gradient(600px 300px at 6% 4%, rgba(37,244,238,.06), transparent 60%),
+      url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='140' height='140'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3'/><feColorMatrix type='saturate' values='0'/></filter><rect width='140' height='140' filter='url(%23n)' opacity='.035'/></svg>");
+  }
+  a{color:inherit;text-decoration:none}
+  .wrap{max-width:1080px;margin:0 auto;padding:0 var(--pad)}
+
+  /* ── 顶栏 ── */
+  header{
+    position:sticky;top:0;z-index:9;
+    background:rgba(10,11,13,.78); backdrop-filter:blur(14px) saturate(140%);
+    border-bottom:1px solid var(--line);
+  }
+  .bar{display:flex;align-items:center;gap:14px;height:58px}
+  .mark{display:flex;align-items:center;gap:9px;font-weight:700;letter-spacing:.02em}
+  .dot{width:9px;height:9px;border-radius:2px;background:var(--red);
+       box-shadow:0 0 0 3px var(--red-soft)}
+  .pkg{font-family:var(--mono);font-size:12px;color:var(--faint)}
+  .bar .sp{flex:1}
+  .ver{font-family:var(--mono);font-size:12px;color:var(--dim);
+       border:1px solid var(--line-2);border-radius:99px;padding:3px 10px}
+  .ghost{border:1px solid var(--line-2);border-radius:99px;padding:6px 14px;font-size:13px;color:var(--dim);transition:.2s}
+  .ghost:hover{color:var(--text);border-color:var(--red)}
+
+  /* ── hero ── */
+  .hero{display:grid;grid-template-columns:1.25fr .75fr;gap:clamp(24px,5vw,64px);
+        align-items:center;padding:clamp(48px,9vw,104px) 0 clamp(32px,5vw,56px)}
+  .kicker{font-family:var(--mono);font-size:12px;letter-spacing:.18em;color:var(--red);
+          text-transform:uppercase;display:flex;align-items:center;gap:10px}
+  .kicker::before{content:"";width:26px;height:1px;background:var(--red)}
+  h1{font-family:var(--serif);font-weight:700;font-size:clamp(38px,6.4vw,72px);
+     line-height:1.04;letter-spacing:-.03em;margin:18px 0 0}
+  h1 em{font-style:normal;color:var(--red)}
+  .lede{margin:22px 0 0;max-width:44ch;color:var(--dim);font-size:clamp(15px,1.5vw,17px)}
+  .cta{display:flex;gap:12px;margin-top:30px;flex-wrap:wrap}
+  .btn{display:inline-flex;align-items:center;gap:9px;height:46px;padding:0 22px;border-radius:99px;
+       font-size:14px;font-weight:600;transition:transform .18s cubic-bezier(.16,1,.3,1),background .2s}
+  .btn.primary{background:var(--red);color:#fff}
+  .btn.primary:hover{transform:translateY(-2px)}
+  .btn.line{border:1px solid var(--line-2);color:var(--dim)}
+  .btn.line:hover{color:var(--text);border-color:var(--red)}
+  .meta{margin-top:18px;font-family:var(--mono);font-size:11.5px;color:var(--faint);display:flex;gap:16px;flex-wrap:wrap}
+
+  /* ── 悬浮球演示 ── */
+  .demo{position:relative;aspect-ratio:1;display:grid;place-items:center}
+  .phone{position:relative;width:min(100%,290px);aspect-ratio:9/16;border-radius:26px;
+         border:1px solid var(--line-2);background:linear-gradient(180deg,#161a20,#0d0f13);
+         overflow:hidden;box-shadow:0 30px 80px -30px rgba(0,0,0,.9)}
+  .phone::before{content:"";position:absolute;inset:0;
+    background:repeating-linear-gradient(180deg,transparent 0 26px,rgba(255,255,255,.02) 26px 27px)}
+  .phone .stub{position:absolute;left:16px;right:16px;height:8px;border-radius:4px;background:rgba(255,255,255,.06)}
+  .ball{
+    position:absolute;right:14px;bottom:64px;width:64px;height:64px;border-radius:50%;
+    background:#141820;display:grid;place-items:center;
+    box-shadow:0 10px 24px -10px rgba(0,0,0,.9),inset 0 0 0 1px rgba(255,255,255,.06);
+  }
+  .ball .ring{position:absolute;inset:0;border-radius:50%;
+    background:conic-gradient(var(--red) calc(var(--p,0)*1%), rgba(255,255,255,.12) 0);
+    -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 4px),#000 calc(100% - 3px));
+            mask:radial-gradient(farthest-side,transparent calc(100% - 4px),#000 calc(100% - 3px));
+  }
+  .ball span{font-family:var(--mono);font-size:14px;font-weight:700}
+  .bubble{position:absolute;right:12px;bottom:140px;width:186px;padding:11px 13px;border-radius:12px;
+    background:#12161c;border:1px solid var(--line-2);font-size:11.5px;color:var(--dim);
+    box-shadow:0 18px 40px -18px #000}
+  .bubble b{display:block;color:var(--text);font-size:12.5px;margin-bottom:4px;
+            font-family:var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .cap{position:absolute;left:0;bottom:-6px;font-family:var(--mono);font-size:11px;color:var(--faint)}
+
+  /* ── 区块通用 ── */
+  section{padding:clamp(40px,6vw,76px) 0;border-top:1px solid var(--line)}
+  .sec-h{display:flex;align-items:baseline;gap:14px;margin-bottom:clamp(20px,3vw,34px);flex-wrap:wrap}
+  .sec-h h2{font-family:var(--serif);font-size:clamp(22px,3vw,32px);margin:0;letter-spacing:-.02em}
+  .sec-h .n{font-family:var(--mono);font-size:12px;color:var(--red)}
+  .sec-h p{margin:0;color:var(--faint);font-size:13px}
+
+  /* ── 双宿主矩阵（非对称） ── */
+  .matrix{display:grid;grid-template-columns:1.15fr .85fr;gap:16px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:22px}
+  .card.host{position:relative;overflow:hidden}
+  .card.host::after{content:"";position:absolute;inset:auto -40px -60px auto;width:180px;height:180px;
+    background:radial-gradient(circle,rgba(254,44,85,.16),transparent 68%)}
+  .host-h{display:flex;align-items:center;gap:10px;margin-bottom:4px}
+  .host-h .t{font-weight:700;font-size:15px}
+  .host-h .v{font-family:var(--mono);font-size:11px;color:var(--faint)}
+  .pill{font-family:var(--mono);font-size:10.5px;padding:2px 8px;border-radius:99px;
+        border:1px solid var(--line-2);color:var(--dim);margin-left:auto}
+  .pill.on{color:#3ddc84;border-color:rgba(61,220,132,.35)}
+  ul.feat{list-style:none;margin:16px 0 0;padding:0}
+  ul.feat li{display:flex;gap:12px;padding:11px 0;border-top:1px solid var(--line);font-size:13.5px}
+  ul.feat li:first-child{border-top:0}
+  ul.feat .g{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;flex:0 0 auto;
+             background:rgba(255,255,255,.04);font-family:var(--mono);font-size:11px;color:var(--dim)}
+  ul.feat .d{color:var(--faint);display:block;font-size:11.5px;margin-top:2px}
+
+  /* ── 实证表 ── */
+  .tbl{width:100%;border-collapse:collapse;font-size:13px}
+  .tbl th{text-align:left;font-weight:600;color:var(--faint);font-size:11px;letter-spacing:.12em;
+          text-transform:uppercase;padding:0 12px 10px 0;border-bottom:1px solid var(--line-2)}
+  .tbl td{padding:12px 12px 12px 0;border-bottom:1px solid var(--line);vertical-align:top}
+  .tbl td:first-child{font-family:var(--mono);font-size:11.5px;color:var(--cyan);white-space:nowrap}
+  .tbl td:last-child{color:var(--dim)}
+
+  /* ── 版本 ── */
+  .vers{font-family:var(--mono);font-size:12.5px}
+  .vers li{display:flex;gap:16px;padding:10px 0;border-bottom:1px solid var(--line);color:var(--dim)}
+  .vers li b{color:var(--text);font-weight:600;min-width:74px}
+  .vers li span:last-child{margin-left:auto;color:var(--faint)}
+
+  /* ── 安装步骤 ── */
+  .steps{counter-reset:s;display:grid;gap:14px}
+  .step{display:grid;grid-template-columns:34px 1fr;gap:14px;align-items:start}
+  .step::before{counter-increment:s;content:counter(s,decimal-leading-zero);
+    font-family:var(--mono);font-size:12px;color:var(--red);padding-top:2px}
+  .step p{margin:0;font-size:14px;color:var(--dim)}
+  .step p b{color:var(--text)}
+  code{font-family:var(--mono);font-size:12px;background:rgba(255,255,255,.05);
+       padding:2px 6px;border-radius:5px;color:#cfd6e2}
+
+  footer{border-top:1px solid var(--line);padding:34px 0 60px;color:var(--faint);font-size:12px}
+  footer .row{display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between}
+
+  /* ── 入场编排 ── */
+  @keyframes up{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+  .rise{animation:up .7s cubic-bezier(.16,1,.3,1) both}
+  .d1{animation-delay:.05s}.d2{animation-delay:.14s}.d3{animation-delay:.23s}
+  .d4{animation-delay:.32s}.d5{animation-delay:.41s}
+  @media (prefers-reduced-motion:reduce){.rise{animation:none}}
+  @media (max-width:820px){
+    .hero{grid-template-columns:1fr}
+    .demo{order:-1;max-width:320px;margin:0 auto}
+    .matrix{grid-template-columns:1fr}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap bar">
+    <div class="mark"><i class="dot"></i>墨存</div>
+    <div class="pkg">com.aplm123.dl2</div>
+    <div class="sp"></div>
+    <div class="ver">v2.7.14</div>
+    <a class="ghost" href="https://github.com/ce11kjw/aplm-dl" target="_blank" rel="noopener">GitHub</a>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <div class="hero">
+    <div>
+      <div class="kicker rise">LSPosed · TikTok + X</div>
+      <h1 class="rise d1">把下载权<br>还给<em>用户</em></h1>
+      <p class="lede rise d2">
+        一个模块，两个宿主。TikTok 去水印、X 绕开 Premium 直接下最高码率 ——
+        全部走自己的取址链路，不碰宿主那条带水印、带付费墙的旧路。
+      </p>
+      <div class="cta rise d3">
+        <a class="btn primary" href="https://github.com/ce11kjw/aplm-dl/releases/latest">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14"/></svg>
+          下载 APK
+        </a>
+        <a class="btn line" href="https://github.com/ce11kjw/aplm-dl">看源码</a>
+      </div>
+      <div class="meta rise d4">
+        <span>v2.7.14 · versionCode 284</span>
+        <span>minSdk 26</span>
+        <span>零第三方依赖</span>
+      </div>
+    </div>
+
+    <div class="demo rise d2">
+      <div class="phone">
+        <div class="stub" style="top:64px"></div>
+        <div class="stub" style="top:86px;width:56%"></div>
+        <div class="stub" style="top:130px;height:120px;border-radius:12px"></div>
+        <div class="stub" style="top:266px;width:70%"></div>
+        <div class="stub" style="top:288px;width:44%"></div>
+        <div class="bubble"><b>x_1856…_4500k.mp4</b>3.8 MB / 12.4 MB · 31%</div>
+        <div class="ball"><i class="ring" id="ring" style="--p:0"></i><span id="pct">0%</span></div>
+      </div>
+      <div class="cap">圆圈边框 = 下载进度　点开看详情　长按取消</div>
+    </div>
+  </div>
+
+  <section>
+    <div class="sec-h">
+      <span class="n">01</span><h2>两个宿主，各管各的</h2>
+      <p>同一个 APK，按包名分流；只装 X 的人看不到 TikTok 的开关。</p>
+    </div>
+
+    <div class="matrix">
+      <div class="card host">
+        <div class="host-h"><span class="t">TikTok</span>
+          <span class="v">47.9.3 / 47.7.3 / 47.0.3</span>
+          <span class="pill on">已适配</span></div>
+        <ul class="feat">
+          <li><span class="g">存</span><span>强制显示保存按钮<span class="d">作者关闭下载时，按钮仍然出现</span></span></li>
+          <li><span class="g">图</span><span>图集无水印<span class="d">多图作品保存时去掉水印</span></span></li>
+          <li><span class="g">享</span><span>分享面板按钮<span class="d">底栏加「存封面 / 存头像」</span></span></li>
+          <li><span class="g">净</span><span>净化<span class="d">去信息流广告 / 赞助角标 / 付费墙</span></span></li>
+          <li><span class="g">区</span><span>地区伪装<span class="d">改 SIM 归属地，刷出目标地区内容</span></span></li>
+        </ul>
+      </div>
+
+      <div class="card host">
+        <div class="host-h"><span class="t">X</span>
+          <span class="v">12.50.0-prod.01</span>
+          <span class="pill on">已适配</span></div>
+        <ul class="feat">
+          <li><span class="g">下</span><span>视频下载<span class="d">点下载不再跳 Premium，直取最高码率 mp4</span></span></li>
+          <li><span class="g">锁</span><span>解锁下载权限<span class="d">本地伪造已订阅判定，付费墙直接消失</span></span></li>
+          <li><span class="g">链</span><span>复制链接即下载<span class="d">没有「下载」项的推文：复制链接就下</span></span></li>
+          <li><span class="g">墙</span><span>去 Premium 推销<span class="d">拦掉「订阅以解锁」的跳转页</span></span></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-h">
+      <span class="n">02</span><h2>为什么要绕开宿主</h2>
+      <p>X 原生下载链路里的目录名说明了一切。</p>
+    </div>
+    <table class="tbl">
+      <thead><tr><th>锚点</th><th>它做什么</th></tr></thead>
+      <tbody>
+        <tr><td>com.x.video.tab.k0#g()</td><td>下载总入口。方法体第一句 <code>if (!premium) 弹墙</code>，之后才是下载 —— 我们在它之前接管。</td></tr>
+        <tr><td>getCacheDir()/watermarked_video_download</td><td>原生下载落盘目录。带水印的中间文件，所以「解锁按钮」不等于拿到干净视频。</td></tr>
+        <tr><td>subscriptions.h0#a(String[])</td><td>所有订阅判定的汇聚点；请求 feature/premium_basic 等即命中。</td></tr>
+        <tr><td>subscriptions_watermarked_video_download_enabled</td><td>特性开关。为真走带水印链路，为假走通用下载。</td></tr>
+        <tr><td>cdn.syndication.twimg.com</td><td>公开取址兜底：只要有推文 id 就能换到变体，无需登录。</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <div class="sec-h"><span class="n">03</span><h2>安装</h2><p>LSPosed + 已 Root 的设备。</p></div>
+    <div class="steps">
+      <div class="step"><p>装 APK，在 <b>LSPosed</b> 里启用 <code>com.aplm123.dl2</code>，作用域勾上 TikTok 和/或 X。</p></div>
+      <div class="step"><p><b>强停宿主</b>再打开 —— 注入只在进程启动时发生，划掉不算。</p></div>
+      <div class="step"><p>要以 App 内「日志」页排障，给它 <b>所有文件访问</b> 权限；没有也能用，只是日志要 root 才能读。</p></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-h"><span class="n">04</span><h2>版本</h2><p>每次构建自动 +1，产物挂 Release。</p></div>
+    <ul class="vers" style="list-style:none;margin:0;padding:0">
+      <li><b>2.7.14</b><span>悬浮球环形进度 · 复制链接即下载 · 日志免 root</span><span>12-11</span></li>
+      <li><b>2.7.13</b><span>App 内日志页（可切宿主）</span><span>12-11</span></li>
+      <li><b>2.7.12</b><span>接管订阅判定，付费墙消失</span><span>12-11</span></li>
+      <li><b>2.7.10</b><span>双宿主分两页 · 去 Premium 推销</span><span>12-11</span></li>
+      <li><b>2.7.4</b><span>X 视频下载首次并入 dl2 线</span><span>12-11</span></li>
+    </ul>
+  </section>
+
+  <footer>
+    <div class="row">
+      <span>墨存 · 仅自用 · 不联网上传任何数据</span>
+      <span>实证基于本机安装的同一份 base.apk 反编译</span>
+    </div>
+  </footer>
+</main>
+
+<script>
+  // 环形进度演示：0→100 循环，和 App 里悬浮球的动效一致
+  (function(){
+    var ring = document.getElementById('ring'), pct = document.getElementById('pct');
+    if(!ring) return;
+    var v = 0, up = true;
+    setInterval(function(){
+      v += up ? 1 : -1;
+      if (v >= 100) { up = false; v = 100; }
+      if (v <= 0)   { up = true;  v = 0; }
+      ring.style.setProperty('--p', v);
+      pct.textContent = v + '%';
+    }, 55);
+  })();
+</script>
+</body>
+</html>

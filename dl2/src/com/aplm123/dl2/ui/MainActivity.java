@@ -41,14 +41,14 @@ import java.util.List;
 public final class MainActivity extends Activity {
 
     // ─────────── 设计 token ───────────
-    private static final int BG_TOP      = 0xff0f1218;
-    private static final int BG_BOTTOM   = 0xff151019;
-    private static final int CARD_TOP    = 0xff1d2230;
-    private static final int CARD_BOTTOM = 0xff17131a;
-    private static final int CARD_STROKE = 0x33ffffff;
-    private static final int TEXT        = 0xfff2f4f8;
-    private static final int DIM         = 0xff8b95a7;
-    private static final int FAINT       = 0xff5b6472;
+    private static final int BG_TOP      = 0xff08090b;
+    private static final int BG_BOTTOM   = 0xff0c0e12;
+    private static final int CARD_TOP    = 0xff14171d;
+    private static final int CARD_BOTTOM = 0xff111419;
+    private static final int CARD_STROKE = 0x1affffff;
+    private static final int TEXT        = 0xffeef1f6;
+    private static final int DIM         = 0xff98a1b0;
+    private static final int FAINT       = 0xff5d6675;
     private static final int ACCENT      = 0xfffe2c55;
     private static final int CYAN        = 0xff25f4ee;
     private static final int GREEN       = 0xff3ddc84;
@@ -182,8 +182,10 @@ public final class MainActivity extends Activity {
         TextView name = new TextView(this);
         name.setText("墨存");
         name.setTextColor(TEXT);
-        name.setTextSize(24);
-        name.setTypeface(Typeface.DEFAULT_BOLD);
+        name.setTextSize(26);
+        // 衬线 + 负字距：和网页版同一套调性（编辑感，不是系统默认）
+        name.setTypeface(Typeface.create("serif", Typeface.BOLD));
+        name.setLetterSpacing(-0.02f);
         col.addView(name);
 
         TextView sub = new TextView(this);
@@ -305,10 +307,11 @@ public final class MainActivity extends Activity {
         if (t == null) return;
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(100));
-        bg.setColor(on ? 0x22fe2c55 : 0x14202836);
-        bg.setStroke(1, on ? ACCENT : 0x1affffff);
+        bg.setColor(on ? ACCENT : 0x0dffffff);
+        bg.setStroke(1, on ? ACCENT : LINE);
         t.setBackground(bg);
-        t.setTextColor(on ? ACCENT : DIM);
+        t.setTextColor(on ? 0xffffffff : DIM);
+        t.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
     }
 
     private void fillTt() {
@@ -974,26 +977,26 @@ public final class MainActivity extends Activity {
     private LinearLayout card() {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setPadding(dp(16), dp(12), dp(16), dp(12));
+        c.setPadding(dp(18), dp(14), dp(18), dp(14));
         GradientDrawable g = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{ CARD_TOP, CARD_BOTTOM });
-        g.setCornerRadius(dp(20));
+        g.setCornerRadius(dp(18));
         g.setStroke(1, CARD_STROKE);
         c.setBackground(g);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(10);
+        lp.bottomMargin = dp(12);
         c.setLayoutParams(lp);
         return c;
     }
 
     private TextView caption(String s) {
         TextView t = new TextView(this);
-        t.setText(s);
+        t.setText("— " + s);
         t.setTextColor(FAINT);
-        t.setTextSize(11);
-        t.setLetterSpacing(0.10f);
+        t.setTextSize(10.5f);
+        t.setLetterSpacing(0.14f);
         t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setPadding(0, 0, 0, dp(9));
         return t;
