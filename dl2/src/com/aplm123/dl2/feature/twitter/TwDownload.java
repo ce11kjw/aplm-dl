@@ -88,6 +88,7 @@ public final class TwDownload implements Feature {
     public static volatile boolean statusHooked;
     public static volatile boolean unlockHooked;
     public static final AtomicInteger unlocked = new AtomicInteger();
+    public static final AtomicInteger noWatermarkSwitch = new AtomicInteger();
 
     @Override public String id() { return "tw_download"; }
     @Override public String title() { return "X 视频下载（绕过 Premium）"; }
@@ -330,30 +331,26 @@ public final class TwDownload implements Feature {
             L.w(TAG, "h0 没装上: " + t);
         }
 
-        // ⑥-b 真正的根：所有订阅判定最终都落到 h0#a(String...features)
-        //     a0#f() 只是 h0.a("feature/premium_basic", ...) 的一层包装，
-        //     hook 这里才不受「哪份实现」影响。
+        // ⑦ 关掉「带水印下载」这条分支：解锁付费后，X 会走
+        //    if (switch("subscriptions_watermarked_video_download_enabled")) d.c(...)
+        //    那条链路产出的是 cacheDir/watermarked_video_download 里的中间文件。
+        //    把开关读成 false，X 就走通用的 network.x.a(url, mime) 直下。
         try {
-            Class<?> h0 = XposedHelpers.findClass("com.x.subscriptions.h0", cl);
-            XposedBridge.hookAllMethods(h0, "a", new XC_MethodHook() {
+            Class<?> fs = XposedHelpers.findClass("com.x.featureswitches.FeatureSwitchesRepository", cl);
+            XposedBridge.hookAllMethods(fs, "getBoolean", new XC_MethodHook() {
                 @Override protected void beforeHookedMethod(MethodHookParam p) {
                     try {
-                        if (!Store.getBool(Store.K_TW_UNLOCK, true)) return;
-                        if (p.args.length != 1 || !(p.args[0] instanceof String[])) return;
-                        for (String k : (String[]) p.args[0]) {
-                            if (k == null) continue;
-                            if (k.contains("premium") || k.contains("twitter_blue")) {
-                                p.setResult(Boolean.TRUE);
-                                unlocked.incrementAndGet();
-                                return;
-                            }
-                        }
+                        if (p.args.length < 1 || !(p.args[0] instanceof String)) return;
+                        if (!"subscriptions_watermarked_video_download_enabled".equals(p.args[0])) return;
+                        if (!Store.getBool(Store.K_TW_DOWNLOAD, true)) return;
+                        p.setResult(Boolean.FALSE);
+                        noWatermarkSwitch.incrementAndGet();
                     } catch (Throwable ignored) { }
                 }
             });
-            L.i(TAG, "订阅特性检查已接管 com.x.subscriptions.h0#a");
+            L.i(TAG, "带水印下载开关已强制关闭");
         } catch (Throwable t) {
-            L.w(TAG, "h0 没装上: " + t);
+            L.w(TAG, "特性开关没装上: " + t);
         }
 
         if (ok) {
