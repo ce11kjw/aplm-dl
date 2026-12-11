@@ -71,10 +71,13 @@ public final class MainActivity extends Activity {
     private boolean hasTt, hasX;
 
     /** 两个宿主都装时分成两页：ttPage / xPage；只装一个时直接挂那一页。 */
-    private LinearLayout ttPage, xPage;
+    private LinearLayout ttPage, xPage, logPage;
     /** 构建目标容器：下面各 build* 方法都往这里加（避免每个方法都传容器）。 */
     private LinearLayout target;
-    private TextView segTt, segX;
+    private TextView segTt, segX, segLog;
+    private TextView logView;
+    /** 日志页当前显示哪个宿主的日志（包名）。 */
+    private String logPkg;
 
     private float d;
     private LinearLayout root;
@@ -113,16 +116,24 @@ public final class MainActivity extends Activity {
 
         buildHero();
 
-        // 两个宿主都装 → 分成两页（TikTok / X），各页只放自己的东西；
-        // 只装一个 → 不显示页签，那一页直接铺开。
-        if (hasTt && hasX) root.addView(segmented());
-
         ttPage = page();
         xPage = page();
-        if (hasTt) { fillTt(); root.addView(ttPage); }
-        if (hasX)  { fillX();  root.addView(xPage); }
-        if (!hasTt && !hasX) root.addView(emptyCard());
-        else if (hasTt && hasX) showPage(true);
+        logPage = page();
+        if (hasTt) fillTt();
+        if (hasX)  fillX();
+        fillLog();
+
+        if (hasTt || hasX) {
+            root.addView(segmented());      // 宿主页签（只列已装的）+ 日志
+            root.addView(ttPage);
+            root.addView(xPage);
+            root.addView(logPage);
+            showPage(hasTt ? 0 : 1);
+        } else {
+            root.addView(emptyCard());
+            root.addView(logPage);
+            showPage(2);
+        }
 
         setContentView(scroll);
         updateHeader();
@@ -230,28 +241,38 @@ public final class MainActivity extends Activity {
         return l;
     }
 
-    /** 页签：两段胶囊，只切可见性，不重建视图。 */
+    /** 页签：已装宿主各一段 + 日志，只切可见性，不重建视图。 */
     private View segmented() {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setPadding(0, 0, 0, dp(12));
 
-        segTt = pill("TikTok");
-        segX = pill("X");
-
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+        if (hasTt) {
+            segTt = pill("TikTok");
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            bar.addView(segTt, lp);
+            segTt.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { showPage(0); }
+            });
+        }
+        if (hasX) {
+            segX = pill("X");
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            lp.leftMargin = dp(8);
+            bar.addView(segX, lp);
+            segX.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { showPage(1); }
+            });
+        }
+        segLog = pill("日志");
+        LinearLayout.LayoutParams lp3 = new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        bar.addView(segTt, lp);
-        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        lp2.leftMargin = dp(8);
-        bar.addView(segX, lp2);
-
-        segTt.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { showPage(true); }
-        });
-        segX.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { showPage(false); }
+        lp3.leftMargin = dp(8);
+        bar.addView(segLog, lp3);
+        segLog.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showPage(2); refreshLog(); }
         });
         return bar;
     }
@@ -266,16 +287,18 @@ public final class MainActivity extends Activity {
         return t;
     }
 
-    private void showPage(boolean tt) {
-        if (tt) {
-            if (ttPage != null) ttPage.setVisibility(View.VISIBLE);
-            if (xPage != null) xPage.setVisibility(View.GONE);
-        } else {
-            if (ttPage != null) ttPage.setVisibility(View.GONE);
-            if (xPage != null) xPage.setVisibility(View.VISIBLE);
-        }
-        paintPill(segTt, tt);
-        paintPill(segX, !tt);
+    /** 0=TikTok 1=X 2=日志 */
+    private void showPage(int which) {
+        setVis(ttPage, which == 0);
+        setVis(xPage, which == 1);
+        setVis(logPage, which == 2);
+        paintPill(segTt, which == 0);
+        paintPill(segX, which == 1);
+        paintPill(segLog, which == 2);
+    }
+
+    private void setVis(View v, boolean on) {
+        if (v != null) v.setVisibility(on ? View.VISIBLE : View.GONE);
     }
 
     private void paintPill(TextView t, boolean on) {
@@ -314,6 +337,139 @@ public final class MainActivity extends Activity {
         t.setPadding(0, dp(4), 0, dp(8));
         card.addView(t);
         return card;
+    }
+
+    // ─────────── 日志页 ───────────
+
+    private void fillLog() {
+        target = logPage;
+        logPkg = hasTt ? HOST_A : HOST_X;
+
+        LinearLayout card = card();
+        card.addView(caption("日志"));
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        if (hasTt) {
+            TextView b = chip("TikTok");
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { logPkg = HOST_A; refreshLog(); }
+            });
+            bar.addView(b);
+        }
+        if (hasX) {
+            TextView b = chip("X");
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { logPkg = HOST_X; refreshLog(); }
+            });
+            bar.addView(b);
+        }
+        TextView r = chip("刷新");
+        r.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { refreshLog(); }
+        });
+        bar.addView(r);
+        card.addView(bar);
+
+        logView = new TextView(this);
+        logView.setTextSize(9);
+        logView.setTypeface(Typeface.MONOSPACE);
+        logView.setTextColor(0xffc9d1d9);
+        logView.setTextIsSelectable(true);
+        logView.setLineSpacing(dp(1), 1f);
+        logView.setPadding(dp(10), dp(10), dp(10), dp(10));
+        logView.setText("点「刷新」读取。需要 root（su）才能读宿主目录。");
+
+        ScrollView sv = new ScrollView(this);
+        sv.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(420)));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(12));
+        bg.setColor(0x33000000);
+        sv.setBackground(bg);
+        sv.addView(logView);
+        card.addView(sv);
+
+        card.addView(divider());
+        card.addView(factRow("路径", "/data/data/<宿主>/files/aplm-dl2.log"));
+        target.addView(card);
+
+        refreshLog();
+    }
+
+    private TextView chip(String label) {
+        TextView t = new TextView(this);
+        t.setText(label);
+        t.setTextSize(11);
+        t.setTextColor(TEXT);
+        t.setPadding(dp(10), dp(6), dp(10), dp(6));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(100));
+        bg.setColor(0x14202836);
+        t.setBackground(bg);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.rightMargin = dp(8);
+        t.setLayoutParams(lp);
+        return t;
+    }
+
+    private void refreshLog() {
+        if (logView == null) return;
+        final String pkg = logPkg;
+        logView.setText("读取中…");
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final String txt = readLog(pkg);
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        if (logView != null) logView.setText(txt);
+                    }
+                });
+            }
+        }, "read-log").start();
+    }
+
+    /** 依次试：宿主自己的 files → sdcard → /data/local/tmp（都是 su 读）。 */
+    private String readLog(String pkg) {
+        String[] cmds = {
+                "cat /data/data/" + pkg + "/files/aplm-dl2.log",
+                "cat /storage/emulated/0/Android/data/" + pkg + "/files/aplm-dl2.log",
+                "cat /data/local/tmp/aplm-dl2.log"
+        };
+        for (String c : cmds) {
+            String out = su(c);
+            if (out != null && out.trim().length() > 0) return tail(out, 400);
+        }
+        return "读不到日志。\n\n可能原因：\n"
+                + "1) su 授权被拒（模块没有 root 权限）\n"
+                + "2) 模块还没在 " + pkg + " 里跑过 —— 先打开一次该应用\n"
+                + "3) 日志落在 /data/local/tmp/aplm-dl2.log\n\n"
+                + "手工看：su -c \"tail -n 200 /data/local/tmp/aplm-dl2.log\"";
+    }
+
+    private String su(String cmd) {
+        try {
+            Process p = Runtime.getRuntime().exec(new String[]{"su", "-c", cmd});
+            java.io.BufferedReader br = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(p.getInputStream(), "UTF-8"));
+            StringBuilder b = new StringBuilder();
+            String line;
+            while ((line = br.readLine()) != null) b.append(line).append('\n');
+            br.close();
+            p.waitFor();
+            return b.toString();
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private String tail(String s, int lines) {
+        String[] arr = s.split("\n");
+        if (arr.length <= lines) return s;
+        StringBuilder b = new StringBuilder();
+        for (int i = arr.length - lines; i < arr.length; i++) b.append(arr[i]).append('\n');
+        return b.toString();
     }
 
     // ─────────── 功能 ───────────
