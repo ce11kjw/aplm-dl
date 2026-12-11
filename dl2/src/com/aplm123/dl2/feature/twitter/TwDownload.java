@@ -485,7 +485,12 @@ public final class TwDownload implements Feature {
                     lastUrl = url;
                     captured.incrementAndGet();
 
-                    if (p.method.getReturnType() != void.class) {
+                    // MethodHookParam.method 的静态类型是 java.lang.reflect.Member，
+                    // 取返回类型要先确认它确实是 Method（构造器就没有返回类型）
+                    java.lang.reflect.Member mb = p.method;
+                    boolean isVoid = mb instanceof java.lang.reflect.Method
+                            && ((java.lang.reflect.Method) mb).getReturnType() == void.class;
+                    if (!isVoid) {
                         L.i(TAG, "网络层命中（有返回值，只记录）: " + url);
                         return;
                     }
