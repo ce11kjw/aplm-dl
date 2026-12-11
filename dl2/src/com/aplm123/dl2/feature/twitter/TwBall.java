@@ -54,8 +54,8 @@ public final class TwBall {
     private static volatile String sub = "";
     private static volatile boolean failed;
     private static volatile boolean visible;
-    /** 详情面板当前是否展开。下载开始时置 true（不用点也能看到进度），结束后置 false。 */
-    private static volatile boolean expandedPref = true;
+    /** 详情面板是否展开。按需求：开始下载只出圆圈，点一下才展开卡片。 */
+    private static volatile boolean expandedPref = false;
     private static long hideAt;
 
     private TwBall() {}
@@ -82,7 +82,7 @@ public final class TwBall {
     // ───────── 状态 ─────────
 
     public static void begin(String name) {
-        expandedPref = true;
+        expandedPref = false;      // 只要圆圈，不要卡片
         pct = 0;
         title = name;
         sub = "准备下载…";
