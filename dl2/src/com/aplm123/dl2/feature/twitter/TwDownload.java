@@ -90,6 +90,8 @@ public final class TwDownload implements Feature {
     public static final AtomicInteger unlocked = new AtomicInteger();
     public static final AtomicInteger noWatermarkSwitch = new AtomicInteger();
     public static final AtomicInteger clipHit = new AtomicInteger();
+    /** 最近一次抓到视频的时间：浮标靠它判断"当前是不是在看视频"。 */
+    private static volatile long lastCaptureAt;
 
     @Override public String id() { return "tw_download"; }
     @Override public String title() { return "X 视频下载（绕过 Premium）"; }
@@ -151,6 +153,8 @@ public final class TwDownload implements Feature {
 
         // ⓪-b 下载悬浮球（圆圈边框 = 环形进度，点开看详情，长按取消）
         try { TwBall.install(cl); } catch (Throwable t) { L.w(TAG, "悬浮球没装上: " + t); }
+        // 有些推文服务端不给下载权限，菜单里根本没「下载」项；用浮标补一个看得见的入口
+        try { TwFab.touch(cl); } catch (Throwable t) { L.w(TAG, "浮标没装上: " + t); }
 
         // ⓪-c 复制链接即下载：X 里没有「下载」项的推文，用户长按选「复制视频链接」，
         //      我们在这里接住 —— 从 x.com/<user>/status/<id> 抠出 id，走 syndication 取直链。
@@ -447,6 +451,25 @@ public final class TwDownload implements Feature {
         }, "tw-dl").start();
     }
 
+    /** 180 秒内抓到过视频，就认为"当前在看视频"，浮标才有意义。 */
+    public static boolean hasFreshVideo() {
+        if (lastCaptureAt <= 0) return false;
+        if (System.currentTimeMillis() - lastCaptureAt > 180_000L) return false;
+        return lastUrl != null || lastPostId != null;
+    }
+
+    /** 浮标点击：用手上已有的地址直接下，没有就按 postId 走 syndication。 */
+    public static void downloadCurrent() {
+        String url = lastUrl;
+        // 手上的地址优先（就是当前这条），没有才按 postId 去 syndication 换
+        downloadAsync(url != null ? new TwMedia.Pick(url, 0) : null, lastPostId);
+    }
+
+    private static void markCapture() {
+        lastCaptureAt = System.currentTimeMillis();
+        try { TwFab.show(); } catch (Throwable ignored) { }
+    }
+
     /** 从 com.x.models.s1（推文模型）取媒体列表 → 选最高码率 mp4 → 记进 lastUrl。 */
     private static void captureFromPost(Object s1) {
         try {
@@ -473,6 +496,7 @@ public final class TwDownload implements Feature {
                     String pid = guessPostId(s1);
                     if (pid != null) lastPostId = pid;
                     L.i(TAG, "详情页条目已取址 " + pick);
+                    markCapture();
                     return;
                 }
             }
