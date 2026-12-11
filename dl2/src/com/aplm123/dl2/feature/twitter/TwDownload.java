@@ -87,6 +87,7 @@ public final class TwDownload implements Feature {
     public static volatile boolean dlHooked;
     public static volatile boolean statusHooked;
     public static volatile boolean unlockHooked;
+    public static volatile boolean netHooked;
     public static final AtomicInteger unlocked = new AtomicInteger();
     public static final AtomicInteger noWatermarkSwitch = new AtomicInteger();
     public static final AtomicInteger clipHit = new AtomicInteger();
@@ -256,8 +257,8 @@ public final class TwDownload implements Feature {
                     } catch (Throwable ignored) { }
                 }
             };
-            XposedBridge.hookAllMethods(dl, "c", recorder);
-            XposedBridge.hookAllMethods(dl, "f", recorder);
+            XposedBridge.hookAllMethods(dl, "c", networkSink());   // 真正下载处：接管
+            XposedBridge.hookAllMethods(dl, "f", recorder);        // 结果记录：只读
             dlHooked = true;
             ok = true;
             L.i(TAG, "下载器记录已装 " + CLS_DL);
@@ -427,17 +428,101 @@ public final class TwDownload implements Feature {
             L.w(TAG, "下载可见性没装上: " + t);
         }
 
+        // ⑨ 最后一道保险：不管「下载视频」是从菜单、底栏还是哪条路进来的，
+        //    只要 X 真的开始下 video.twimg.com 的 mp4，就在网络层换成我们的下载器。
+        //
+        //    为什么必须加这一层：⑧ 让菜单项显示出来之后，点击走的**不一定是** k0#g
+        //    （实测：菜单项出现后圆圈不再出现，说明入口方法没被调到，而 k0#g 本身
+        //    还在、还被 hook 着）。入口名会随版本变，但「从 CDN 取 mp4」这件事不会变。
+        //
+        //    依据：k0#g 的两个分支最终都汇到这里
+        //       com.x.network.x#a(…, D.a=url, D.c=mime, …)       ← 通用下载
+        //       com.x.media.download.d#c(url, mime, e, r)         ← X 自己的下载器
+        //    两者都是 void，setResult(null) 即可吞掉原动作。
+        try {
+            Class<?> net = XposedHelpers.findClass("com.x.network.x", cl);
+            XposedBridge.hookAllMethods(net, "a", networkSink());
+            netHooked = true;
+            ok = true;
+            L.i(TAG, "网络层下载接管已装 com.x.network.x#a");
+        } catch (Throwable t) {
+            L.w(TAG, "网络层接管没装上: " + t);
+        }
+
         if (ok) {
             state = entryHooked ? State.OK : State.PARTIAL;
             note = (entryHooked ? "入口✓" : "入口✗") + " " + (deeplinkHooked ? "拦截✓" : "拦截✗")
                     + " " + (dlHooked ? "直链✓" : "直链✗") + " " + (statusHooked ? "条目✓" : "条目✗")
-                    + " " + (unlockHooked ? "解锁✓" : "解锁✗");
+                    + " " + (unlockHooked ? "解锁✓" : "解锁✗")
+                    + " " + (netHooked ? "网络✓" : "网络✗");
         } else {
             state = State.NOT_FOUND;
             note = "两个锚点都没找到（宿主版本变了？）";
         }
         return ok;
     }
+    // ───────── 网络层接管 ─────────
+
+    /** 同一 url 800ms 内只接管一次：x#a 与 d#c 可能先后都被调到。 */
+    private static volatile String sinkUrl;
+    private static volatile long sinkAt;
+
+    /**
+     * 「X 真的要下这个 mp4」→ 换成我们自己的下载器。
+     *
+     * 只看参数里有没有 video.twimg.com 的 mp4：
+     *   - 不看方法名、不看调用方 —— 混淆名每版都变，URL 的域名不会变；
+     *   - m3u8 跳过（那是 HLS 清单，不是文件）；
+     *   - 非 void 的方法只记录不吞，避免把返回值弄成 null 让调用方 NPE。
+     */
+    private static XC_MethodHook networkSink() {
+        return new XC_MethodHook() {
+            @Override protected void beforeHookedMethod(MethodHookParam p) {
+                try {
+                    if (!Store.getBool(Store.K_TW_DOWNLOAD, true)) return;
+                    String url = videoUrl(p.args);
+                    if (url == null) return;
+                    lastUrl = url;
+                    captured.incrementAndGet();
+
+                    if (p.method.getReturnType() != void.class) {
+                        L.i(TAG, "网络层命中（有返回值，只记录）: " + url);
+                        return;
+                    }
+                    long now = System.currentTimeMillis();
+                    if (url.equals(sinkUrl) && now - sinkAt < 800L) {
+                        p.setResult(null);       // 仍然吞掉，避免重复下同一份
+                        return;
+                    }
+                    sinkUrl = url;
+                    sinkAt = now;
+
+                    p.setResult(null);           // 吞掉 X 自己的下载
+                    entryHit.incrementAndGet();
+                    L.i(TAG, "网络层接管，改用本地下载 " + url);
+                    downloadAsync(new TwMedia.Pick(url, 0), lastPostId);
+                } catch (Throwable t) {
+                    L.e(TAG, "网络层接管异常", t);
+                }
+            }
+        };
+    }
+
+    /** 参数里的第一个 video.twimg.com 的 mp4 直链。 */
+    private static String videoUrl(Object[] args) {
+        if (args == null) return null;
+        for (Object a : args) {
+            if (!(a instanceof String)) continue;
+            String s = (String) a;
+            if (!s.contains("video.twimg.com")) continue;
+            if (s.contains(".m3u8")) continue;
+            if (!s.contains(".mp4")) continue;
+            if (!s.startsWith("http")) continue;
+            return s;
+        }
+        return null;
+    }
+
     /** deeplink 拦截后的兜底入口：有捕获到的直链就用，没有就用 postId 换。 */
     private static void startOwnDownload() {
         String direct = lastUrl;
