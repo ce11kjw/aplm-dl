@@ -603,6 +603,10 @@ public final class MainActivity extends Activity {
         t.setTextSize(12.5f);
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(14), dp(11), dp(14), dp(11));
+        // 触控目标 ≥44dp：11dp 上下留白 + 12.5sp 文字只有 36dp，手指容易点空
+        t.setMinHeight(dp(44));
+        t.setGravity(Gravity.CENTER);
+        t.setContentDescription(label + "，当前" + (on ? "已开启" : "已关闭"));
         paintChip(t, on);
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -615,6 +619,7 @@ public final class MainActivity extends Activity {
                 boolean next = !Store.getBool(key, def);
                 Store.setBool(key, next);
                 paintChip(t, next);
+                t.setContentDescription(label + "，当前" + (next ? "已开启" : "已关闭"));
                 if (hint != null) hint.setText((next ? "已开 · " : "已关 · ") + desc);
             }
         });

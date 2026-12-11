@@ -51,7 +51,9 @@ public final class TwSave {
 
     /** 文件名：x_<statusId>_<bitrate>k.mp4 */
     public static String fileName(String statusId, int bitrate) {
-        String id = statusId == null || statusId.length() == 0 ? String.valueOf(System.currentTimeMillis()) : statusId;
+        // "-" 是 TwDownload 里「还没取到」的占位值，别让它进文件名
+        boolean bad = statusId == null || statusId.length() == 0 || "-".equals(statusId);
+        String id = bad ? String.valueOf(System.currentTimeMillis()) : statusId;
         String br = bitrate > 0 ? "_" + (bitrate / 1000) + "k" : "";
         return "x_" + id + br + ".mp4";
     }
