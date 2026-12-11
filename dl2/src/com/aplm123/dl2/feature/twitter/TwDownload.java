@@ -90,6 +90,7 @@ public final class TwDownload implements Feature {
     public static final AtomicInteger unlocked = new AtomicInteger();
     public static final AtomicInteger noWatermarkSwitch = new AtomicInteger();
     public static final AtomicInteger clipHit = new AtomicInteger();
+    public static final AtomicInteger forceDownloadable = new AtomicInteger();
     /** 最近一次抓到视频的时间：浮标靠它判断"当前是不是在看视频"。 */
     private static volatile long lastCaptureAt;
 
@@ -396,6 +397,34 @@ public final class TwDownload implements Feature {
             L.i(TAG, "带水印下载开关已强制关闭");
         } catch (Throwable t) {
             L.w(TAG, "特性开关没装上: " + t);
+        }
+
+        // ⑧ 让「下载视频」这一项真的出现在 X 的菜单里。
+        //    依据（反编译 12.50.0）：com.x.models.y4 是视频媒体，字段 j = isDownloadable，
+        //    由 com.x.models.w4#deserialize 在 new y4(...) 时写入服务端下发的值。
+        //    把它拉成 true，X 自己就会把菜单项建出来；点下去仍由我们在 k0#g 接管。
+        try {
+            final Class<?> ser = XposedHelpers.findClass("com.x.models.w4", cl);
+            XposedBridge.hookAllMethods(ser, "deserialize", new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam p) {
+                    try {
+                        if (!Store.getBool(Store.K_TW_DOWNLOAD, true)) return;
+                        Object o = p.getResult();
+                        if (o == null) return;
+                        java.lang.reflect.Field f = o.getClass().getDeclaredField("j");
+                        Class<?> t = f.getType();
+                        if (t != boolean.class && t != Boolean.class) return;
+                        f.setAccessible(true);
+                        if (!f.getBoolean(o)) {
+                            f.setBoolean(o, true);
+                            forceDownloadable.incrementAndGet();
+                        }
+                    } catch (Throwable ignored) { }
+                }
+            });
+            L.i(TAG, "下载可见性已接管 com.x.models.w4 -> y4.j");
+        } catch (Throwable t) {
+            L.w(TAG, "下载可见性没装上: " + t);
         }
 
         if (ok) {
