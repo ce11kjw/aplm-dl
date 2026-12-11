@@ -3,7 +3,48 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>墨存 · 把下载权还给用户</title>
+<title>墨存 aplm-dl2 · TikTok 与 X 的去水印下载模块</title>
+<meta name="description" content="墨存（com.aplm123.dl2）是 LSPosed 模块：TikTok 去水印与图集保存，X（Twitter）绕过 Premium 直接下载最高码率 mp4。适配 TikTok 47.9.3、X 12.50.0-prod.01。">
+<meta name="author" content="ce11kjw">
+<link rel="canonical" href="https://ce11kjw.github.io/aplm-dl/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="墨存 aplm-dl2">
+<meta property="og:title" content="墨存 aplm-dl2 · TikTok 与 X 的去水印下载模块">
+<meta property="og:description" content="LSPosed 模块，一个 APK 管两个 App：TikTok 去水印，X 绕开 Premium 直取最高码率。">
+<meta property="og:url" content="https://ce11kjw.github.io/aplm-dl/">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="墨存 aplm-dl2">
+<meta name="twitter:description" content="TikTok 去水印 + X 绕过 Premium 下载，LSPosed 模块。">
+<script type="application/ld+json">
+{
+  "@context":"https://schema.org",
+  "@type":"SoftwareApplication",
+  "name":"墨存 aplm-dl2",
+  "alternateName":"aplm-dl2",
+  "applicationCategory":"UtilitiesApplication",
+  "operatingSystem":"Android 8.0+",
+  "softwareVersion":"2.7.x",
+  "inLanguage":"zh-CN",
+  "offers":{"@type":"Offer","price":"0","priceCurrency":"CNY"},
+  "description":"LSPosed 模块。TikTok 去水印与图集保存；X（Twitter）绕过 Premium 直接下载最高码率 mp4，不下带水印的中间文件。",
+  "featureList":["TikTok 保存按钮强制显示","图集无水印","X 视频下载绕开付费墙","复制链接即下载","悬浮球下载进度"],
+  "codeRepository":"https://github.com/ce11kjw/aplm-dl"
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context":"https://schema.org",
+  "@type":"FAQPage",
+  "mainEntity":[
+    {"@type":"Question","name":"为什么点 X 的下载还在弹 Premium？",
+     "acceptedAnswer":{"@type":"Answer","text":"那是应用内的订阅判定，不是跳转。模块接管 com.x.subscriptions.h0#a，对 premium 相关请求返回已订阅；需要开启「解锁下载权限」并强停 X 后重开。"}},
+    {"@type":"Question","name":"没有「下载」项的推文怎么下？",
+     "acceptedAnswer":{"@type":"Answer","text":"长按「复制视频链接」，模块会截获剪贴板里的 status id，用公开的 syndication 接口换到直链后自动下载。"}},
+    {"@type":"Question","name":"支持哪些宿主版本？",
+     "acceptedAnswer":{"@type":"Answer","text":"TikTok 47.9.3 / 47.7.3 / 47.0.3；X 12.50.0-prod.01（versionCode 312500001）。版本不在列表里时界面会标红「未适配」。"}}
+  ]
+}
+</script>
 <style>
   :root{
     --ink:#0a0b0d;
@@ -13,7 +54,7 @@
     --line-2:rgba(255,255,255,.16);
     --text:#eef1f6;
     --dim:#98a1b0;
-    --faint:#5d6675;
+    --faint:#6f7987;
     --red:#fe2c55;
     --red-soft:rgba(254,44,85,.14);
     --cyan:#25f4ee;
@@ -35,6 +76,9 @@
       url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='140' height='140'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3'/><feColorMatrix type='saturate' values='0'/></filter><rect width='140' height='140' filter='url(%23n)' opacity='.035'/></svg>");
   }
   a{color:inherit;text-decoration:none}
+  .skip{position:absolute;left:-9999px;top:0;background:var(--red);color:#fff;padding:10px 16px;z-index:99}
+  .skip:focus{left:8px;top:8px}
+  :focus-visible{outline:2px solid var(--red);outline-offset:3px}
   .wrap{max-width:1080px;margin:0 auto;padding:0 var(--pad)}
 
   /* ── 顶栏 ── */
@@ -51,7 +95,8 @@
   .bar .sp{flex:1}
   .ver{font-family:var(--mono);font-size:12px;color:var(--dim);
        border:1px solid var(--line-2);border-radius:99px;padding:3px 10px}
-  .ghost{border:1px solid var(--line-2);border-radius:99px;padding:6px 14px;font-size:13px;color:var(--dim);transition:.2s}
+  .ghost{border:1px solid var(--line-2);border-radius:99px;padding:6px 14px;font-size:13px;color:var(--dim);
+         min-height:44px;display:inline-flex;align-items:center;transition:.2s}
   .ghost:hover{color:var(--text);border-color:var(--red)}
 
   /* ── hero ── */
@@ -186,6 +231,7 @@
 </style>
 </head>
 <body>
+<a class="skip" href="#main">跳到主要内容</a>
 
 <header>
   <div class="wrap bar">
@@ -197,7 +243,7 @@
   </div>
 </header>
 
-<main class="wrap">
+<main class="wrap" id="main">
 
   <div class="hero">
     <div>

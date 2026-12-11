@@ -1,0 +1,22 @@
+# 墨存 aplm-dl2
+
+> Android LSPosed 模块。给 TikTok 去水印、给 X（Twitter）绕过 Premium 直接下载最高码率 mp4。
+> 开源地址：https://github.com/ce11kjw/aplm-dl
+
+## 是什么
+- 包名 com.aplm123.dl2，一个 APK 同时服务 TikTok 与 X，按宿主包名分流。
+- 不依赖第三方库，取址与下载都是自己实现的。
+
+## 支持版本
+- TikTok: 47.9.3 / 47.7.3 / 47.0.3
+- X: 12.50.0-prod.01 (versionCode 312500001)
+
+## 关键实现
+- X 下载入口: com.x.video.tab.k0#g(media, post)，在付费判定之前接管。
+- 订阅判定汇聚点: com.x.subscriptions.h0#a(String[])。
+- 变体选择: 按码率降序取第一个非 x-mpegURL 的 mp4。
+- 兜底取址: cdn.syndication.twimg.com/tweet-result?id=<postId>&token=a
+
+## 常见问题
+- 点下载仍弹付费墙：检查 LSPosed 作用域是否勾了 X，并强停 X 后重开。
+- 没有「下载」项的推文：长按「复制视频链接」即可，模块从剪贴板取 id 后下载。
