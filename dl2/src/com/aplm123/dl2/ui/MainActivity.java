@@ -15,6 +15,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -78,6 +79,9 @@ public final class MainActivity extends Activity {
     private TextView logView;
     /** 日志页当前显示哪个宿主的日志（包名）。 */
     private String logPkg;
+    /** 广播通道是否已经拿到回信（拿到就不再退回文件/su）。 */
+    private volatile boolean bridgeGot;
+    private long bridgeSeq;
 
     private float d;
     private LinearLayout root;
@@ -115,6 +119,7 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         buildHero();
+        root.addView(hostStrip());
 
         ttPage = page();
         xPage = page();
@@ -134,6 +139,21 @@ public final class MainActivity extends Activity {
             root.addView(logPage);
             showPage(2);
         }
+
+        com.aplm123.dl2.core.LogBridge.installApp(this,
+                new com.aplm123.dl2.core.LogBridge.Sink() {
+                    @Override public void onLog(final String pkg, final String text) {
+                        if (pkg == null || !pkg.equals(logPkg)) return;
+                        if (text == null || text.trim().length() == 0) return;
+                        bridgeGot = true;
+                        final String body = tail(text, 400);
+                        runOnUiThread(new Runnable() {
+                            @Override public void run() {
+                                if (logView != null) logView.setText(body);
+                            }
+                        });
+                    }
+                });
 
         setContentView(scroll);
         updateHeader();
@@ -318,14 +338,12 @@ public final class MainActivity extends Activity {
         target = ttPage;
         buildTtFeatures();
         buildRegion();
-        buildHosts(true);
         buildFooter("TikTok", "SIM 相关属性只在进程启动时读一次。");
     }
 
     private void fillX() {
         target = xPage;
         buildXFeatures();
-        buildHosts(false);
         buildFooter("X", "X 的开关在下次打开 X 时生效。");
     }
 
@@ -426,17 +444,27 @@ public final class MainActivity extends Activity {
     private void refreshLog() {
         if (logView == null) return;
         final String pkg = logPkg;
+        final long seq = ++bridgeSeq;
+        bridgeGot = false;
         logView.setText("读取中…");
-        new Thread(new Runnable() {
+
+        // ① 零权限通道：问宿主进程要，1.2 秒内没回信再走文件
+        com.aplm123.dl2.core.LogBridge.pull(this, pkg);
+        new android.os.Handler(getMainLooper()).postDelayed(new Runnable() {
             @Override public void run() {
-                final String txt = readLog(pkg);
-                runOnUiThread(new Runnable() {
+                if (seq != bridgeSeq || bridgeGot) return;
+                new Thread(new Runnable() {
                     @Override public void run() {
-                        if (logView != null) logView.setText(txt);
+                        final String txt = readLog(pkg);
+                        runOnUiThread(new Runnable() {
+                            @Override public void run() {
+                                if (seq == bridgeSeq && logView != null) logView.setText(txt);
+                            }
+                        });
                     }
-                });
+                }, "read-log").start();
             }
-        }, "read-log").start();
+        }, 1200);
     }
 
     /** 先直接读文件（App 有「所有文件访问」时不需要 root），读不到再退回 su。 */
@@ -519,48 +547,88 @@ public final class MainActivity extends Activity {
     private void buildTtFeatures() {
         LinearLayout card = card();
         card.addView(caption("功能"));
-        card.addView(switchRow("存", 0xffff6b8a, "强制显示保存按钮",
-                "作者关闭下载时，原生保存按钮仍然出现", Store.K_SAVE_BUTTON, true));
-        card.addView(divider());
-        card.addView(switchRow("图", 0xff7c8cff, "图集无水印",
-                "多图作品保存时去掉水印", Store.K_ALBUM_CLEAN, true));
-        card.addView(divider());
-        card.addView(switchRow("享", GREEN, "分享面板按钮",
-                "底栏加「存封面 / 存头像」", Store.K_SHARE_PANEL, true));
-        card.addView(divider());
-        card.addView(switchRow("净", CYAN, "净化",
-                "去信息流广告 / 赞助角标 / 付费墙", Store.K_PURIFY, true));
-        card.addView(divider());
-        card.addView(switchRow("区", 0xffffa94d, "地区伪装",
-                "改 SIM 归属地，刷出目标地区内容", Store.K_SIM_REGION, true));
+        TextView hint = featureHint("五个开关都在这里横着排，点一下切换，下面的说明会跟着变。");
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.addView(toggleChip("存", "保存按钮", "作者关掉下载时，原生保存按钮仍然出现", Store.K_SAVE_BUTTON, true, hint));
+        row.addView(toggleChip("图", "图集", "多图作品保存时去掉水印", Store.K_ALBUM_CLEAN, true, hint));
+        row.addView(toggleChip("享", "分享面板", "底栏加「存封面 / 存头像」", Store.K_SHARE_PANEL, true, hint));
+        row.addView(toggleChip("净", "净化", "去信息流广告、赞助角标、付费墙", Store.K_PURIFY, true, hint));
+        row.addView(toggleChip("区", "地区伪装", "改 SIM 归属地，刷出目标地区内容", Store.K_SIM_REGION, true, hint));
+        hs.addView(row);
+        card.addView(hs);
+        card.addView(hint);
         target.addView(card);
     }
 
     private void buildXFeatures() {
         LinearLayout card = card();
         card.addView(caption("功能"));
-        card.addView(switchRow("下", ACCENT, "视频下载",
-                "点下载不再跳 Premium，直接下最高码率 mp4", Store.K_TW_DOWNLOAD, true));
-        card.addView(divider());
-        card.addView(switchRow("锁", 0xff7ee787, "解锁下载权限",
-                "本地伪造「已订阅」判定：付费墙直接消失（服务端该拦的照旧）",
-                Store.K_TW_UNLOCK, true));
-        card.addView(divider());
-        card.addView(switchRow("锁", 0xff7ee787, "解锁下载权限",
-                "本地伪造「已订阅」判定：付费墙直接消失（服务端该拦的照旧）",
-                Store.K_TW_UNLOCK, true));
-        card.addView(divider());
-        card.addView(switchRow("链", 0xff7dd3fc, "复制链接即下载",
-                "没有「下载」项的推文：长按复制视频链接就会自动下",
-                Store.K_TW_CLIP, true));
-        card.addView(divider());
-        card.addView(switchRow("墙", 0xffa78bfa, "去 Premium 推销",
-                "拦掉「订阅以解锁」的跳转页，不弹购买墙", Store.K_TW_PAYWALL, false));
+        TextView hint = featureHint("下载相关的四个开关，横着排。默认只开了「视频下载」和「复制链接」。");
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.addView(toggleChip("下", "视频下载", "点下载不再跳 Premium，直取最高码率 mp4", Store.K_TW_DOWNLOAD, true, hint));
+        row.addView(toggleChip("链", "复制即下载", "没有「下载」项的推文：长按复制链接就会自动下", Store.K_TW_CLIP, true, hint));
+        row.addView(toggleChip("锁", "解锁权限", "本地伪造已订阅判定，付费墙不再出现", Store.K_TW_UNLOCK, true, hint));
+        row.addView(toggleChip("墙", "去推销", "拦掉「订阅以解锁」的跳转页", Store.K_TW_PAYWALL, false, hint));
+        hs.addView(row);
+        card.addView(hs);
+        card.addView(hint);
+
         card.addView(divider());
         card.addView(factRow("产物位置", "Movies/aplm-dl/x_<推文id>_<码率>k.mp4"));
-        card.addView(divider());
-        card.addView(factRow("适配版本", "X 12.50.0-prod.01（312500001）"));
         target.addView(card);
+    }
+
+    private TextView featureHint(String init) {
+        TextView t = new TextView(this);
+        t.setText(init);
+        t.setTextColor(FAINT);
+        t.setTextSize(10.5f);
+        t.setLineSpacing(dp(3), 1f);
+        t.setPadding(0, dp(11), 0, dp(4));
+        return t;
+    }
+
+    /** 横向分段里的一格。点一下 = 翻转开关 + 更新下方说明。 */
+    private View toggleChip(String glyph, String label, final String desc,
+                            final String key, final boolean def, final TextView hint) {
+        final TextView t = new TextView(this);
+        boolean on = Store.getBool(key, def);
+        t.setText(glyph + "\u2002" + label);
+        t.setTextSize(12.5f);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(14), dp(11), dp(14), dp(11));
+        paintChip(t, on);
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.rightMargin = dp(8);
+        t.setLayoutParams(lp);
+
+        t.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                boolean next = !Store.getBool(key, def);
+                Store.setBool(key, next);
+                paintChip(t, next);
+                if (hint != null) hint.setText((next ? "已开 · " : "已关 · ") + desc);
+            }
+        });
+        return t;
+    }
+
+    private void paintChip(TextView t, boolean on) {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(12));
+        bg.setColor(on ? ACCENT : 0x0dffffff);
+        bg.setStroke(1, on ? ACCENT : LINE);
+        t.setBackground(bg);
+        t.setTextColor(on ? 0xffffffff : DIM);
+        t.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
     }
 
     /** 一行「名称 —— 值」，用于 X 区里的只读信息（不占一个开关的位置）。 */
@@ -796,111 +864,6 @@ public final class MainActivity extends Activity {
 
     // ─────────── 宿主检测 ───────────
 
-    private void buildHosts(boolean tt) {
-        LinearLayout card = card();
-        card.addView(caption("宿主"));
-        if (tt) {
-            card.addView(hostRow(HOST_A, "TikTok 国际版"));
-            card.addView(divider());
-            card.addView(hostRow(HOST_B, "TikTok 备用包"));
-        } else {
-            card.addView(hostRow(HOST_X, "X（Twitter）"));
-        }
-
-        // 脚注：把适配范围写出来，用户看到红色就知道该退到哪个版本
-        TextView foot = new TextView(this);
-        foot.setText((tt ? "TikTok 适配 " : "X 适配 ")
-                + Compat.supportedList(tt ? HOST_A : HOST_X));
-        foot.setTextSize(10);
-        foot.setTextColor(FAINT);
-        foot.setPadding(0, dp(10), 0, dp(2));
-        card.addView(foot);
-
-        target.addView(card);
-    }
-
-    private View hostRow(String pkg, String label) {
-        String ver = hostVersion(pkg);
-        boolean on = ver != null;
-
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, dp(11), 0, dp(11));
-
-        View dot = new View(this);
-        GradientDrawable dg = new GradientDrawable();
-        dg.setShape(GradientDrawable.OVAL);
-        dg.setColor(on ? GREEN : 0xff3a4150);
-        dot.setBackground(dg);
-        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(7), dp(7));
-        dlp.rightMargin = dp(11);
-        row.addView(dot, dlp);
-
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        TextView n = new TextView(this);
-        n.setText(label);
-        n.setTextColor(on ? TEXT : DIM);
-        n.setTextSize(14);
-        col.addView(n);
-        TextView pk = new TextView(this);
-        pk.setText(pkg);
-        pk.setTextColor(FAINT);
-        pk.setTextSize(10);
-        pk.setPadding(0, dp(2), 0, 0);
-        col.addView(pk);
-        row.addView(col, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        // ★ v2.7.1：右侧从「只有版本号」改成「版本号 + 适配状态」两行。
-        // 这就是用户要的判据：绿 = 在适配数组里，红 = 不在。
-        // 为什么值得占两行：hook 吃的是宿主混淆名，版本一变整批失效，
-        // 但界面上只表现为"按钮还在、点了没反应"，颜色是最快的一眼判断。
-        LinearLayout right = new LinearLayout(this);
-        right.setOrientation(LinearLayout.VERTICAL);
-        right.setGravity(Gravity.END);
-
-        if (on) {
-            boolean ok = Compat.adapted(pkg, ver);
-            int color = ok ? GREEN : BAD;
-            TextView badge = new TextView(this);
-            badge.setText("v" + ver);
-            badge.setTextColor(color);
-            badge.setTextSize(12);
-            badge.setTypeface(Typeface.DEFAULT_BOLD);
-            badge.setGravity(Gravity.END);
-            right.addView(badge);
-
-            TextView st = new TextView(this);
-            st.setText(ok ? "已适配" : "未适配");
-            st.setTextColor(color);
-            st.setTextSize(10);
-            st.setGravity(Gravity.END);
-            st.setPadding(0, dp(2), 0, 0);
-            right.addView(st);
-        } else {
-            TextView badge = new TextView(this);
-            badge.setText("未安装");
-            badge.setTextSize(10);
-            badge.setTextColor(FAINT);
-            badge.setGravity(Gravity.CENTER);
-            badge.setPadding(dp(8), dp(3), dp(8), dp(3));
-            GradientDrawable bg = new GradientDrawable();
-            bg.setCornerRadius(dp(100));
-            bg.setColor(0x14202836);
-            badge.setBackground(bg);
-            right.addView(badge);
-        }
-        row.addView(right);
-        return row;
-    }
-
-    /**
-     * 读宿主版本。targetSdk 34 在 Android 11+ 有包可见性过滤：
-     * 未在 <queries> 声明的包 getPackageInfo() 会抛 NameNotFoundException，
-     * 所以这里再用 getInstalledPackages 兜一层。
-     */
     /** 装了哪些宿主；读不到就当没装（<queries> 里已声明，正常都能读到）。 */
     private void detectHosts() {
         hasTt = hostVersion(HOST_A) != null || hostVersion(HOST_B) != null;
@@ -918,6 +881,79 @@ public final class MainActivity extends Activity {
             }
         } catch (Throwable ignored) { }
         return null;
+    }
+
+    /**
+     * 顶部宿主状态条：一行说清「装了谁、什么版本、适不适配」。
+     * 原来是页内两张宿主卡，占掉半屏还没信息量；现在压成一条，功能区成了主角。
+     */
+    private View hostStrip() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(0, 0, 0, dp(12));
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+
+        if (hasTt) row.addView(hostPill(HOST_A, "TikTok"));
+        if (hasX)  row.addView(hostPill(HOST_X, "X"));
+        if (!hasTt && !hasX) {
+            TextView none = new TextView(this);
+            none.setText("未检测到宿主");
+            none.setTextColor(FAINT);
+            none.setTextSize(12);
+            row.addView(none);
+        }
+        box.addView(row);
+
+        TextView scope = new TextView(this);
+        scope.setText("适配 " + Compat.supportedList(HOST_A) + "（TikTok） / "
+                + Compat.supportedList(HOST_X) + "（X）");
+        scope.setTextColor(0xff4b5361);
+        scope.setTextSize(9.5f);
+        scope.setPadding(dp(2), dp(7), 0, 0);
+        box.addView(scope);
+        return box;
+    }
+
+    /** 单个宿主胶囊：绿点 = 已适配，红点 = 版本不在适配表里，灰点 = 未安装。 */
+    private View hostPill(String pkg, String label) {
+        String ver = hostVersion(pkg);
+        boolean installed = ver != null;
+        boolean ok = installed && Compat.adapted(pkg, ver);
+
+        LinearLayout pill = new LinearLayout(this);
+        pill.setOrientation(LinearLayout.HORIZONTAL);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        pill.setPadding(dp(10), dp(6), dp(12), dp(6));
+
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(100));
+        bg.setColor(0x0dffffff);
+        bg.setStroke(1, LINE);
+        pill.setBackground(bg);
+
+        View dot = new View(this);
+        GradientDrawable dg = new GradientDrawable();
+        dg.setShape(GradientDrawable.OVAL);
+        dg.setColor(!installed ? 0xff3a4150 : (ok ? GREEN : BAD));
+        dot.setBackground(dg);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(6), dp(6));
+        dlp.rightMargin = dp(7);
+        pill.addView(dot, dlp);
+
+        TextView t = new TextView(this);
+        t.setText(installed ? label + "  " + ver : label + " 未安装");
+        t.setTextColor(installed ? TEXT : FAINT);
+        t.setTextSize(11.5f);
+        pill.addView(t);
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.rightMargin = dp(8);
+        pill.setLayoutParams(lp);
+        return pill;
     }
 
     // ─────────── 页脚 ───────────

@@ -98,6 +98,26 @@
   .bubble b{display:block;color:var(--text);font-size:12.5px;margin-bottom:4px;
             font-family:var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .cap{position:absolute;left:0;bottom:-6px;font-family:var(--mono);font-size:11px;color:var(--faint)}
+  /* 演示 v2：一条完整下载生命周期 */
+  .vid{position:absolute;left:14px;right:14px;top:52px;height:132px;border-radius:12px;
+       background:linear-gradient(135deg,#1b2028,#12151a 60%,#191c22);border:1px solid var(--line);
+       display:grid;place-items:center;overflow:hidden;transition:filter .5s}
+  .phone.done .vid{filter:brightness(.62) saturate(.8)}
+  .play{width:34px;height:34px;border-radius:50%;background:rgba(255,255,255,.9);
+        clip-path:polygon(36% 28%,74% 50%,36% 72%)}
+  .vmeta{position:absolute;right:9px;bottom:7px;font-family:var(--mono);font-size:9.5px;
+         color:#c9d1d9;background:rgba(0,0,0,.42);padding:1px 6px;border-radius:4px}
+  .row-icons{position:absolute;left:14px;right:14px;top:196px;display:flex;justify-content:space-between;
+             font-family:var(--mono);font-size:9.5px;color:var(--faint)}
+  .row-icons .on{color:var(--red)}
+  .bubble{transition:opacity .35s,transform .35s}
+  .bline{display:flex;justify-content:space-between;font-family:var(--mono);font-size:10px;margin-top:2px}
+  .btrack{height:3px;border-radius:2px;background:rgba(255,255,255,.1);margin-top:7px;overflow:hidden}
+  .btrack i{display:block;height:100%;width:0;background:var(--red);border-radius:2px;
+            transition:width .18s linear}
+  .phone.done .ball{box-shadow:0 0 0 6px rgba(61,220,132,.14),0 10px 24px -10px #000}
+  .phone.done .ball .ring{background:conic-gradient(#3ddc84 100%,transparent 0)}
+  .phone.hide .bubble,.phone.hide .ball{opacity:0;transform:translateY(6px)}
 
   /* ── 区块通用 ── */
   section{padding:clamp(40px,6vw,76px) 0;border-top:1px solid var(--line)}
@@ -172,7 +192,7 @@
     <div class="mark"><i class="dot"></i>墨存</div>
     <div class="pkg">com.aplm123.dl2</div>
     <div class="sp"></div>
-    <div class="ver">v2.7.14</div>
+    <div class="ver">latest</div>
     <a class="ghost" href="https://github.com/ce11kjw/aplm-dl" target="_blank" rel="noopener">GitHub</a>
   </div>
 </header>
@@ -184,8 +204,8 @@
       <div class="kicker rise">LSPosed · TikTok + X</div>
       <h1 class="rise d1">把下载权<br>还给<em>用户</em></h1>
       <p class="lede rise d2">
-        一个模块，两个宿主。TikTok 去水印、X 绕开 Premium 直接下最高码率 ——
-        全部走自己的取址链路，不碰宿主那条带水印、带付费墙的旧路。
+        一个模块管两个 App。TikTok 去水印，X 绕开 Premium 直接下最高码率。
+        取址和落盘都是自己做的，不走宿主那条带水印、带付费墙的旧路。
       </p>
       <div class="cta rise d3">
         <a class="btn primary" href="https://github.com/ce11kjw/aplm-dl/releases/latest">
@@ -195,21 +215,27 @@
         <a class="btn line" href="https://github.com/ce11kjw/aplm-dl">看源码</a>
       </div>
       <div class="meta rise d4">
-        <span>v2.7.14 · versionCode 284</span>
+        <span>每次构建版本号 +1</span>
         <span>minSdk 26</span>
         <span>零第三方依赖</span>
       </div>
     </div>
 
     <div class="demo rise d2">
-      <div class="phone">
-        <div class="stub" style="top:64px"></div>
-        <div class="stub" style="top:86px;width:56%"></div>
-        <div class="stub" style="top:130px;height:120px;border-radius:12px"></div>
-        <div class="stub" style="top:266px;width:70%"></div>
-        <div class="stub" style="top:288px;width:44%"></div>
-        <div class="bubble"><b>x_1856…_4500k.mp4</b>3.8 MB / 12.4 MB · 31%</div>
-        <div class="ball"><i class="ring" id="ring" style="--p:0"></i><span id="pct">0%</span></div>
+      <div class="phone" id="phone">
+        <div class="vid" id="vid">
+          <div class="play"></div>
+          <div class="vmeta">4K · 00:38</div>
+        </div>
+        <div class="row-icons">
+          <span>回复</span><span>转推</span><span>喜欢</span><span>查看</span><span class="on">书签</span>
+        </div>
+        <div class="bubble" id="bubble">
+          <b id="fname">x_1856…_4500k.mp4</b>
+          <div class="bline"><span id="bsize">0 B / 12.4 MB</span><span id="bpct">0%</span></div>
+          <div class="btrack"><i id="bfill"></i></div>
+        </div>
+        <div class="ball" id="ball"><i class="ring" id="ring" style="--p:0"></i><span id="pct">0%</span></div>
       </div>
       <div class="cap">圆圈边框 = 下载进度　点开看详情　长按取消</div>
     </div>
@@ -252,12 +278,12 @@
   <section>
     <div class="sec-h">
       <span class="n">02</span><h2>为什么要绕开宿主</h2>
-      <p>X 原生下载链路里的目录名说明了一切。</p>
+      <p>X 原生下载的落盘目录叫 watermarked_video_download，名字就把问题说完了。</p>
     </div>
     <table class="tbl">
       <thead><tr><th>锚点</th><th>它做什么</th></tr></thead>
       <tbody>
-        <tr><td>com.x.video.tab.k0#g()</td><td>下载总入口。方法体第一句 <code>if (!premium) 弹墙</code>，之后才是下载 —— 我们在它之前接管。</td></tr>
+        <tr><td>com.x.video.tab.k0#g()</td><td>下载总入口。方法体第一句是付费判定，不通过就弹墙，通过之后才下载。我们在它之前接管。</td></tr>
         <tr><td>getCacheDir()/watermarked_video_download</td><td>原生下载落盘目录。带水印的中间文件，所以「解锁按钮」不等于拿到干净视频。</td></tr>
         <tr><td>subscriptions.h0#a(String[])</td><td>所有订阅判定的汇聚点；请求 feature/premium_basic 等即命中。</td></tr>
         <tr><td>subscriptions_watermarked_video_download_enabled</td><td>特性开关。为真走带水印链路，为假走通用下载。</td></tr>
@@ -270,8 +296,8 @@
     <div class="sec-h"><span class="n">03</span><h2>安装</h2><p>LSPosed + 已 Root 的设备。</p></div>
     <div class="steps">
       <div class="step"><p>装 APK，在 <b>LSPosed</b> 里启用 <code>com.aplm123.dl2</code>，作用域勾上 TikTok 和/或 X。</p></div>
-      <div class="step"><p><b>强停宿主</b>再打开 —— 注入只在进程启动时发生，划掉不算。</p></div>
-      <div class="step"><p>要以 App 内「日志」页排障，给它 <b>所有文件访问</b> 权限；没有也能用，只是日志要 root 才能读。</p></div>
+      <div class="step"><p><b>强停宿主</b>再打开。注入只发生在进程启动时，从最近任务划掉不算。</p></div>
+      <div class="step"><p>排障时用 App 里的「日志」页，不用 root：模块会把日志通过广播送回 App。只有想看原始文件时才需要给「所有文件访问」。</p></div>
     </div>
   </section>
 
@@ -295,18 +321,62 @@
 </main>
 
 <script>
-  // 环形进度演示：0→100 循环，和 App 里悬浮球的动效一致
+  // 演示 v2：跑一条完整生命周期，循环播放
+  //   0→100 下载中（环形进度 + 气泡里的字节数同步涨）
+  //   完成 → 球与气泡变绿、显示「已保存到相册」→ 淡出 → 停顿 → 重新开始
   (function(){
-    var ring = document.getElementById('ring'), pct = document.getElementById('pct');
-    if(!ring) return;
-    var v = 0, up = true;
-    setInterval(function(){
-      v += up ? 1 : -1;
-      if (v >= 100) { up = false; v = 100; }
-      if (v <= 0)   { up = true;  v = 0; }
-      ring.style.setProperty('--p', v);
-      pct.textContent = v + '%';
-    }, 55);
+    var phone=document.getElementById('phone');
+    if(!phone) return;
+    var ring=document.getElementById('ring'), pct=document.getElementById('pct');
+    var bfill=document.getElementById('bfill'), bsize=document.getElementById('bsize');
+    var bpct=document.getElementById('bpct'), bubble=document.getElementById('bubble');
+    var TOTAL=12.4;                       // MB
+    var capEl=document.querySelector('.cap');
+
+    function mb(v){ return (v<0.1?'0':v.toFixed(1))+' MB / '+TOTAL+' MB'; }
+
+    function reset(){
+      phone.classList.remove('done','hide');
+      bubble.style.opacity='1';
+      if(capEl) capEl.textContent='圆圈边框 = 下载进度　点开看详情　长按取消';
+      ring.style.setProperty('--p',0); pct.textContent='0%';
+      bfill.style.width='0%'; bsize.textContent=mb(0); bpct.textContent='0%';
+    }
+
+    function run(){
+      reset();
+      var v=0, last=performance.now();
+      function step(now){
+        var dt=(now-last)/1000; last=now;
+        v+=dt*34;                                   // 约 3 秒跑满
+        if(v>=100){ v=100; }
+        ring.style.setProperty('--p',v);
+        pct.textContent=Math.floor(v)+'%';
+        bfill.style.width=v+'%';
+        bsize.textContent=mb(TOTAL*v/100);
+        bpct.textContent=Math.floor(v)+'%';
+        if(v<100){ requestAnimationFrame(step); }
+        else { finish(); }
+      }
+      requestAnimationFrame(step);
+    }
+
+    function finish(){
+      phone.classList.add('done');
+      pct.textContent='✓';
+      bpct.textContent='完成';
+      bsize.textContent='12.4 MB · 已保存';
+      if(capEl) capEl.textContent='完成态：球变绿，2.5 秒后收起';
+      setTimeout(function(){
+        phone.classList.add('hide');
+        setTimeout(function(){
+          reset(); phone.classList.remove('hide');
+          setTimeout(run,600);
+        },500);
+      },2200);
+    }
+
+    run();
   })();
 </script>
 </body>

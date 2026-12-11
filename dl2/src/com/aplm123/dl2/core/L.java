@@ -160,6 +160,35 @@ public final class L {
         }
     }
 
+    /**
+     * 读末 n 行。给 App 日志页和跨进程广播用。
+     * 从文件尾部 seek，不整文件读 —— 日志到 1.5MB 时整读会卡顿。
+     */
+    public static String tail(int n) {
+        java.io.RandomAccessFile raf = null;
+        try {
+            java.io.File f = pickFile();
+            if (f == null || !f.exists() || !f.canRead()) return null;
+            raf = new java.io.RandomAccessFile(f, "r");
+            long len = raf.length();
+            if (len <= 0) return "";
+            int cap = (int) Math.min(len, 512 * 1024);
+            byte[] buf = new byte[cap];
+            raf.seek(len - cap);
+            raf.readFully(buf);
+            String all = new String(buf, "UTF-8");
+            String[] arr = all.split("\n");
+            if (arr.length <= n) return all;
+            StringBuilder b = new StringBuilder();
+            for (int i = arr.length - n; i < arr.length; i++) b.append(arr[i]).append('\n');
+            return b.toString();
+        } catch (Throwable t) {
+            return null;
+        } finally {
+            if (raf != null) try { raf.close(); } catch (Throwable ignored) { }
+        }
+    }
+
     // ───────── 落盘 ─────────
 
     /** 依次尝试可写路径：宿主自己的 files 目录 > sdcard > /data/local/tmp。 */

@@ -7,6 +7,7 @@ import com.aplm123.dl2.core.Ctx;
 import com.aplm123.dl2.core.FeatureManager;
 import com.aplm123.dl2.core.Hosts;
 import com.aplm123.dl2.core.L;
+import com.aplm123.dl2.core.LogBridge;
 import com.aplm123.dl2.core.Store;
 import com.aplm123.dl2.feature.AllowDownload;
 import com.aplm123.dl2.feature.AwemeTracker;
@@ -86,6 +87,8 @@ public final class MainHook implements IXposedHookLoadPackage, IXposedHookZygote
     private static void onAppReady(Context ctx, ClassLoader cl) {
         Store.init(ctx);
         Ctx.set(ctx);
+        // 日志通道：不需要任何权限，App 一问一答（见 core/LogBridge）
+        try { LogBridge.installHost(ctx); } catch (Throwable t) { L.w(TAG, "日志通道没装上", t); }
 
         // ★ 按宿主族分流：X 进程只装 twitter/ 下的 Feature。
         //   否则下面这 18 个 TikTok Feature 会挨个 NOT_FOUND，日志全糊，
