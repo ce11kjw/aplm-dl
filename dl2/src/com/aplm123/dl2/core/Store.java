@@ -159,4 +159,5 @@ public final class Store {
     public static final String K_TW_PAYWALL    = "tw_paywall";     // X 去 Premium 推销
     public static final String K_TW_UNLOCK     = "tw_unlock";      // X 本地伪造「已订阅」判定（下载用）
     public static final String K_TW_CLIP       = "tw_clip";        // X 复制推文链接即下载
+    public static final String K_TW_SHOW_DL    = "tw_show_dl";     // 强制显示 X 原生「下载视频」菜单项
 }

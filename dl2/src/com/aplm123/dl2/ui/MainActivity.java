@@ -577,6 +577,7 @@ public final class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.addView(toggleChip("下", "视频下载", "点下载不再跳 Premium，直取最高码率 mp4", Store.K_TW_DOWNLOAD, true, hint));
+        row.addView(toggleChip("显", "显示下载项", "让 X 菜单里出现「下载视频」（服务端没给权限时也显示）", Store.K_TW_SHOW_DL, true, hint));
         row.addView(toggleChip("链", "复制即下载", "没有「下载」项的推文：长按复制链接就会自动下", Store.K_TW_CLIP, true, hint));
         row.addView(toggleChip("锁", "解锁权限", "本地伪造已订阅判定，付费墙不再出现", Store.K_TW_UNLOCK, true, hint));
         row.addView(toggleChip("墙", "去推销", "拦掉「订阅以解锁」的跳转页", Store.K_TW_PAYWALL, false, hint));
