@@ -344,6 +344,14 @@ public final class MainActivity extends Activity {
         card.addView(switchRow("下", ACCENT, "视频下载",
                 "点下载不再跳 Premium，直接下最高码率 mp4", Store.K_TW_DOWNLOAD, true));
         card.addView(divider());
+        card.addView(switchRow("锁", 0xff7ee787, "解锁下载权限",
+                "本地伪造「已订阅」判定：付费墙直接消失（服务端该拦的照旧）",
+                Store.K_TW_UNLOCK, true));
+        card.addView(divider());
+        card.addView(switchRow("锁", 0xff7ee787, "解锁下载权限",
+                "本地伪造「已订阅」判定：付费墙直接消失（服务端该拦的照旧）",
+                Store.K_TW_UNLOCK, true));
+        card.addView(divider());
         card.addView(switchRow("墙", 0xffa78bfa, "去 Premium 推销",
                 "拦掉「订阅以解锁」的跳转页，不弹购买墙", Store.K_TW_PAYWALL, false));
         card.addView(divider());

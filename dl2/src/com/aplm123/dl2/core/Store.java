@@ -157,4 +157,5 @@ public final class Store {
     public static final String K_SAVE_OVERRIDE = "save_override";  // 写盘后覆盖（历史方案）
     public static final String K_TW_DOWNLOAD   = "tw_download";    // X（Twitter）视频下载
     public static final String K_TW_PAYWALL    = "tw_paywall";     // X 去 Premium 推销
+    public static final String K_TW_UNLOCK     = "tw_unlock";      // X 本地伪造「已订阅」判定（下载用）
 }

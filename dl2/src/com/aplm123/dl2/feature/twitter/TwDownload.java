@@ -62,6 +62,8 @@ public final class TwDownload implements Feature {
     private static final String CLS_STATUS = "com.x.media.download.e";
     private static final String CLS_VIDEO_TAB = "com.x.video.tab.k0";
     private static final String CLS_UPSELL_W = "com.x.premium.upsell.w";
+    /** 订阅判定的实现类：a0#f() = h0.a("feature/premium_basic", "feature/twitter_blue_verified", "feature/premium_plus") */
+    private static final String CLS_SUBS_IMPL = "com.x.subscriptions.a0";
     private static final String CLS_UPSELL_R = "com.x.premium.upsell.r";
 
     private static final String REF_VIDEO_DOWNLOAD = "video_download";
@@ -84,6 +86,8 @@ public final class TwDownload implements Feature {
     public static volatile boolean deeplinkHooked;
     public static volatile boolean dlHooked;
     public static volatile boolean statusHooked;
+    public static volatile boolean unlockHooked;
+    public static final AtomicInteger unlocked = new AtomicInteger();
 
     @Override public String id() { return "tw_download"; }
     @Override public String title() { return "X 视频下载（绕过 Premium）"; }
@@ -118,7 +122,7 @@ public final class TwDownload implements Feature {
                     try {
                         Object u3 = p.args[0];
                         if (u3 == null) return;
-                        if (!isVideo(u3)) return;                 // 图片/GIF 交给原生
+                        // 不按 u3.h() 一刀切：GIF/动图也走 mp4 变体，只要有可下的 mp4 就接管。
                         Object list = invokeNoArg(u3, "d");
                         TwMedia.Pick pick = TwMedia.pickBest(list, TwDownload.CL);
                         if (pick == null || pick.url == null) {
@@ -277,10 +281,86 @@ public final class TwDownload implements Feature {
             L.w(TAG, "付费墙兜底没装上: " + t);
         }
 
+        // ⑥ 本地伪造「已订阅」：k0#g 的第一句就是 if (!premium) 弹购买墙。
+        //    入口接管成功时走不到这里；接管失败（或别的入口）时，靠它把墙直接掐掉。
+        //    只影响本机 UI 判定，服务端该拦的照样拦。
+        try {
+            Class<?> subs = XposedHelpers.findClass(CLS_SUBS_IMPL, cl);
+            XposedBridge.hookAllMethods(subs, "f", new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam p) {
+                    try {
+                        if (!Store.getBool(Store.K_TW_UNLOCK, true)) return;
+                        if (p.getResult() instanceof Boolean && !((Boolean) p.getResult())) {
+                            p.setResult(Boolean.TRUE);
+                            unlocked.incrementAndGet();
+                        }
+                    } catch (Throwable ignored) { }
+                }
+            });
+            unlockHooked = true;
+            ok = true;
+            L.i(TAG, "订阅判定已接管 " + CLS_SUBS_IMPL + "#f");
+        } catch (Throwable t) {
+            L.w(TAG, "订阅判定没装上: " + t);
+        }
+
+        // ⑥-b 真正的根：所有订阅判定最终都落到 h0#a(String...features)
+        //     a0#f() 只是 h0.a("feature/premium_basic", ...) 的一层包装，
+        //     hook 这里才不受「哪份实现」影响。
+        try {
+            Class<?> h0 = XposedHelpers.findClass("com.x.subscriptions.h0", cl);
+            XposedBridge.hookAllMethods(h0, "a", new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam p) {
+                    try {
+                        if (!Store.getBool(Store.K_TW_UNLOCK, true)) return;
+                        if (p.args.length != 1 || !(p.args[0] instanceof String[])) return;
+                        for (String k : (String[]) p.args[0]) {
+                            if (k == null) continue;
+                            if (k.contains("premium") || k.contains("twitter_blue")) {
+                                p.setResult(Boolean.TRUE);
+                                unlocked.incrementAndGet();
+                                return;
+                            }
+                        }
+                    } catch (Throwable ignored) { }
+                }
+            });
+            L.i(TAG, "订阅特性检查已接管 com.x.subscriptions.h0#a");
+        } catch (Throwable t) {
+            L.w(TAG, "h0 没装上: " + t);
+        }
+
+        // ⑥-b 真正的根：所有订阅判定最终都落到 h0#a(String...features)
+        //     a0#f() 只是 h0.a("feature/premium_basic", ...) 的一层包装，
+        //     hook 这里才不受「哪份实现」影响。
+        try {
+            Class<?> h0 = XposedHelpers.findClass("com.x.subscriptions.h0", cl);
+            XposedBridge.hookAllMethods(h0, "a", new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam p) {
+                    try {
+                        if (!Store.getBool(Store.K_TW_UNLOCK, true)) return;
+                        if (p.args.length != 1 || !(p.args[0] instanceof String[])) return;
+                        for (String k : (String[]) p.args[0]) {
+                            if (k == null) continue;
+                            if (k.contains("premium") || k.contains("twitter_blue")) {
+                                p.setResult(Boolean.TRUE);
+                                unlocked.incrementAndGet();
+                                return;
+                            }
+                        }
+                    } catch (Throwable ignored) { }
+                }
+            });
+            L.i(TAG, "订阅特性检查已接管 com.x.subscriptions.h0#a");
+        } catch (Throwable t) {
+            L.w(TAG, "h0 没装上: " + t);
+        }
+
         if (ok) {
             state = entryHooked ? State.OK : State.PARTIAL;
             note = (entryHooked ? "入口✓" : "入口✗") + " " + (deeplinkHooked ? "拦截✓" : "拦截✗")
-                    + " " + (dlHooked ? "直链✓" : "直链✗") + " " + (statusHooked ? "条目✓" : "条目✗");
+                    + " " + (dlHooked ? "直链✓" : "直链✗") + " " + (statusHooked ? "条目✓" : "条目✗")
+                    + " " + (unlockHooked ? "解锁✓" : "解锁✗");
         } else {
             state = State.NOT_FOUND;
             note = "两个锚点都没找到（宿主版本变了？）";
