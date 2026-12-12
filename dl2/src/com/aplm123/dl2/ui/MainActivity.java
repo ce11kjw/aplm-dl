@@ -50,16 +50,29 @@ public final class MainActivity extends Activity {
     private static final int TEXT        = 0xffe6e0e9;   // onSurface
     private static final int DIM         = 0xffcac4d0;   // onSurfaceVariant
     private static final int FAINT       = 0xff938f99;   // outline
-    private static final int ACCENT      = 0xffffb3b8;   // primary（tonal 80）
-    private static final int ON_ACCENT   = 0xff69001a;   // onPrimary（tonal 20）
-    private static final int ACCENT_CTR  = 0xff93002a;   // primaryContainer（tonal 30）
-    private static final int ON_ACC_CTR  = 0xffffd9dc;   // onPrimaryContainer（tonal 90）
+    // 主色不写死：onCreate 里由 applyTheme() 按用户选的色板赋值，
+    // 之后所有引用（开关、页签、导航选中、按钮）自动跟着走。
+    private int ACCENT      = 0xffffb3b8;   // primary（tonal 80）
+    private int ON_ACCENT   = 0xff69001a;   // onPrimary（tonal 20）
+    private int ACCENT_CTR  = 0xff93002a;   // primaryContainer（tonal 30）
+    private int ON_ACC_CTR  = 0xffffd9dc;   // onPrimaryContainer（tonal 90）
     private static final int CYAN        = 0xff25f4ee;
     private static final int GREEN       = 0xff3ddc84;
     private static final int BAD         = 0xffffb4ab;   // error（tonal 80）
     private static final int TRACK_OFF   = 0xff49454f;   // surfaceVariant
     private static final int THUMB_OFF   = 0xffcac4d0;
     private static final int LINE        = 0xff49454f;   // outline（M3 用实色而非半透明白）
+
+    /** M3 深色色板：primary / onPrimary / primaryContainer / onPrimaryContainer。 */
+    private static final int[][] THEMES = {
+            { 0xffffb3b8, 0xff69001a, 0xff93002a, 0xffffd9dc },   // 玫瑰
+            { 0xffa8c7fa, 0xff00325b, 0xff0842a0, 0xffd3e3fd },   // 蓝
+            { 0xffb1d18a, 0xff0e2a00, 0xff354e16, 0xffcdeba4 },   // 绿
+            { 0xffd0bcff, 0xff381e72, 0xff4f378b, 0xffeaddff },   // 紫
+            { 0xffffb68a, 0xff552100, 0xff783200, 0xffffdcc6 },   // 橙
+    };
+    private static final String[] THEME_NAMES = { "玫瑰", "蓝", "绿", "紫", "橙" };
+    private static final String K_THEME = "ui_theme";
 
     private static final String HOST_A = "com.zhiliaoapp.musically";
     private static final String HOST_B = "com.ss.android.ugc.trill";
@@ -103,10 +116,11 @@ public final class MainActivity extends Activity {
         // ★ 让 L 在这个进程也能定位到自己的私有目录：App 自己打的日志、
         //   以及宿主投递进来的日志，都落在 files/aplm-dl2.log
         com.aplm123.dl2.core.Ctx.set(getApplicationContext());
+        applyTheme();
         detectHosts();
 
         getWindow().setStatusBarColor(Color.TRANSPARENT);
-        getWindow().setNavigationBarColor(0xff1b1b1f);   // 与底部导航同色，避免留一条色差带
+        getWindow().setNavigationBarColor(BG_BOTTOM);
         getWindow().getDecorView().setSystemUiVisibility(
                 View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                         | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
@@ -115,8 +129,8 @@ public final class MainActivity extends Activity {
         // 竖着分两段：可滚的内容区 + 固定在底部的导航栏。
         // 导航放下面是因为「设置」类 App 的操作都在下半屏，手指够得着；
         // 顶部只留标题，不再放页签。
-        LinearLayout outer = new LinearLayout(this);
-        outer.setOrientation(LinearLayout.VERTICAL);
+        // FrameLayout：内容铺满，导航浮在内容上面（不占一条通栏）
+        FrameLayout outer = new FrameLayout(this);
         outer.setBackgroundColor(BG_TOP);
 
         scroll = new ScrollView(this);
@@ -127,7 +141,8 @@ public final class MainActivity extends Activity {
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         int px = dp(18);
-        root.setPadding(px, statusBarHeight() + dp(14), px, dp(20));
+        // 底部多留一块：悬浮栏是浮在内容上的，不留白最后一张卡片会被压住
+        root.setPadding(px, statusBarHeight() + dp(14), px, dp(104) + navBarHeight());
         scroll.addView(root, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -151,9 +166,16 @@ public final class MainActivity extends Activity {
         tabs.add(new Tab(setPage, "设置", I_SET));
         for (Tab t : tabs) root.addView(t.page);
 
-        outer.addView(scroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        outer.addView(bottomNav());
+        outer.addView(scroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        FrameLayout.LayoutParams nlp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nlp.gravity = Gravity.BOTTOM;
+        nlp.leftMargin = dp(14);
+        nlp.rightMargin = dp(14);
+        nlp.bottomMargin = navBarHeight() + dp(12);
+        outer.addView(bottomNav(), nlp);
 
         com.aplm123.dl2.core.LogBridge.installApp(getApplicationContext(),
                 new com.aplm123.dl2.core.LogBridge.Sink() {
@@ -173,7 +195,10 @@ public final class MainActivity extends Activity {
         setContentView(outer);
         updateHeader();
         updateRegion();
-        showPage(0);
+        // 换主题会 recreate，回来还停在原来那页
+        int last = 0;
+        try { last = Integer.parseInt(Store.getStr("ui_tab", "0")); } catch (Throwable ignored) { }
+        showPage(Math.max(0, Math.min(last, tabs.size() - 1)));
     }
 
     @Override protected void onResume() {
@@ -298,22 +323,19 @@ public final class MainActivity extends Activity {
         }
     }
 
-    /** 固定底部导航：内容区滚动，导航不跟着滚。 */
+    /** 悬浮底栏：圆角卡片浮在内容上，四周留边，不贴屏幕底边。 */
     private View bottomNav() {
-        LinearLayout wrap = new LinearLayout(this);
-        wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setBackgroundColor(0xff1b1b1f);
-
-        View line = new View(this);
-        line.setBackgroundColor(0x1FFFFFFF);
-        wrap.addView(line, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Math.round(d * 0.5f))));
-
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        // 底部留出系统手势条的高度，否则最后一个 tab 会被导航条压住
-        bar.setPadding(dp(4), dp(4), dp(4), dp(4) + navBarHeight());
+        bar.setPadding(dp(6), dp(5), dp(6), dp(5));
+
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(26));
+        g.setColor(0xff1f1f26);              // surfaceContainer：比页面底色亮一档
+        g.setStroke(1, 0x24ffffff);          // 高光边，浮起来才看得出边界
+        bar.setBackground(g);
+        bar.setElevation(dp(12));
 
         for (int i = 0; i < tabs.size(); i++) {
             final int idx = i;
@@ -322,12 +344,12 @@ public final class MainActivity extends Activity {
             LinearLayout item = new LinearLayout(this);
             item.setOrientation(LinearLayout.VERTICAL);
             item.setGravity(Gravity.CENTER);
-            item.setPadding(0, dp(7), 0, dp(7));
+            item.setPadding(0, dp(6), 0, dp(6));
             item.setClickable(true);
             item.setBackground(touchable());
 
             NavIcon ic = new NavIcon(this, t.icon);
-            item.addView(ic, new LinearLayout.LayoutParams(dp(23), dp(23)));
+            item.addView(ic, new LinearLayout.LayoutParams(dp(22), dp(22)));
 
             TextView lb = new TextView(this);
             lb.setText(t.label);
@@ -346,8 +368,7 @@ public final class MainActivity extends Activity {
             bar.addView(item, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         }
-        wrap.addView(bar);
-        return wrap;
+        return bar;
     }
 
     private void showPage(int which) {
@@ -363,6 +384,7 @@ public final class MainActivity extends Activity {
             }
         }
         scroll.scrollTo(0, 0);
+        Store.setStr("ui_tab", String.valueOf(which));
         if (tabs.get(which).page == logPage) refreshLog();
     }
 
@@ -515,6 +537,11 @@ public final class MainActivity extends Activity {
      */
     private void fillSettings() {
         target = setPage;
+
+        setPage.addView(group("外观"));
+        LinearLayout look = card();
+        look.addView(themeRow());
+        setPage.addView(look);
 
         setPage.addView(group("维护"));
 
@@ -736,6 +763,91 @@ public final class MainActivity extends Activity {
             if (n < 1048576) return (n / 1024) + " KB";
             return (n / 1048576) + " MB";
         } catch (Throwable t) { return "?"; }
+    }
+
+    // ─────────── 主题 ───────────
+
+    /** 把选中的色板写进四个主色字段；必须在建视图之前调用。 */
+    private void applyTheme() {
+        int[] t = THEMES[themeIndex()];
+        ACCENT = t[0];
+        ON_ACCENT = t[1];
+        ACCENT_CTR = t[2];
+        ON_ACC_CTR = t[3];
+    }
+
+    private int themeIndex() {
+        try {
+            int i = Integer.parseInt(Store.getStr(K_THEME, "0"));
+            return Math.max(0, Math.min(THEMES.length - 1, i));
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    /** 换主题只能重建界面：颜色分散在几十个已创建的 View 背景里，逐个刷不如重来。 */
+    private void pickTheme() {
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("主题色")
+                .setSingleChoiceItems(THEME_NAMES, themeIndex(),
+                        new android.content.DialogInterface.OnClickListener() {
+                            @Override public void onClick(android.content.DialogInterface d, int which) {
+                                Store.setStr(K_THEME, String.valueOf(which));
+                                d.dismiss();
+                                recreate();
+                            }
+                        })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    /** 设置页的「主题色」行：左边一个当前主色的圆点。 */
+    private View themeRow() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(13), 0, dp(13));
+        row.setClickable(true);
+        row.setBackground(touchable());
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { pickTheme(); }
+        });
+
+        View dot = new View(this);
+        GradientDrawable dg = new GradientDrawable();
+        dg.setShape(GradientDrawable.OVAL);
+        dg.setColor(ACCENT);
+        dot.setBackground(dg);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(18), dp(18));
+        dlp.rightMargin = dp(12);
+        row.addView(dot, dlp);
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+
+        TextView t = new TextView(this);
+        t.setText("主题色");
+        t.setTextColor(TEXT);
+        t.setTextSize(15);
+        col.addView(t);
+
+        TextView v = new TextView(this);
+        v.setText(THEME_NAMES[themeIndex()] + " · 点按更换");
+        v.setTextColor(FAINT);
+        v.setTextSize(11);
+        v.setPadding(0, dp(3), 0, 0);
+        col.addView(v);
+
+        row.addView(col, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView chev = new TextView(this);
+        chev.setText("\u203A");
+        chev.setTextColor(FAINT);
+        chev.setTextSize(20);
+        chev.setPadding(dp(8), 0, 0, 0);
+        row.addView(chev);
+        return row;
     }
 
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
