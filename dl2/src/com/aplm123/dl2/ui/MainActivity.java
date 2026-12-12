@@ -42,35 +42,50 @@ public final class MainActivity extends Activity {
 
     // ─────────── 设计 token ───────────
     // ── Material 3 · dark 角色映射（品牌红作为 primary，取 tonal 80/20）
-    private static final int BG_TOP      = 0xff141218;   // surface
-    private static final int BG_BOTTOM   = 0xff141218;   // surface（M3 不做渐变底）
-    private static final int CARD_TOP    = 0xff211f26;   // surfaceContainer
-    private static final int CARD_BOTTOM = 0xff2b2930;   // surfaceContainerHigh
-    private static final int CARD_STROKE = 0x00000000;   // M3 filled card 无描边
-    private static final int TEXT        = 0xffe6e0e9;   // onSurface
-    private static final int DIM         = 0xffcac4d0;   // onSurfaceVariant
-    private static final int FAINT       = 0xff938f99;   // outline
-    // 主色不写死：onCreate 里由 applyTheme() 按用户选的色板赋值，
-    // 之后所有引用（开关、页签、导航选中、按钮）自动跟着走。
-    private int ACCENT      = 0xffffb3b8;   // primary（tonal 80）
-    private int ON_ACCENT   = 0xff69001a;   // onPrimary（tonal 20）
-    private int ACCENT_CTR  = 0xff93002a;   // primaryContainer（tonal 30）
-    private int ON_ACC_CTR  = 0xffffd9dc;   // onPrimaryContainer（tonal 90）
+    // ── 下面这一组都随明暗切换在 applyTheme() 里成对赋值 ──
+    private int BG_TOP      = 0xff141218;   // surface
+    private int BG_BOTTOM   = 0xff141218;
+    private int CARD_TOP    = 0xff211f26;   // surfaceContainer
+    private int CARD_BOTTOM = 0xff2b2930;   // surfaceContainerHigh
+    private int CARD_STROKE = 0x00000000;   // M3 filled card 无描边
+    private int TEXT        = 0xffe6e0e9;   // onSurface
+    private int DIM         = 0xffcac4d0;   // onSurfaceVariant
+    private int FAINT       = 0xff938f99;   // outline
+    private int LINE        = 0xff49454f;   // outlineVariant
+    private int TRACK_OFF   = 0xff49454f;   // 开关轨道（关）
+    private int THUMB_OFF   = 0xffcac4d0;   // 开关滑块（关）
+    private int BAD         = 0xffffb4ab;   // error
+    private int NAV_BG      = 0xff1f1f26;   // 悬浮底栏
+    // 主色：applyTheme 里按「明暗 + 色板」取值，开关/导航/按钮都引用它们
+    private int ACCENT      = 0xffffb3b8;
+    private int ON_ACCENT   = 0xff69001a;
+    private int ACCENT_CTR  = 0xff93002a;
+    private int ON_ACC_CTR  = 0xffffd9dc;
+    private int LOG_BG      = 0xff0b0c10;   // 日志框
+    private int LOG_FG      = 0xffc9d1d9;
+
+    /** 当前是不是深色。applyTheme 里定下来，供系统栏图标反色用。 */
+    private boolean dark = true;
+
     private static final int CYAN        = 0xff25f4ee;
     private static final int GREEN       = 0xff3ddc84;
-    private static final int BAD         = 0xffffb4ab;   // error（tonal 80）
-    private static final int TRACK_OFF   = 0xff49454f;   // surfaceVariant
-    private static final int THUMB_OFF   = 0xffcac4d0;
-    private static final int LINE        = 0xff49454f;   // outline（M3 用实色而非半透明白）
 
     /** M3 深色色板：primary / onPrimary / primaryContainer / onPrimaryContainer。 */
     private static final int[][] THEMES = {
-            { 0xffffb3b8, 0xff69001a, 0xff93002a, 0xffffd9dc },   // 玫瑰
-            { 0xffa8c7fa, 0xff00325b, 0xff0842a0, 0xffd3e3fd },   // 蓝
-            { 0xffb1d18a, 0xff0e2a00, 0xff354e16, 0xffcdeba4 },   // 绿
-            { 0xffd0bcff, 0xff381e72, 0xff4f378b, 0xffeaddff },   // 紫
-            { 0xffffb68a, 0xff552100, 0xff783200, 0xffffdcc6 },   // 橙
+            //                                  ── 深色（tonal 80/20/30/90）──    ── 浅色（tonal 40/100/90/10）──
+            { 0xffffb3b8, 0xff69001a, 0xff93002a, 0xffffd9dc,  0xff984061, 0xffffffff, 0xffffd9e2, 0xff3e001d }, // 玫瑰
+            { 0xffa8c7fa, 0xff00325b, 0xff0842a0, 0xffd3e3fd,  0xff415f91, 0xffffffff, 0xffd6e3ff, 0xff001b3e }, // 蓝
+            { 0xffb1d18a, 0xff0e2a00, 0xff354e16, 0xffcdeba4,  0xff4c662b, 0xffffffff, 0xffcdeba4, 0xff111f00 }, // 绿
+            { 0xffd0bcff, 0xff381e72, 0xff4f378b, 0xffeaddff,  0xff6750a4, 0xffffffff, 0xffeaddff, 0xff21005d }, // 紫
+            { 0xffffb68a, 0xff552100, 0xff783200, 0xffffdcc6,  0xff8b5000, 0xffffffff, 0xffffdcc6, 0xff2d1600 }, // 橙
     };
+
+    /** 显示模式：跟随系统 / 浅色 / 深色。跟随系统时白天浅、晚上深（系统夜间模式按时段切）。 */
+    private static final String K_NIGHT = "ui_night";
+    private static final String[] NIGHT_NAMES = { "跟随系统", "按时间", "浅色", "深色" };
+    private static final String[] NIGHT_VALS  = { "system", "auto", "light", "dark" };
+    /** 「按时间」的深色时段：晚 6 点到早 6 点。 */
+    private static final int NIGHT_FROM = 18, NIGHT_TO = 6;
     private static final String[] THEME_NAMES = { "玫瑰", "蓝", "绿", "紫", "橙" };
     private static final String K_THEME = "ui_theme";
 
@@ -121,10 +136,15 @@ public final class MainActivity extends Activity {
 
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(BG_BOTTOM);
-        getWindow().getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        int uiFlags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+        if (!dark) {
+            // 浅色底上系统图标必须是深色，否则白字看不见
+            uiFlags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+                    | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        }
+        getWindow().getDecorView().setSystemUiVisibility(uiFlags);
 
         // 竖着分两段：可滚的内容区 + 固定在底部的导航栏。
         // 导航放下面是因为「设置」类 App 的操作都在下半屏，手指够得着；
@@ -224,8 +244,8 @@ public final class MainActivity extends Activity {
         ilp.rightMargin = dp(14);
         GradientDrawable ib = new GradientDrawable();
         ib.setCornerRadius(dp(16));
-        ib.setColor(0xff1d2230);
-        ib.setStroke(1, 0x2Affffff);
+        ib.setColor(withAlpha(TEXT, dark ? 0x12 : 0x0c));
+        ib.setStroke(1, withAlpha(TEXT, 0x22));
         iconBox.setBackground(ib);
         try {
             ImageView iv = new ImageView(this);
@@ -280,7 +300,7 @@ public final class MainActivity extends Activity {
         } catch (Throwable ignored) { }
         TextView t = new TextView(this);
         t.setText("v" + ver);
-        t.setTextColor(0xffff8aa3);
+        t.setTextColor(dark ? 0xffff8aa3 : 0xffc2185b);
         t.setTextSize(11);
         t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setGravity(Gravity.CENTER);
@@ -332,8 +352,8 @@ public final class MainActivity extends Activity {
 
         GradientDrawable g = new GradientDrawable();
         g.setCornerRadius(dp(26));
-        g.setColor(0xff1f1f26);              // surfaceContainer：比页面底色亮一档
-        g.setStroke(1, 0x24ffffff);          // 高光边，浮起来才看得出边界
+        g.setColor(NAV_BG);                  // 悬浮栏比页面底色亮一档
+        g.setStroke(1, withAlpha(TEXT, dark ? 0x18 : 0x10));   // 浮起来才看得出边界
         bar.setBackground(g);
         bar.setElevation(dp(12));
 
@@ -506,7 +526,7 @@ public final class MainActivity extends Activity {
         logView = new TextView(this);
         logView.setTextSize(9);
         logView.setTypeface(Typeface.MONOSPACE);
-        logView.setTextColor(0xffc9d1d9);
+        logView.setTextColor(LOG_FG);
         logView.setTextIsSelectable(true);
         logView.setLineSpacing(dp(1), 1f);
         logView.setPadding(dp(10), dp(10), dp(10), dp(10));
@@ -517,13 +537,13 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(420)));
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(12));
-        bg.setColor(0x33000000);
+        bg.setColor(LOG_BG);
         sv.setBackground(bg);
         sv.addView(logView);
         card.addView(sv);
 
         card.addView(divider());
-        card.addView(factRow("路径", "/data/data/<宿主>/files/aplm-dl2.log"));
+        card.addView(factRow("路径", "本 App 私有目录 files/aplm-dl2.log（宿主实时写入）"));
         target.addView(card);
 
         refreshLog();
@@ -541,6 +561,11 @@ public final class MainActivity extends Activity {
         setPage.addView(group("外观"));
         LinearLayout look = card();
         look.addView(themeRow());
+        look.addView(divider(0));
+        look.addView(actionRow("显示模式", NIGHT_NAMES[nightIndex()] + " · 点按切换",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { pickNight(); }
+                }));
         setPage.addView(look);
 
         setPage.addView(group("维护"));
@@ -767,13 +792,53 @@ public final class MainActivity extends Activity {
 
     // ─────────── 主题 ───────────
 
-    /** 把选中的色板写进四个主色字段；必须在建视图之前调用。 */
+    /** 把明暗 + 色板写进 token；必须在建视图之前调用。 */
     private void applyTheme() {
+        dark = isDarkNow();
         int[] t = THEMES[themeIndex()];
-        ACCENT = t[0];
-        ON_ACCENT = t[1];
-        ACCENT_CTR = t[2];
-        ON_ACC_CTR = t[3];
+        ACCENT = dark ? t[0] : t[4];
+        ON_ACCENT = dark ? t[1] : t[5];
+        ACCENT_CTR = dark ? t[2] : t[6];
+        ON_ACC_CTR = dark ? t[3] : t[7];
+
+        if (dark) {
+            BG_TOP = 0xff141218; BG_BOTTOM = 0xff141218;
+            CARD_TOP = 0xff211f26; CARD_BOTTOM = 0xff2b2930;
+            TEXT = 0xffe6e0e9; DIM = 0xffcac4d0; FAINT = 0xff938f99;
+            LINE = 0xff49454f; BAD = 0xffffb4ab;
+            TRACK_OFF = 0xff49454f; THUMB_OFF = 0xffcac4d0;
+            NAV_BG = 0xff1f1f26; LOG_BG = 0xff0b0c10; LOG_FG = 0xffc9d1d9;
+        } else {
+            BG_TOP = 0xfff7f7fa; BG_BOTTOM = 0xfff7f7fa;
+            CARD_TOP = 0xffffffff; CARD_BOTTOM = 0xfff2f2f7;
+            TEXT = 0xff1a1a1e; DIM = 0xff5a5a63; FAINT = 0xff8a8a94;
+            LINE = 0xffe3e3ea; BAD = 0xffb3261e;
+            TRACK_OFF = 0xffdcdce4; THUMB_OFF = 0xff8a8a94;
+            NAV_BG = 0xffffffff; LOG_BG = 0xfff4f4f8; LOG_FG = 0xff1d1b20;
+        }
+    }
+
+    private boolean isDarkNow() {
+        String m = Store.getStr(K_NIGHT, "system");
+        if ("light".equals(m)) return false;
+        if ("dark".equals(m)) return true;
+        if ("auto".equals(m)) {
+            int h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
+            return h >= NIGHT_FROM || h < NIGHT_TO;
+        }
+        try {
+            int ui = getResources().getConfiguration().uiMode
+                    & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+            return ui == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
+    private int nightIndex() {
+        String m = Store.getStr(K_NIGHT, "system");
+        for (int i = 0; i < NIGHT_VALS.length; i++) if (NIGHT_VALS[i].equals(m)) return i;
+        return 0;
     }
 
     private int themeIndex() {
@@ -793,6 +858,21 @@ public final class MainActivity extends Activity {
                         new android.content.DialogInterface.OnClickListener() {
                             @Override public void onClick(android.content.DialogInterface d, int which) {
                                 Store.setStr(K_THEME, String.valueOf(which));
+                                d.dismiss();
+                                recreate();
+                            }
+                        })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void pickNight() {
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("显示模式")
+                .setSingleChoiceItems(NIGHT_NAMES, nightIndex(),
+                        new android.content.DialogInterface.OnClickListener() {
+                            @Override public void onClick(android.content.DialogInterface d, int which) {
+                                Store.setStr(K_NIGHT, NIGHT_VALS[which]);
                                 d.dismiss();
                                 recreate();
                             }
@@ -862,7 +942,7 @@ public final class MainActivity extends Activity {
         t.setPadding(dp(14), dp(8), dp(14), dp(8));
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(18));
-        bg.setColor(0xff2b2930);
+        bg.setColor(CARD_BOTTOM);
         t.setBackground(bg);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1013,7 +1093,7 @@ public final class MainActivity extends Activity {
         bg.setColor(0x1Afe2c55);
         bg.setStroke(1, 0x55fe2c55);
         regionBadge.setBackground(bg);
-        regionBadge.setTextColor(0xffff8aa3);
+        regionBadge.setTextColor(dark ? 0xffff8aa3 : 0xffc2185b);
         row.addView(regionBadge, blp);
 
         LinearLayout col = new LinearLayout(this);
@@ -1083,16 +1163,16 @@ public final class MainActivity extends Activity {
             sheet.setPadding(p, dp(12), p, dp(16));
             GradientDrawable sg = new GradientDrawable(
                     GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[]{ 0xff1e2433, 0xff16121a });
+                    new int[]{ CARD_BOTTOM, BG_TOP });
             sg.setCornerRadii(new float[]{
                     dp(24), dp(24), dp(24), dp(24), 0, 0, 0, 0 });
-            sg.setStroke(1, 0x2Affffff);
+            sg.setStroke(1, withAlpha(TEXT, 0x28));
             sheet.setBackground(sg);
 
             View grip = new View(this);
             GradientDrawable gg = new GradientDrawable();
             gg.setCornerRadius(dp(100));
-            gg.setColor(0xff3a4150);
+            gg.setColor(FAINT);
             grip.setBackground(gg);
             LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(dp(38), dp(4));
             glp.gravity = Gravity.CENTER_HORIZONTAL;
@@ -1160,16 +1240,16 @@ public final class MainActivity extends Activity {
         c.setPadding(dp(12), dp(10), dp(12), dp(10));
         GradientDrawable g = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                cur ? new int[]{ 0xff3a1c28, 0xff2a1620 }
-                    : new int[]{ 0xff232937, 0xff1b1822 });
+                cur ? new int[]{ withAlpha(ACCENT, 0x38), withAlpha(ACCENT, 0x1c) }
+                    : new int[]{ CARD_BOTTOM, CARD_TOP });
         g.setCornerRadius(dp(14));
-        g.setStroke(1, cur ? 0x88fe2c55 : 0x1affffff);
+        g.setStroke(1, cur ? withAlpha(ACCENT, 0xaa) : withAlpha(TEXT, 0x1c));
         c.setBackground(g);
         c.setClickable(true);
 
         TextView t1 = new TextView(this);
         t1.setText(label);
-        t1.setTextColor(cur ? 0xffff8aa3 : TEXT);
+        t1.setTextColor(cur ? ACCENT : TEXT);
         t1.setTextSize(13);
         t1.setTypeface(Typeface.DEFAULT_BOLD);
         t1.setSingleLine(true);
@@ -1246,7 +1326,7 @@ public final class MainActivity extends Activity {
         TextView scope = new TextView(this);
         scope.setText("适配 " + Compat.supportedList(HOST_A) + "（TikTok） / "
                 + Compat.supportedList(HOST_X) + "（X）");
-        scope.setTextColor(0xff4b5361);
+        scope.setTextColor(FAINT);
         scope.setTextSize(9.5f);
         scope.setPadding(dp(2), dp(7), 0, 0);
         box.addView(scope);
@@ -1266,14 +1346,14 @@ public final class MainActivity extends Activity {
 
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(100));
-        bg.setColor(0x0dffffff);
+        bg.setColor(withAlpha(TEXT, dark ? 0x0f : 0x08));
         bg.setStroke(1, LINE);
         pill.setBackground(bg);
 
         View dot = new View(this);
         GradientDrawable dg = new GradientDrawable();
         dg.setShape(GradientDrawable.OVAL);
-        dg.setColor(!installed ? 0xff3a4150 : (ok ? GREEN : BAD));
+        dg.setColor(!installed ? FAINT : (ok ? GREEN : BAD));
         dot.setBackground(dg);
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(6), dp(6));
         dlp.rightMargin = dp(7);
@@ -1305,7 +1385,7 @@ public final class MainActivity extends Activity {
 
         TextView foot = new TextView(this);
         foot.setText("墨存 · 仅自用 · 不联网");
-        foot.setTextColor(0xff3d4453);
+        foot.setTextColor(FAINT);
         foot.setTextSize(10);
         foot.setGravity(Gravity.CENTER);
         foot.setPadding(0, dp(16), 0, 0);
@@ -1334,7 +1414,7 @@ public final class MainActivity extends Activity {
             headerChip.setTextColor(FAINT);
             GradientDrawable eg = new GradientDrawable();
             eg.setCornerRadius(dp(100));
-            eg.setColor(0x14202836);
+            eg.setColor(withAlpha(ACCENT, 0x14));
             headerChip.setBackground(eg);
             return;
         }
@@ -1342,8 +1422,8 @@ public final class MainActivity extends Activity {
         headerChip.setTextColor(on > 0 ? CYAN : FAINT);
         GradientDrawable g = new GradientDrawable();
         g.setCornerRadius(dp(100));
-        g.setColor(on > 0 ? 0x1A25f4ee : 0x14202836);
-        g.setStroke(1, on > 0 ? 0x4425f4ee : 0x22ffffff);
+        g.setColor(on > 0 ? withAlpha(GREEN, 0x1a) : withAlpha(ACCENT, 0x14));
+        g.setStroke(1, on > 0 ? withAlpha(GREEN, 0x44) : withAlpha(TEXT, 0x22));
         headerChip.setBackground(g);
     }
 
@@ -1406,7 +1486,17 @@ public final class MainActivity extends Activity {
         return v;
     }
 
+    /** 浅色底上把强调色压深一档，否则淡粉/淡青在白色卡片上对比不够。 */
+    private int ramp(int c) {
+        if (dark) return c;
+        int r = (int) (((c >> 16) & 0xff) * 0.68f);
+        int g = (int) (((c >> 8) & 0xff) * 0.68f);
+        int b = (int) ((c & 0xff) * 0.68f);
+        return 0xff000000 | (r << 16) | (g << 8) | b;
+    }
+
     private View iconBlock(String glyph, int color) {
+        color = ramp(color);
         TextView v = new TextView(this);
         v.setText(glyph);
         v.setTextSize(14);
@@ -1473,7 +1563,7 @@ public final class MainActivity extends Activity {
         android.graphics.drawable.StateListDrawable s = new android.graphics.drawable.StateListDrawable();
         GradientDrawable pressed = new GradientDrawable();
         pressed.setCornerRadius(dp(10));
-        pressed.setColor(0x14ffffff);
+        pressed.setColor(withAlpha(TEXT, dark ? 0x16 : 0x0c));
         s.addState(new int[]{ android.R.attr.state_pressed }, pressed);
         s.addState(new int[]{}, g);
         return s;
@@ -1521,7 +1611,7 @@ public final class MainActivity extends Activity {
         GradientDrawable g = new GradientDrawable();
         g.setCornerRadius(dp(100));
         g.setColor(on ? ACCENT : TRACK_OFF);
-        if (!on) g.setStroke(1, 0x33ffffff);
+        if (!on) g.setStroke(1, withAlpha(TEXT, 0x33));
         track.setBackground(g);
 
         GradientDrawable tg = new GradientDrawable();
@@ -1548,7 +1638,7 @@ public final class MainActivity extends Activity {
         b.setPadding(dp(18), dp(12), dp(18), dp(12));
         GradientDrawable g = new GradientDrawable();
         g.setCornerRadius(dp(24));
-        g.setColor(primary ? ACCENT : 0x1fffb3b8);
+        g.setColor(primary ? ACCENT : withAlpha(ACCENT, 0x1f));
         b.setBackground(g);
         b.setClickable(true);
         return b;
