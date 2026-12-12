@@ -231,6 +231,8 @@ jobs:
             echo "  （Gradle sourceSets 没声明 assets），现已打进包，并加了发布前门禁校验"
             echo "- **修复**：菜单里的「下载视频」点了不出圆圈 —— 接管点从入口方法下沉到网络层"
             echo "  （`com.x.network.x#a` / `com.x.media.download.d#c`），只要 X 真的要下 mp4 就被接管"
+            echo "- **界面**：导航栏移到底部（TikTok / X / 日志 / 设置），内容区独立滚动"
+            echo "- **新增设置页**：日志查看与清空、复制诊断信息、检查更新、项目主页、免责声明"
             echo "- **界面**：功能开关改竖向列表（图标 + 标题 + 说明 + 开关，整行可点）"
             echo "- **界面**：页签改 Material 3 segmented，按钮统一 48dp 高"
             echo "- **日志**：由宿主写入 App 私有目录，看日志不需要 root，也不再申请存储权限"

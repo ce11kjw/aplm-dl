@@ -73,11 +73,14 @@ public final class MainActivity extends Activity {
     /** 装了哪一族宿主，决定下面显示哪些区块。只装 X 的人不该看到 TikTok 的开关。 */
     private boolean hasTt, hasX;
 
-    /** 两个宿主都装时分成两页：ttPage / xPage；只装一个时直接挂那一页。 */
-    private LinearLayout ttPage, xPage, logPage;
+    /** 四个页面：TikTok / X / 日志 / 设置。 */
+    private LinearLayout ttPage, xPage, logPage, setPage;
     /** 构建目标容器：下面各 build* 方法都往这里加（避免每个方法都传容器）。 */
     private LinearLayout target;
-    private TextView segTt, segX, segLog;
+    /** 底部导航：一张表管四个 tab 的页面和导航格。 */
+    private final List<Tab> tabs = new ArrayList<>();
+    private Tab logTab;
+    private ScrollView scroll;
     private TextView logView;
     /** 日志页当前显示哪个宿主的日志（包名）。 */
     private String logPkg;
@@ -103,23 +106,28 @@ public final class MainActivity extends Activity {
         detectHosts();
 
         getWindow().setStatusBarColor(Color.TRANSPARENT);
-        getWindow().setNavigationBarColor(BG_BOTTOM);
+        getWindow().setNavigationBarColor(0xff1b1b1f);   // 与底部导航同色，避免留一条色差带
         getWindow().getDecorView().setSystemUiVisibility(
                 View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                         | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                         | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
 
-        ScrollView scroll = new ScrollView(this);
+        // 竖着分两段：可滚的内容区 + 固定在底部的导航栏。
+        // 导航放下面是因为「设置」类 App 的操作都在下半屏，手指够得着；
+        // 顶部只留标题，不再放页签。
+        LinearLayout outer = new LinearLayout(this);
+        outer.setOrientation(LinearLayout.VERTICAL);
+        outer.setBackgroundColor(BG_TOP);
+
+        scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        scroll.setBackground(new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM, new int[]{ BG_TOP, BG_BOTTOM }));
 
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         int px = dp(18);
-        root.setPadding(px, statusBarHeight() + dp(14), px, navBarHeight() + dp(22));
+        root.setPadding(px, statusBarHeight() + dp(14), px, dp(20));
         scroll.addView(root, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -129,21 +137,23 @@ public final class MainActivity extends Activity {
         ttPage = page();
         xPage = page();
         logPage = page();
+        setPage = page();
         if (hasTt) fillTt();
         if (hasX)  fillX();
         fillLog();
+        fillSettings();
 
-        if (hasTt || hasX) {
-            root.addView(segmented());      // 宿主页签（只列已装的）+ 日志
-            root.addView(ttPage);
-            root.addView(xPage);
-            root.addView(logPage);
-            showPage(hasTt ? 0 : 1);
-        } else {
-            root.addView(emptyCard());
-            root.addView(logPage);
-            showPage(2);
-        }
+        if (!hasTt && !hasX) root.addView(emptyCard());
+        if (hasTt) tabs.add(new Tab(ttPage, "TikTok", I_PLAY));
+        if (hasX)  tabs.add(new Tab(xPage, "X", I_X));
+        logTab = new Tab(logPage, "日志", I_LOG);
+        tabs.add(logTab);
+        tabs.add(new Tab(setPage, "设置", I_SET));
+        for (Tab t : tabs) root.addView(t.page);
+
+        outer.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        outer.addView(bottomNav());
 
         com.aplm123.dl2.core.LogBridge.installApp(getApplicationContext(),
                 new com.aplm123.dl2.core.LogBridge.Sink() {
@@ -160,9 +170,10 @@ public final class MainActivity extends Activity {
                     }
                 });
 
-        setContentView(scroll);
+        setContentView(outer);
         updateHeader();
         updateRegion();
+        showPage(0);
     }
 
     @Override protected void onResume() {
@@ -267,85 +278,148 @@ public final class MainActivity extends Activity {
         return l;
     }
 
-    /** 页签：M3 segmented button —— 一条轨道，各格等分，选中格用容器色填充。 */
-    private View segmented() {
-        LinearLayout track = new LinearLayout(this);
-        track.setOrientation(LinearLayout.HORIZONTAL);
-        int pad = dp(4);
-        track.setPadding(pad, pad, pad, pad);
-        GradientDrawable tb = new GradientDrawable();
-        tb.setCornerRadius(dp(24));
-        tb.setColor(0xff2b2930);                        // surfaceContainerHigh
-        track.setBackground(tb);
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tlp.bottomMargin = dp(14);
-        track.setLayoutParams(tlp);
+    // ─────────── 底部导航 ───────────
 
-        if (hasTt) {
-            segTt = pill("TikTok");
-            track.addView(segTt, new LinearLayout.LayoutParams(0,
+    private static final int I_PLAY = 0, I_X = 1, I_LOG = 2, I_SET = 3;
+
+    /** 一个 tab = 一页内容 + 一格导航。 */
+    private final class Tab {
+        final View page;
+        final String label;
+        final int icon;
+        View nav;
+        NavIcon navIcon;
+        TextView navLabel;
+
+        Tab(View page, String label, int icon) {
+            this.page = page;
+            this.label = label;
+            this.icon = icon;
+        }
+    }
+
+    /** 固定底部导航：内容区滚动，导航不跟着滚。 */
+    private View bottomNav() {
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setBackgroundColor(0xff1b1b1f);
+
+        View line = new View(this);
+        line.setBackgroundColor(0x1FFFFFFF);
+        wrap.addView(line, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Math.round(d * 0.5f))));
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        // 底部留出系统手势条的高度，否则最后一个 tab 会被导航条压住
+        bar.setPadding(dp(4), dp(4), dp(4), dp(4) + navBarHeight());
+
+        for (int i = 0; i < tabs.size(); i++) {
+            final int idx = i;
+            Tab t = tabs.get(i);
+
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setGravity(Gravity.CENTER);
+            item.setPadding(0, dp(7), 0, dp(7));
+            item.setClickable(true);
+            item.setBackground(touchable());
+
+            NavIcon ic = new NavIcon(this, t.icon);
+            item.addView(ic, new LinearLayout.LayoutParams(dp(23), dp(23)));
+
+            TextView lb = new TextView(this);
+            lb.setText(t.label);
+            lb.setTextSize(10);
+            lb.setGravity(Gravity.CENTER);
+            lb.setPadding(0, dp(3), 0, 0);
+            item.addView(lb);
+
+            t.nav = item;
+            t.navIcon = ic;
+            t.navLabel = lb;
+
+            item.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { showPage(idx); }
+            });
+            bar.addView(item, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            segTt.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { showPage(0); }
-            });
         }
-        if (hasX) {
-            segX = pill("X");
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            lp.leftMargin = dp(4);
-            track.addView(segX, lp);
-            segX.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { showPage(1); }
-            });
-        }
-        segLog = pill("日志");
-        LinearLayout.LayoutParams lp3 = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        lp3.leftMargin = dp(4);
-        track.addView(segLog, lp3);
-        segLog.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { showPage(2); refreshLog(); }
-        });
-        return track;
+        wrap.addView(bar);
+        return wrap;
     }
 
-    private TextView pill(String label) {
-        TextView t = new TextView(this);
-        t.setText(label);
-        t.setTextSize(13);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setGravity(Gravity.CENTER);
-        t.setMinHeight(dp(40));
-        t.setPadding(0, dp(8), 0, dp(8));
-        t.setClickable(true);
-        return t;
-    }
-
-    /** 0=TikTok 1=X 2=日志 */
     private void showPage(int which) {
-        setVis(ttPage, which == 0);
-        setVis(xPage, which == 1);
-        setVis(logPage, which == 2);
-        paintPill(segTt, which == 0);
-        paintPill(segX, which == 1);
-        paintPill(segLog, which == 2);
+        if (which < 0 || which >= tabs.size()) return;
+        for (int i = 0; i < tabs.size(); i++) {
+            Tab t = tabs.get(i);
+            boolean on = i == which;
+            t.page.setVisibility(on ? View.VISIBLE : View.GONE);
+            if (t.navIcon != null) t.navIcon.setColor(on ? ACCENT : FAINT);
+            if (t.navLabel != null) {
+                t.navLabel.setTextColor(on ? ACCENT : FAINT);
+                t.navLabel.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            }
+        }
+        scroll.scrollTo(0, 0);
+        if (tabs.get(which).page == logPage) refreshLog();
     }
 
     private void setVis(View v, boolean on) {
         if (v != null) v.setVisibility(on ? View.VISIBLE : View.GONE);
     }
 
-    private void paintPill(TextView t, boolean on) {
-        if (t == null) return;
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(20));
-        bg.setColor(on ? ACCENT_CTR : 0x00000000);
-        t.setBackground(bg);
-        t.setTextColor(on ? ON_ACC_CTR : DIM);
-        t.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-        t.setTextSize(13);
+    /** 导航图标：不引 res，Canvas 直绘，随选中态换色。 */
+    private final class NavIcon extends View {
+        private final int kind;
+        private int color = FAINT;
+        private final android.graphics.Paint p =
+                new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+
+        NavIcon(android.content.Context c, int kind) { super(c); this.kind = kind; }
+
+        void setColor(int c) { color = c; invalidate(); }
+
+        @Override protected void onDraw(android.graphics.Canvas c) {
+            int w = getWidth(), h = getHeight();
+            float cx = w / 2f, cy = h / 2f;
+            float s = Math.min(w, h) * 0.30f;
+
+            p.setStyle(android.graphics.Paint.Style.STROKE);
+            p.setStrokeWidth(Math.max(2f, d * 1.6f));
+            p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            p.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+            p.setColor(color);
+
+            switch (kind) {
+                case I_PLAY:
+                    c.drawRoundRect(new android.graphics.RectF(
+                            cx - s, cy - s * 0.82f, cx + s, cy + s * 0.82f), dp(4), dp(4), p);
+                    android.graphics.Path tri = new android.graphics.Path();
+                    tri.moveTo(cx - s * 0.30f, cy - s * 0.42f);
+                    tri.lineTo(cx + s * 0.44f, cy);
+                    tri.lineTo(cx - s * 0.30f, cy + s * 0.42f);
+                    tri.close();
+                    c.drawPath(tri, p);
+                    break;
+                case I_X:
+                    c.drawLine(cx - s, cy - s, cx + s, cy + s, p);
+                    c.drawLine(cx + s, cy - s, cx - s, cy + s, p);
+                    break;
+                case I_LOG:
+                    c.drawLine(cx - s, cy - s, cx + s, cy - s, p);
+                    c.drawLine(cx - s, cy, cx + s * 0.45f, cy, p);
+                    c.drawLine(cx - s, cy + s, cx + s * 0.72f, cy + s, p);
+                    break;
+                default:
+                    c.drawLine(cx - s, cy - s * 0.55f, cx + s, cy - s * 0.55f, p);
+                    c.drawLine(cx - s, cy + s * 0.55f, cx + s, cy + s * 0.55f, p);
+                    c.drawCircle(cx + s * 0.34f, cy - s * 0.55f, s * 0.30f, p);
+                    c.drawCircle(cx - s * 0.34f, cy + s * 0.55f, s * 0.30f, p);
+                    break;
+            }
+        }
     }
 
     private void fillTt() {
@@ -432,6 +506,239 @@ public final class MainActivity extends Activity {
 
         refreshLog();
     }
+
+    // ─────────── 设置页 ───────────
+
+    /**
+     * 设置页只放「App 自己的事」：日志、诊断、更新、关于。
+     * 功能开关留在 TikTok / X 页 —— 那里才有「开了会发生什么」的上下文。
+     */
+    private void fillSettings() {
+        target = setPage;
+
+        setPage.addView(group("维护"));
+
+        LinearLayout m = card();
+        m.addView(actionRow("打开日志", "查看宿主最近的运行记录", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (logTab != null) showPage(tabs.indexOf(logTab));
+            }
+        }));
+        m.addView(divider(0));
+        m.addView(actionRow("清空日志", "只删本机这份副本，不影响宿主", new View.OnClickListener() {
+            @Override public void onClick(View v) { clearLog(); }
+        }));
+        m.addView(divider(0));
+        m.addView(actionRow("复制诊断信息", "版本 / 宿主 / 日志通道状态", new View.OnClickListener() {
+            @Override public void onClick(View v) { copyDiag(); }
+        }));
+        setPage.addView(m);
+
+        setPage.addView(group("关于"));
+
+        LinearLayout a = card();
+        a.addView(actionRow("版本", versionName() + "  (" + versionCode() + ")", null));
+        a.addView(divider(0));
+        a.addView(actionRow("检查更新", "从 GitHub Releases 取最新版", new View.OnClickListener() {
+            @Override public void onClick(View v) { checkUpdate(); }
+        }));
+        a.addView(divider(0));
+        a.addView(actionRow("项目主页", "github.com/ce11kjw/aplm-dl", new View.OnClickListener() {
+            @Override public void onClick(View v) { openUrl("https://github.com/ce11kjw/aplm-dl"); }
+        }));
+        a.addView(divider(0));
+        a.addView(actionRow("免责声明", null, new View.OnClickListener() {
+            @Override public void onClick(View v) { showDisclaimer(); }
+        }));
+        setPage.addView(a);
+
+        LinearLayout note = card();
+        note.addView(caption("说明"));
+        TextView t = new TextView(this);
+        t.setText("本 App 只是模块的界面：真正的下载逻辑跑在 LSPosed 注入的宿主进程里。"
+                + "模块没启用时，这里能看能改，但 TikTok / X 不会有任何变化。");
+        t.setTextColor(DIM);
+        t.setTextSize(11.5f);
+        t.setLineSpacing(dp(3), 1f);
+        note.addView(t);
+        setPage.addView(note);
+    }
+
+    /** 分组标题（卡片外，左对齐，类似系统设置的 section header）。 */
+    private View group(String s) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextColor(FAINT);
+        t.setTextSize(11);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setLetterSpacing(0.06f);
+        t.setPadding(dp(4), dp(10), dp(4), dp(8));
+        return t;
+    }
+
+    /** 设置项：标题 + 说明 + 右箭头；l 为 null 时是只读行（版本号那种）。 */
+    private View actionRow(String label, String value, View.OnClickListener l) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(13), 0, dp(13));
+        if (l != null) {
+            row.setClickable(true);
+            row.setBackground(touchable());
+            row.setOnClickListener(l);
+        }
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+
+        TextView t = new TextView(this);
+        t.setText(label);
+        t.setTextColor(TEXT);
+        t.setTextSize(15);
+        col.addView(t);
+
+        if (value != null && value.length() > 0) {
+            TextView v = new TextView(this);
+            v.setText(value);
+            v.setTextColor(FAINT);
+            v.setTextSize(11);
+            v.setPadding(0, dp(3), 0, 0);
+            col.addView(v);
+        }
+        row.addView(col, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        if (l != null) {
+            TextView chev = new TextView(this);
+            chev.setText("\u203A");
+            chev.setTextColor(FAINT);
+            chev.setTextSize(20);
+            chev.setPadding(dp(8), 0, 0, 0);
+            row.addView(chev);
+        }
+        return row;
+    }
+
+    // ── 设置页的三个动作 ──
+
+    private void clearLog() {
+        try {
+            java.io.File f = new java.io.File(getFilesDir(), "aplm-dl2.log");
+            boolean ok = !f.exists() || f.delete();
+            if (ok && logView != null) logView.setText("日志已清空");
+            toast(ok ? "日志已清空" : "删除失败");
+        } catch (Throwable t) {
+            toast("删除失败：" + t.getMessage());
+        }
+    }
+
+    private void copyDiag() {
+        StringBuilder b = new StringBuilder();
+        b.append("墨存 ").append(versionName()).append(" (").append(versionCode()).append(")\n");
+        b.append("包名 ").append(getPackageName()).append('\n');
+        b.append("TikTok ").append(hostState(HOST_A)).append('\n');
+        b.append("X ").append(hostState(HOST_X)).append('\n');
+        b.append("日志 ").append(logSizeText()).append('\n');
+        b.append("日志通道 ").append(bridgeGot ? "广播有回信" : "本地副本");
+        try {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                    getSystemService(CLIPBOARD_SERVICE);
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("墨存诊断", b.toString()));
+            toast("诊断信息已复制");
+        } catch (Throwable t) {
+            toast("复制失败：" + t.getMessage());
+        }
+    }
+
+    private void checkUpdate() {
+        toast("正在检查…");
+        new Thread(new Runnable() {
+            @Override public void run() {
+                String latest = null;
+                java.net.HttpURLConnection c = null;
+                try {
+                    java.net.URL u = new java.net.URL(
+                            "https://api.github.com/repos/ce11kjw/aplm-dl/releases/latest");
+                    c = (java.net.HttpURLConnection) u.openConnection();
+                    c.setConnectTimeout(8000);
+                    c.setReadTimeout(8000);
+                    c.setRequestProperty("Accept", "application/vnd.github+json");
+                    if (c.getResponseCode() == 200) {
+                        java.io.InputStream in = c.getInputStream();
+                        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                        byte[] buf = new byte[4096];
+                        int n;
+                        while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+                        in.close();
+                        org.json.JSONObject o = new org.json.JSONObject(bo.toString("UTF-8"));
+                        String tag = o.optString("tag_name", null);
+                        if (tag != null) latest = tag.startsWith("dl2-v") ? tag.substring(5) : tag;
+                    }
+                } catch (Throwable ignored) {
+                } finally {
+                    if (c != null) c.disconnect();
+                }
+                final String v = latest;
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        if (v == null) { toast("检查失败，稍后再试"); return; }
+                        if (v.equals(versionName())) toast("已是最新版本 " + v);
+                        else toast("发现新版本 " + v + "，去项目主页下载");
+                    }
+                });
+            }
+        }, "upd").start();
+    }
+
+    private void openUrl(String url) {
+        try {
+            startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse(url)));
+        } catch (Throwable t) {
+            toast("没有可用的浏览器");
+        }
+    }
+
+    private void showDisclaimer() {
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("免责声明")
+                .setMessage("本工具仅用于备份自己有权访问的公开视频，不存储、不上传任何内容。"
+                        + "请遵守当地法律与平台条款，不要用于二次分发或商业用途。")
+                .setPositiveButton("知道了", null)
+                .show();
+    }
+
+    private String hostState(String pkg) {
+        String v = hostVersion(pkg);
+        return (v == null || v.length() == 0) ? "未安装" : "v" + v;
+    }
+
+    private String versionName() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Throwable t) { return "-"; }
+    }
+
+    private int versionCode() {
+        try {
+            PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+            return android.os.Build.VERSION.SDK_INT >= 28
+                    ? (int) pi.getLongVersionCode() : pi.versionCode;
+        } catch (Throwable t) { return 0; }
+    }
+
+    private String logSizeText() {
+        try {
+            java.io.File f = new java.io.File(getFilesDir(), "aplm-dl2.log");
+            if (!f.exists()) return "无";
+            long n = f.length();
+            if (n < 1024) return n + " B";
+            if (n < 1048576) return (n / 1024) + " KB";
+            return (n / 1048576) + " MB";
+        } catch (Throwable t) { return "?"; }
+    }
+
+    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
 
     private TextView chip(String label) {
         TextView t = new TextView(this);
@@ -974,12 +1281,15 @@ public final class MainActivity extends Activity {
         return t;
     }
 
-    private View divider() {
+    private View divider() { return divider(54); }
+
+    /** insetDp=0 用于设置页（没有图标列，线要通到边）。 */
+    private View divider(int insetDp) {
         View v = new View(this);
         v.setBackgroundColor(LINE);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 1);
-        lp.leftMargin = dp(54);
+        lp.leftMargin = dp(insetDp);
         v.setLayoutParams(lp);
         return v;
     }
