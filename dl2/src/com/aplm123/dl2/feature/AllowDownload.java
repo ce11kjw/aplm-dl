@@ -145,47 +145,64 @@ public final class AllowDownload implements Feature {
                 L.w(TAG, "AwemeACLShare 挂载失败", t);
             }
 
-            // ==== ★ 最后一道：0HnX.enable() ====
-            // 0HnX（key()=="save"，就是分享面板的「保存」）的 enable()：
+            // ==== ★ 最后一道：saveAction.enable() ====
+            // 分享面板「保存」项（key()=="save"）的 enable()：
             //   acl.getDownloadGeneral() 非空 && showType==2 && isSharedStoryVisible && !评论视频 才 true
             //   其它一律 false
             // ⇒ 把 getDownloadGeneral 置空后，创建这关过了，但 enable() 变成 false
             //   （日志已见 "0Hi4.LIZJ 加入 key=save"，但 UI 不画）。所以这里强制 true。
-            try {
-                Class<?> saveAction = XposedHelpers.findClass("X.0HnX", cl);
-                XposedBridge.hookAllMethods(saveAction, "enable", new XC_MethodHook() {
-                    @Override protected void afterHookedMethod(MethodHookParam p) {
-                        if (!Boolean.TRUE.equals(p.getResult())) { p.setResult(Boolean.TRUE); saveEnabled++; }
+            // ★ 类名每版重排：47.9.3 = X.0HnX，48.2.4 = X.0Qub（key() 返回 "save"、
+            //   enable() 里同样是 getDownloadGeneral().getShowType()!=2 那套判断）。
+            Class<?> saveAction = null;
+            String saveClsName = null;
+            for (String cn : new String[]{ "X.0Qub", "X.0HnX" }) {
+                try {
+                    Class<?> c = XposedHelpers.findClass(cn, cl);
+                    boolean hasEnable = false;
+                    for (java.lang.reflect.Method m : c.getDeclaredMethods()) {
+                        if ("enable".equals(m.getName()) && m.getParameterTypes().length == 0) {
+                            hasEnable = true;
+                            break;
+                        }
                     }
-                });
-                L.i(TAG, "0HnX.enable 已强制 true");
-            } catch (Throwable t) {
-                L.w(TAG, "0HnX 挂载失败", t);
+                    if (hasEnable) { saveAction = c; saveClsName = cn; break; }
+                } catch (Throwable ignored) { }
+            }
+            if (saveAction == null) {
+                L.w(TAG, "saveAction 没找到（0Qub / 0HnX 都不认识）");
+            } else {
+                try {
+                    XposedBridge.hookAllMethods(saveAction, "enable", new XC_MethodHook() {
+                        @Override protected void afterHookedMethod(MethodHookParam p) {
+                            if (!Boolean.TRUE.equals(p.getResult())) { p.setResult(Boolean.TRUE); saveEnabled++; }
+                        }
+                    });
+                    L.i(TAG, saveClsName + ".enable 已强制 true");
+                } catch (Throwable t) {
+                    L.w(TAG, "saveAction.enable 挂载失败", t);
+                }
             }
 
             // ==== 点击链路探针（轻量、常驻）====
             // 用来区分：面板没派发 → 没 LJI；派发了但不下载 → 有 LJI 没下载链。
-            try {
-                Class<?> saveAction = XposedHelpers.findClass("X.0HnX", cl);
-                XposedBridge.hookAllMethods(saveAction, "LJI", new XC_MethodHook() {
-                    @Override protected void beforeHookedMethod(MethodHookParam p) {
-                        L.i(TAG, "点击到达 0HnX.LJI");
-                    }
-                });
-                XposedBridge.hookAllMethods(saveAction, "LJIJJLI", new XC_MethodHook() {
-                    @Override protected void beforeHookedMethod(MethodHookParam p) {
-                        L.i(TAG, "进入 0HnX.LJIJJLI（开始下载流程）");
-                    }
-                });
-                Class<?> chain = XposedHelpers.findClass("X.1QZ7", cl);
-                XposedBridge.hookAllMethods(chain, "LIZIZ", new XC_MethodHook() {
-                    @Override protected void beforeHookedMethod(MethodHookParam p) {
-                        L.i(TAG, "原生下载链 1QZ7.LIZIZ 已启动");
-                    }
-                });
-                L.i(TAG, "点击探针已挂（LJI / LJIJJLI / 1QZ7）");
-            } catch (Throwable t) {
-                L.w(TAG, "点击探针挂载失败", t);
+            // 48.2.4 的下载链类名也换了（原 X.1QZ7 现在是 WebChromeClient），
+            // 找不到就只少一条日志，不影响功能。
+            final String scn = saveClsName == null ? "saveAction" : saveClsName;
+            if (saveAction != null) {
+                try {
+                    XposedBridge.hookAllMethods(saveAction, "LJI", new XC_MethodHook() {
+                        @Override protected void beforeHookedMethod(MethodHookParam p) {
+                            L.i(TAG, "点击到达 " + scn + ".LJI");
+                        }
+                    });
+                    XposedBridge.hookAllMethods(saveAction, "LJIJJLI", new XC_MethodHook() {
+                        @Override protected void beforeHookedMethod(MethodHookParam p) {
+                            L.i(TAG, "进入 " + scn + ".LJIJJLI（开始下载流程）");
+                        }
+                    });
+                } catch (Throwable t) {
+                    L.w(TAG, "点击探针挂载失败", t);
+                }
             }
 
             state = State.OK;

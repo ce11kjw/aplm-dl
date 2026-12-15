@@ -157,6 +157,8 @@ public final class TwDownload implements Feature {
         try { TwBall.install(cl); } catch (Throwable t) { L.w(TAG, "悬浮球没装上: " + t); }
         // 有些推文服务端不给下载权限，菜单里根本没「下载」项；用浮标补一个看得见的入口
         try { TwFab.touch(cl); } catch (Throwable t) { L.w(TAG, "浮标没装上: " + t); }
+        // 分享面板里补一行「保存视频」（列表里插一个 g 项，走 X 自己的保存分发）
+        try { TwShare.install(cl); } catch (Throwable t) { L.w(TAG, "分享面板没装上: " + t); }
 
         // ⓪-c 复制链接即下载：X 里没有「下载」项的推文，用户长按选「复制视频链接」，
         //      我们在这里接住 —— 从 x.com/<user>/status/<id> 抠出 id，走 syndication 取直链。
