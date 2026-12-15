@@ -352,31 +352,44 @@ public final class TwDownload implements Feature {
             L.w(TAG, "订阅判定没装上: " + t);
         }
 
-        // ⑥-b 真正的根：所有订阅判定最终都落到 h0#a(String...features)
-        //     a0#f() 只是 h0.a("feature/premium_basic", ...) 的一层包装，
-        //     hook 这里才不受「哪份实现」影响。
-        try {
-            Class<?> h0 = XposedHelpers.findClass("com.x.subscriptions.h0", cl);
-            XposedBridge.hookAllMethods(h0, "a", new XC_MethodHook() {
-                @Override protected void beforeHookedMethod(MethodHookParam p) {
-                    try {
-                        if (!Store.getBool(Store.K_TW_UNLOCK, true)) return;
-                        if (p.args.length != 1 || !(p.args[0] instanceof String[])) return;
-                        for (String k : (String[]) p.args[0]) {
-                            if (k == null) continue;
-                            if (k.contains("premium") || k.contains("twitter_blue")) {
-                                p.setResult(Boolean.TRUE);
-                                unlocked.incrementAndGet();
-                                return;
-                            }
-                        }
-                    } catch (Throwable ignored) { }
+        // ⑥-b 真正的根：a0#f() 只是 this.a.a("feature/premium_basic", ...) 的包装，
+        //      hook 这个 a(String[]) 才不受「哪份实现」影响。
+        //      ★ 12.51.0 起这个实现类从 h0 改名叫 i0（仍带 a(String[]) -> boolean），
+        //        所以两个都试，谁有这个方法就挂谁。
+        boolean subsHooked = false;
+        for (String cn : new String[]{ "com.x.subscriptions.i0", "com.x.subscriptions.h0" }) {
+            try {
+                Class<?> sc = XposedHelpers.findClass(cn, cl);
+                boolean has = false;
+                for (java.lang.reflect.Method m : sc.getDeclaredMethods()) {
+                    Class<?>[] pt = m.getParameterTypes();
+                    if ("a".equals(m.getName()) && pt.length == 1 && pt[0] == String[].class) {
+                        has = true;
+                        break;
+                    }
                 }
-            });
-            L.i(TAG, "订阅特性检查已接管 com.x.subscriptions.h0#a");
-        } catch (Throwable t) {
-            L.w(TAG, "h0 没装上: " + t);
+                if (!has) continue;
+                XposedBridge.hookAllMethods(sc, "a", new XC_MethodHook() {
+                    @Override protected void beforeHookedMethod(MethodHookParam p) {
+                        try {
+                            if (!Store.getBool(Store.K_TW_UNLOCK, true)) return;
+                            if (p.args.length != 1 || !(p.args[0] instanceof String[])) return;
+                            for (String k : (String[]) p.args[0]) {
+                                if (k == null) continue;
+                                if (k.contains("premium") || k.contains("twitter_blue")) {
+                                    p.setResult(Boolean.TRUE);
+                                    unlocked.incrementAndGet();
+                                    return;
+                                }
+                            }
+                        } catch (Throwable ignored) { }
+                    }
+                });
+                subsHooked = true;
+                L.i(TAG, "订阅特性检查已接管 " + cn + "#a");
+            } catch (Throwable ignored) { }
         }
+        if (!subsHooked) L.w(TAG, "订阅特性检查没装上（i0/h0 都不认识）");
 
         // ⑦ 关掉「带水印下载」这条分支：解锁付费后，X 会走
         //    if (switch("subscriptions_watermarked_video_download_enabled")) d.c(...)
@@ -401,53 +414,47 @@ public final class TwDownload implements Feature {
         }
 
         // ⑧ 让「下载视频」这一项真的出现在 X 的菜单里。
-        //    依据（反编译 12.50.0）：com.x.models.y4 是视频媒体，字段 j = isDownloadable，
-        //    由 com.x.models.w4#deserialize 在 new y4(...) 时写入服务端下发的值。
-        //    把它拉成 true，X 自己就会把菜单项建出来；点下去仍由我们在 k0#g 接管。
-        try {
-            final Class<?> ser = XposedHelpers.findClass("com.x.models.w4", cl);
-            XposedBridge.hookAllMethods(ser, "deserialize", new XC_MethodHook() {
-                @Override protected void afterHookedMethod(MethodHookParam p) {
-                    try {
-                        if (!Store.getBool(Store.K_TW_DOWNLOAD, true)) return;
-                        Object o = p.getResult();
-                        if (o == null) return;
-                        java.lang.reflect.Field f = o.getClass().getDeclaredField("j");
-                        Class<?> t = f.getType();
-                        if (t != boolean.class && t != Boolean.class) return;
-                        f.setAccessible(true);
-                        if (!f.getBoolean(o)) {
-                            f.setBoolean(o, true);
-                            forceDownloadable.incrementAndGet();
-                        }
-                    } catch (Throwable ignored) { }
+        //    反编译 12.50.0：视频模型 com.x.models.y4 的 isDownloadable 字段叫 j，
+        //      由 com.x.models.w4#deserialize 写入；
+        //    反编译 12.51.0：同一角色换成模型 com.x.models.x4（字段仍叫 j）+
+        //      序列化器 com.x.models.v4#deserialize。
+        //    两版的字段名没变，只是类名被 R8 重排，所以两个类名都试。
+        boolean visHooked = false;
+        for (String sn : new String[]{ "com.x.models.v4", "com.x.models.w4" }) {
+            try {
+                Class<?> ser = XposedHelpers.findClass(sn, cl);
+                boolean has = false;
+                for (java.lang.reflect.Method m : ser.getDeclaredMethods()) {
+                    if ("deserialize".equals(m.getName())) { has = true; break; }
                 }
-            });
-            L.i(TAG, "下载可见性已接管 com.x.models.w4 -> y4.j");
-        } catch (Throwable t) {
-            L.w(TAG, "下载可见性没装上: " + t);
+                if (!has) continue;
+                XposedBridge.hookAllMethods(ser, "deserialize", new XC_MethodHook() {
+                    @Override protected void afterHookedMethod(MethodHookParam p) {
+                        try {
+                            if (!Store.getBool(Store.K_TW_DOWNLOAD, true)) return;
+                            Object o = p.getResult();
+                            if (o == null) return;
+                            java.lang.reflect.Field f = null;
+                            for (Class<?> c = o.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+                                try { f = c.getDeclaredField("j"); break; }
+                                catch (NoSuchFieldException ignored) { }
+                            }
+                            if (f == null) return;
+                            Class<?> t = f.getType();
+                            if (t != boolean.class && t != Boolean.class) return;
+                            f.setAccessible(true);
+                            if (!f.getBoolean(o)) {
+                                f.setBoolean(o, true);
+                                forceDownloadable.incrementAndGet();
+                            }
+                        } catch (Throwable ignored) { }
+                    }
+                });
+                visHooked = true;
+                L.i(TAG, "下载可见性已接管 " + sn + " -> 模型.j");
+            } catch (Throwable ignored) { }
         }
-
-        // ⑨ 最后一道保险：不管「下载视频」是从菜单、底栏还是哪条路进来的，
-        //    只要 X 真的开始下 video.twimg.com 的 mp4，就在网络层换成我们的下载器。
-        //
-        //    为什么必须加这一层：⑧ 让菜单项显示出来之后，点击走的**不一定是** k0#g
-        //    （实测：菜单项出现后圆圈不再出现，说明入口方法没被调到，而 k0#g 本身
-        //    还在、还被 hook 着）。入口名会随版本变，但「从 CDN 取 mp4」这件事不会变。
-        //
-        //    依据：k0#g 的两个分支最终都汇到这里
-        //       com.x.network.x#a(…, D.a=url, D.c=mime, …)       ← 通用下载
-        //       com.x.media.download.d#c(url, mime, e, r)         ← X 自己的下载器
-        //    两者都是 void，setResult(null) 即可吞掉原动作。
-        try {
-            Class<?> net = XposedHelpers.findClass("com.x.network.x", cl);
-            XposedBridge.hookAllMethods(net, "a", networkSink());
-            netHooked = true;
-            ok = true;
-            L.i(TAG, "网络层下载接管已装 com.x.network.x#a");
-        } catch (Throwable t) {
-            L.w(TAG, "网络层接管没装上: " + t);
-        }
+        if (!visHooked) L.w(TAG, "下载可见性没装上（v4/w4 都不认识）");
 
         if (ok) {
             state = entryHooked ? State.OK : State.PARTIAL;

@@ -40,6 +40,7 @@ public final class Compat {
      * （versionCode 312500001）。
      */
     private static final String[] SUPPORTED_X = {
+            "12.51.0-prod.01",
             "12.50.0-prod.01",
     };
 
