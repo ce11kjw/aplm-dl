@@ -1,5 +1,7 @@
 # Hook 点与适配状态
 
+> Hook 装上了却不生效的排查流程（接口抽象方法坑 / 条件链 / 调用链）见 [hook-debug.md](hook-debug.md)。
+
 ## 宿主范围
 
 自研，只做TikTok 两个包。共用字节 aweme 代码库，模型类名一致。
