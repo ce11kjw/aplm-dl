@@ -39,9 +39,10 @@ public final class AwemeTracker implements Feature {
     public boolean install(ClassLoader cl) {
         try {
             Class<?> aweme = XposedHelpers.findClass(AWEME, cl);
-            // 单 hook getAwemeId 命中率太低（TikTok 内部多用字段直读），
+            // 单 hook getAid 命中率太低（TikTok 内部多用字段直读），
             // 这里挂一组高频 getter，任一被调即缓存。
-            String[] probes = {"getAwemeId", "getDesc", "getStatistics", "getAuthor",
+            // ★ 作品 id 的 getter 叫 getAid（不是 getAwemeId；48.2.4/48.3.2 均无 getAwemeId）
+            String[] probes = {"getAid", "getDesc", "getStatistics", "getAuthor",
                                "getVideo", "getMusic", "getStatus"};
             for (String mn : probes) {
                 try {

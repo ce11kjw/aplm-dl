@@ -62,7 +62,8 @@ public final class TwDownload implements Feature {
     private static final String CLS_STATUS = "com.x.media.download.e";
     /** 视频页下载入口：12.52 在 r0#i(t3, r1)，≤12.51 在 k0#g(u3, s1) */
     private static final String[] CLS_VIDEO_TABS = { "com.x.video.tab.r0", "com.x.video.tab.k0" };
-    private static final String CLS_UPSELL_W = "com.x.premium.upsell.w";
+    /** 付费墙触发器：12.50 在 upsell.w#a(s,String)，12.51/12.52 换到 upsell.y#a(s,String) */
+    private static final String[] CLS_UPSELL_TRIGGERS = { "com.x.premium.upsell.w", "com.x.premium.upsell.y" };
     /** 订阅判定的实现类：f() 返回是否 Premium。12.52 改名 b0，≤12.51 叫 a0。 */
     private static final String[] CLS_SUBS_IMPLS = { "com.x.subscriptions.b0", "com.x.subscriptions.a0" };
     private static final String CLS_UPSELL_R = "com.x.premium.upsell.r";
@@ -360,25 +361,39 @@ public final class TwDownload implements Feature {
         }
 
         // ⑤ 兜底：任何入口（含详情页）走到「视频下载付费墙」时，把文件下下来
-        //    依据：com.x.video.tab.k0#g 里付费分支走 b0(2) → upsell.r.a，
-        //    最终 upsell.w#a(reason, source) 被调用；reason 是 upsell.r 就是下载动作。
-        try {
-            final Class<?> rCls = XposedHelpers.findClass(CLS_UPSELL_R, cl);
-            Class<?> wCls = XposedHelpers.findClass(CLS_UPSELL_W, cl);
-            XposedBridge.hookAllMethods(wCls, "a", new XC_MethodHook() {
-                @Override protected void beforeHookedMethod(MethodHookParam p) {
-                    try {
-                        if (p.args.length == 0 || p.args[0] == null) return;
-                        if (!rCls.isInstance(p.args[0])) return;
-                        upsellHit.incrementAndGet();
-                        L.i(TAG, "命中下载付费墙（任意入口），改用本地下载");
-                        downloadAsync(null, lastPostId);
-                    } catch (Throwable ignored) { }
+        //    依据：付费墙触发时 upsell 日志器会被调用 a(reason, source)；
+        //    reason 是 upsell.r（a.b(r) → "video_download"）就是下载动作。
+        //    ★ 类名每版重排：12.50 = upsell.w，12.51/12.52 = upsell.y（签名均为 a(s, String) -> void）。
+        //    按「方法名 a + 首参类型 com.x.premium.upsell.s」匹配，避免挂到同名的其他重载。
+        final Class<?> rCls = findClassOrNull(CLS_UPSELL_R, cl);
+        if (rCls == null) {
+            L.w(TAG, "upsell.r 找不到，付费墙兜底跳过");
+        } else {
+            for (String uc : CLS_UPSELL_TRIGGERS) {
+                try {
+                    Class<?> uCls = XposedHelpers.findClass(uc, cl);
+                    int uh = 0;
+                    for (java.lang.reflect.Method m : uCls.getDeclaredMethods()) {
+                        if (!"a".equals(m.getName()) || m.getParameterTypes().length != 2) continue;
+                        if (!"com.x.premium.upsell.s".equals(m.getParameterTypes()[0].getName())) continue;
+                        XposedBridge.hookMethod(m, new XC_MethodHook() {
+                            @Override protected void beforeHookedMethod(MethodHookParam p) {
+                                try {
+                                    if (p.args.length == 0 || p.args[0] == null) return;
+                                    if (!rCls.isInstance(p.args[0])) return;
+                                    upsellHit.incrementAndGet();
+                                    L.i(TAG, "命中下载付费墙（任意入口），改用本地下载");
+                                    downloadAsync(null, lastPostId);
+                                } catch (Throwable ignored) { }
+                            }
+                        });
+                        uh++;
+                    }
+                    if (uh > 0) L.i(TAG, "付费墙兜底已装 " + uc + "（" + uh + " 个重载）");
+                } catch (Throwable t) {
+                    L.w(TAG, "付费墙兜底没装上 " + uc + ": " + t);
                 }
-            });
-            L.i(TAG, "付费墙兜底已装 " + CLS_UPSELL_W);
-        } catch (Throwable t) {
-            L.w(TAG, "付费墙兜底没装上: " + t);
+            }
         }
 
         // ⑥ 本地伪造「已订阅」：k0#g 的第一句就是 if (!premium) 弹购买墙。
@@ -711,6 +726,10 @@ public final class TwDownload implements Feature {
                 }
             }
         });
+    }
+
+    private static Class<?> findClassOrNull(String name, ClassLoader cl) {
+        try { return XposedHelpers.findClass(name, cl); } catch (Throwable t) { return null; }
     }
 
     /** 180 秒内抓到过视频，就认为"当前在看视频"，浮标才有意义。 */

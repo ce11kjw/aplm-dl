@@ -130,7 +130,10 @@ public final class WatermarkKiller implements Feature {
 
             // \u2605 \u6309\u7c7b\u540d\u542b WaterMarkComposer \u7684\u641c\u7d22\uff08\u53ef\u80fd\u5728\u522b\u7684\u5305\uff09
             // \u8fd9\u91cc\u7528 DexKit\uff1f\u6ca1\u6709\u3002\u6539\u7528\u5df2\u77e5\u5305\u540d\u731c\u6d4b\u3002
+            // 48.x：WaterMarkComposer/V2 已不存在（47.7.3 才有，留作旧版候选）；
+            // 实际存在的观测点是 WaterMarkBuilder 的 set*WaterMark 系列。
             String[] more = {
+                "com.ss.android.ugc.aweme.services.watermark.WaterMarkBuilder",
                 "com.ss.android.ugc.aweme.watermark.WaterMarkComposer",
                 "com.ss.android.ugc.aweme.watermark.WaterMarkComposerV2",
             };
