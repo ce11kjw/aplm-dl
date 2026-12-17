@@ -151,11 +151,11 @@ public final class AllowDownload implements Feature {
             //   其它一律 false
             // ⇒ 把 getDownloadGeneral 置空后，创建这关过了，但 enable() 变成 false
             //   （日志已见 "0Hi4.LIZJ 加入 key=save"，但 UI 不画）。所以这里强制 true。
-            // ★ 类名每版重排：47.9.3 = X.0HnX，48.2.4 = X.0Qub（key() 返回 "save"、
-            //   enable() 里同样是 getDownloadGeneral().getShowType()!=2 那套判断）。
+            // ★ 类名每版重排：47.9.3 = X.0HnX，48.2.4 = X.0Qub，48.3.2 = X.0wlE
+            //   （key() 返回 "save"、enable() 里同样是 getDownloadGeneral().getShowType()!=2 那套判断）。
             Class<?> saveAction = null;
             String saveClsName = null;
-            for (String cn : new String[]{ "X.0Qub", "X.0HnX" }) {
+            for (String cn : new String[]{ "X.0wlE", "X.0Qub", "X.0HnX" }) {
                 try {
                     Class<?> c = XposedHelpers.findClass(cn, cl);
                     boolean hasEnable = false;
@@ -169,7 +169,7 @@ public final class AllowDownload implements Feature {
                 } catch (Throwable ignored) { }
             }
             if (saveAction == null) {
-                L.w(TAG, "saveAction 没找到（0Qub / 0HnX 都不认识）");
+                L.w(TAG, "saveAction 没找到（0wlE / 0Qub / 0HnX 都不认识）");
             } else {
                 try {
                     XposedBridge.hookAllMethods(saveAction, "enable", new XC_MethodHook() {

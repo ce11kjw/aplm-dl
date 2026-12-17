@@ -27,6 +27,7 @@ public final class Compat {
 
     /** TikTok 实机验证过的宿主版本。新增版本请连同 versionCode 一起记在类注释里。 */
     private static final String[] SUPPORTED = {
+            "48.3.2",
             "48.2.4",
             "47.9.3",
             "47.7.3",
@@ -41,6 +42,7 @@ public final class Compat {
      * （versionCode 312500001）。
      */
     private static final String[] SUPPORTED_X = {
+            "12.52.0-prod.01",
             "12.51.0-prod.01",
             "12.50.0-prod.01",
     };

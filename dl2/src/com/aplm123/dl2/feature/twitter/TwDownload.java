@@ -60,10 +60,11 @@ public final class TwDownload implements Feature {
     private static final String CLS_DEEPLINK = "com.x.premiummanagement.paywall.deeplink.b";
     private static final String CLS_DL = "com.x.media.download.d";
     private static final String CLS_STATUS = "com.x.media.download.e";
-    private static final String CLS_VIDEO_TAB = "com.x.video.tab.k0";
+    /** 视频页下载入口：12.52 在 r0#i(t3, r1)，≤12.51 在 k0#g(u3, s1) */
+    private static final String[] CLS_VIDEO_TABS = { "com.x.video.tab.r0", "com.x.video.tab.k0" };
     private static final String CLS_UPSELL_W = "com.x.premium.upsell.w";
-    /** 订阅判定的实现类：a0#f() = h0.a("feature/premium_basic", "feature/twitter_blue_verified", "feature/premium_plus") */
-    private static final String CLS_SUBS_IMPL = "com.x.subscriptions.a0";
+    /** 订阅判定的实现类：f() 返回是否 Premium。12.52 改名 b0，≤12.51 叫 a0。 */
+    private static final String[] CLS_SUBS_IMPLS = { "com.x.subscriptions.b0", "com.x.subscriptions.a0" };
     private static final String CLS_UPSELL_R = "com.x.premium.upsell.r";
 
     private static final String REF_VIDEO_DOWNLOAD = "video_download";
@@ -119,46 +120,51 @@ public final class TwDownload implements Feature {
         //      if (!this.l.a.f()) { 弹 video_download 付费墙; return; }     ← 就是这里跳转
         //      D = u1.D(u3.d())  →  d.c(D.a, D.c, e) 或 network.x.a(...)
         //    我们在这个方法「之前」接管：拿到 u3 就拿到了 variants 列表，直接下，然后吞掉原方法。
-        try {
-            Class<?> vt = XposedHelpers.findClass(CLS_VIDEO_TAB, cl);
-            java.util.List<java.lang.reflect.Method> cands = new java.util.ArrayList<>();
-            for (java.lang.reflect.Method m : vt.getDeclaredMethods()) {
-                Class<?>[] pt = m.getParameterTypes();
-                if (pt.length != 2) continue;
-                if (!"com.x.models.s1".equals(pt[1].getName())) continue;
-                String p0 = pt[0].getName();
-                if (!p0.startsWith("com.x.models.")) continue;
-                cands.add(m);
-            }
-            if (cands.isEmpty()) throw new NoSuchMethodException("k0 里没有 (media, s1) 双参方法");
-            XC_MethodHook entry = new XC_MethodHook() {
-                @Override protected void beforeHookedMethod(MethodHookParam p) {
-                    try {
-                        Object u3 = p.args[0];
-                        if (u3 == null) return;
-                        // 不按 u3.h() 一刀切：GIF/动图也走 mp4 变体，只要有可下的 mp4 就接管。
-                        Object list = invokeNoArg(u3, "d");
-                        TwMedia.Pick pick = TwMedia.pickBest(list, TwDownload.CL);
-                        if (pick == null || pick.url == null) {
-                            L.i(TAG, "入口命中，但没选出可下的变体，放行原生");
-                            return;
-                        }
-                        p.setResult(null);                        // 吞掉原方法：不跳付费墙、不走 X 下载器
-                        entryHit.incrementAndGet();
-                        lastUrl = pick.url;
-                        L.i(TAG, "入口接管，直接下载 " + pick);
-                        downloadAsync(pick, lastPostId);
-                    } catch (Throwable t) {
-                        L.e(TAG, "入口 hook 异常，放行原生", t);
-                    }
+        for (String vc : CLS_VIDEO_TABS) {
+            if (entryHooked) break;
+            try {
+                Class<?> vt = XposedHelpers.findClass(vc, cl);
+                java.util.List<java.lang.reflect.Method> cands = new java.util.ArrayList<>();
+                for (java.lang.reflect.Method m : vt.getDeclaredMethods()) {
+                    Class<?>[] pt = m.getParameterTypes();
+                    if (pt.length != 2) continue;
+                    String p1 = pt[1].getName();
+                    if (!"com.x.models.r1".equals(p1) && !"com.x.models.s1".equals(p1)) continue;
+                    if (!pt[0].getName().startsWith("com.x.models.")) continue;
+                    cands.add(m);
                 }
-            };
-            for (java.lang.reflect.Method m : cands) XposedBridge.hookMethod(m, entry);
-            entryHooked = true;
-            ok = true;
-            L.i(TAG, "入口已接管 " + CLS_VIDEO_TAB + "（" + cands.size() + " 个候选方法）");
-        } catch (Throwable t) {
-            L.w(TAG, "入口没装上（退回只拦 deeplink）: " + t);
+                if (cands.isEmpty()) continue;
+                XC_MethodHook entry = new XC_MethodHook() {
+                    @Override protected void beforeHookedMethod(MethodHookParam p) {
+                        try {
+                            Object u3 = p.args[0];
+                            if (u3 == null) return;
+                            // 不按 h() 一刀切：GIF/动图也走 mp4 变体，只要有可下的 mp4 就接管。
+                            // 12.52 的 t3.e() 是 variants，旧版 u3.d() 才是；两个都试。
+                            Object list = invokeNoArg(u3, "e");
+                            if (!(list instanceof java.util.List)) list = invokeNoArg(u3, "d");
+                            TwMedia.Pick pick = TwMedia.pickBest(list, TwDownload.CL);
+                            if (pick == null || pick.url == null) {
+                                L.i(TAG, "入口命中，但没选出可下的变体，放行原生");
+                                return;
+                            }
+                            p.setResult(null);                    // 吞掉原方法：不跳付费墙、不走 X 下载器
+                            entryHit.incrementAndGet();
+                            lastUrl = pick.url;
+                            L.i(TAG, "入口接管，直接下载 " + pick);
+                            downloadAsync(pick, lastPostId);
+                        } catch (Throwable t) {
+                            L.e(TAG, "入口 hook 异常，放行原生", t);
+                        }
+                    }
+                };
+                for (java.lang.reflect.Method m : cands) XposedBridge.hookMethod(m, entry);
+                entryHooked = true;
+                ok = true;
+                L.i(TAG, "入口已接管 " + vc + "（" + cands.size() + " 个候选方法）");
+            } catch (Throwable t) {
+                L.w(TAG, "入口没装上 " + vc + ": " + t);
+            }
         }
 
         // ⓪-b 下载悬浮球（圆圈边框 = 环形进度，点开看详情，长按取消）
@@ -276,6 +282,19 @@ public final class TwDownload implements Feature {
             L.w(TAG, "下载器记录没装上: " + t);
         }
 
+        // ②-b 网络层兜底：X 走通用下载 com.x.network.y#a(12.52) / com.x.network.x#a(≤12.51)
+        for (String nc : new String[]{ "com.x.network.y", "com.x.network.x" }) {
+            try {
+                Class<?> net = XposedHelpers.findClass(nc, cl);
+                XposedBridge.hookAllMethods(net, "a", networkSink());
+                netHooked = true;
+                ok = true;
+                L.i(TAG, "网络层接管已装 " + nc + "#a");
+            } catch (Throwable t) {
+                L.w(TAG, "网络层接管没装上 " + nc + ": " + t);
+            }
+        }
+
         // ③ 记下「当前是哪条推文」：WatermarkedVideoDownloadStatus(postId, mediaId, ...)
         try {
             Class<?> st = XposedHelpers.findClass(CLS_STATUS, cl);
@@ -301,20 +320,29 @@ public final class TwDownload implements Feature {
         //        k0Var2.p(longValue) -> com.x.models.s1，然后 p.a.g() 取媒体列表
         //    这里不拦任何东西，只把「当前这条推文的最高码率直链」记到 lastUrl，
         //    供支付墙兜底（⑤）与 syndication 兜底使用。
-        try {
-            Class<?> vt = XposedHelpers.findClass(CLS_VIDEO_TAB, cl);
-            XposedBridge.hookAllMethods(vt, "p", new XC_MethodHook() {
-                @Override protected void afterHookedMethod(MethodHookParam p) {
-                    try {
-                        Object s1 = p.getResult();
-                        if (s1 == null) return;
-                        captureFromPost(s1);
-                    } catch (Throwable ignored) { }
+        for (String vc : CLS_VIDEO_TABS) {
+            try {
+                Class<?> vt = XposedHelpers.findClass(vc, cl);
+                int hooked = 0;
+                for (java.lang.reflect.Method m : vt.getDeclaredMethods()) {
+                    Class<?>[] pt = m.getParameterTypes();
+                    if (pt.length != 1 || pt[0] != long.class && pt[0] != Long.class) continue;
+                    if (!m.getReturnType().getName().startsWith("com.x.models.")) continue;
+                    XposedBridge.hookMethod(m, new XC_MethodHook() {
+                        @Override protected void afterHookedMethod(MethodHookParam p) {
+                            try {
+                                Object post = p.getResult();
+                                if (post == null) return;
+                                captureFromPost(post);
+                            } catch (Throwable ignored) { }
+                        }
+                    });
+                    hooked++;
                 }
-            });
-            L.i(TAG, "详情页取条目已装 " + CLS_VIDEO_TAB + "#p");
-        } catch (Throwable t) {
-            L.w(TAG, "详情页取条目没装上: " + t);
+                if (hooked > 0) L.i(TAG, "详情页取条目已装 " + vc + "（" + hooked + " 个方法）");
+            } catch (Throwable t) {
+                L.w(TAG, "详情页取条目没装上 " + vc + ": " + t);
+            }
         }
 
         // ⑤ 兜底：任何入口（含详情页）走到「视频下载付费墙」时，把文件下下来
@@ -342,24 +370,32 @@ public final class TwDownload implements Feature {
         // ⑥ 本地伪造「已订阅」：k0#g 的第一句就是 if (!premium) 弹购买墙。
         //    入口接管成功时走不到这里；接管失败（或别的入口）时，靠它把墙直接掐掉。
         //    只影响本机 UI 判定，服务端该拦的照样拦。
-        try {
-            Class<?> subs = XposedHelpers.findClass(CLS_SUBS_IMPL, cl);
-            XposedBridge.hookAllMethods(subs, "f", new XC_MethodHook() {
-                @Override protected void afterHookedMethod(MethodHookParam p) {
-                    try {
-                        if (!Store.getBool(Store.K_TW_UNLOCK, true)) return;
-                        if (p.getResult() instanceof Boolean && !((Boolean) p.getResult())) {
-                            p.setResult(Boolean.TRUE);
-                            unlocked.incrementAndGet();
-                        }
-                    } catch (Throwable ignored) { }
+        for (String sc : CLS_SUBS_IMPLS) {
+            if (unlockHooked) break;
+            try {
+                Class<?> subs = XposedHelpers.findClass(sc, cl);
+                boolean has = false;
+                for (java.lang.reflect.Method m : subs.getDeclaredMethods()) {
+                    if ("f".equals(m.getName()) && m.getParameterTypes().length == 0) { has = true; break; }
                 }
-            });
-            unlockHooked = true;
-            ok = true;
-            L.i(TAG, "订阅判定已接管 " + CLS_SUBS_IMPL + "#f");
-        } catch (Throwable t) {
-            L.w(TAG, "订阅判定没装上: " + t);
+                if (!has) continue;
+                XposedBridge.hookAllMethods(subs, "f", new XC_MethodHook() {
+                    @Override protected void afterHookedMethod(MethodHookParam p) {
+                        try {
+                            if (!Store.getBool(Store.K_TW_UNLOCK, true)) return;
+                            if (p.getResult() instanceof Boolean && !((Boolean) p.getResult())) {
+                                p.setResult(Boolean.TRUE);
+                                unlocked.incrementAndGet();
+                            }
+                        } catch (Throwable ignored) { }
+                    }
+                });
+                unlockHooked = true;
+                ok = true;
+                L.i(TAG, "订阅判定已接管 " + sc + "#f");
+            } catch (Throwable t) {
+                L.w(TAG, "订阅判定没装上 " + sc + ": " + t);
+            }
         }
 
         // ⑥-b 真正的根：a0#f() 只是 this.a.a("feature/premium_basic", ...) 的包装，
@@ -631,10 +667,23 @@ public final class TwDownload implements Feature {
                     break;
                 }
             }
+            // 12.52 的 r1：媒体列表直接是 List 字段（j）
+            if (mediaList == null) {
+                for (java.lang.reflect.Field f : s1.getClass().getDeclaredFields()) {
+                    if (f.getType() != java.util.List.class) continue;
+                    f.setAccessible(true);
+                    Object v = f.get(s1);
+                    if (v instanceof java.util.List && !((java.util.List<?>) v).isEmpty()) {
+                        mediaList = v;
+                        break;
+                    }
+                }
+            }
             if (mediaList == null) return;
             for (Object item : (java.util.List<?>) mediaList) {
                 if (item == null || !isVideo(item)) continue;
-                Object variants = invokeNoArg(item, "d");
+                Object variants = invokeNoArg(item, "e");
+                if (!(variants instanceof java.util.List)) variants = invokeNoArg(item, "d");
                 TwMedia.Pick pick = TwMedia.pickBest(variants, CL);
                 if (pick != null && pick.url != null) {
                     lastUrl = pick.url;
@@ -691,9 +740,7 @@ public final class TwDownload implements Feature {
                     return m.invoke(o);
                 }
             }
-        } catch (Throwable t) {
-            L.w(TAG, "调用 " + name + "() 失败: " + t);
-        }
+        } catch (Throwable ignored) { }
         return null;
     }
 }

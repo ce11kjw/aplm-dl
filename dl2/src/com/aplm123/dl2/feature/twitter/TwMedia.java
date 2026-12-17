@@ -87,27 +87,35 @@ public final class TwMedia {
     }
 
     private static Pick selectViaX(List<?> list, ClassLoader cl) {
-        try {
-            Class<?> c = Class.forName("com.google.firebase.crashlytics.internal.model.u1", false, cl);
-            for (java.lang.reflect.Method m : c.getDeclaredMethods()) {
-                if (!"D".equals(m.getName()) || m.getParameterTypes().length != 1) continue;
-                String ret = m.getReturnType().getName();
-                if (!ret.startsWith("com.x.models.media.")) continue;
-                m.setAccessible(true);
-                Object d3 = m.invoke(null, list);
-                if (d3 == null) continue;
-                String url = str(d3, "a", "url", "getUrl");
-                if (url == null) continue;
-                String ctype = str(d3, "c", "getContent_type", "getContentType");
-                int br = num(d3, "b", "bitrate", "getBitrate");
-                if (ctype != null && ctype.toLowerCase().contains("mpegurl")) {
-                    L.i(TAG, "X 选择器给出的是 HLS，先记下: " + url);
+        // 12.52：com.x.main.largescreen.r#u(immutableList) -> d3
+        // ≤12.51：com.google.firebase.crashlytics.internal.model.u1#D(list) -> d3
+        String[][] cands = {
+                { "com.x.main.largescreen.r", "u" },
+                { "com.google.firebase.crashlytics.internal.model.u1", "D" },
+        };
+        for (String[] cand : cands) {
+            try {
+                Class<?> c = Class.forName(cand[0], false, cl);
+                for (java.lang.reflect.Method m : c.getDeclaredMethods()) {
+                    if (!cand[1].equals(m.getName()) || m.getParameterTypes().length != 1) continue;
+                    String ret = m.getReturnType().getName();
+                    if (!ret.startsWith("com.x.models.media.")) continue;
+                    m.setAccessible(true);
+                    Object d3 = m.invoke(null, list);
+                    if (d3 == null) continue;
+                    String url = str(d3, "a", "url", "getUrl");
+                    if (url == null) continue;
+                    String ctype = str(d3, "c", "getContent_type", "getContentType");
+                    int br = num(d3, "b", "bitrate", "getBitrate");
+                    if (ctype != null && ctype.toLowerCase().contains("mpegurl")) {
+                        L.i(TAG, "X 选择器给出的是 HLS，先记下: " + url);
+                        return new Pick(url, br);
+                    }
                     return new Pick(url, br);
                 }
-                return new Pick(url, br);
+            } catch (Throwable t) {
+                L.w(TAG, "X 选择器 " + cand[0] + " 反射失败，试下一个: " + t);
             }
-        } catch (Throwable t) {
-            L.w(TAG, "X 选择器反射失败，退回按形状取: " + t);
         }
         return null;
     }

@@ -40,7 +40,11 @@ import de.robv.android.xposed.XposedHelpers;
 public final class TwShare {
 
     private static final String TAG = "twshare";
-    private static final String CLS_SHEET = "com.x.ui.immersive.chrome.speedhold.p";
+    /** 分享面板入口：12.52 在 media.u#c，≤12.51 在 speedhold.p#c */
+    private static final String[] CLS_SHEETS = {
+            "com.x.urt.items.post.media.u",
+            "com.x.ui.immersive.chrome.speedhold.p",
+    };
     private static final String CLS_ITEM_P = "com.x.urt.items.post.media.p";
     private static final String CLS_ITEM_D = "com.x.urt.items.post.media.d";   // 复制链接
     private static final String CLS_ITEM_G = "com.x.urt.items.post.media.g";   // 保存
@@ -59,19 +63,27 @@ public final class TwShare {
     public static void install(ClassLoader cl) {
         hostCl = cl;
         try {
-            Class<?> sheet = XposedHelpers.findClass(CLS_SHEET, cl);
             Method target = null;
-            for (Method m : sheet.getDeclaredMethods()) {
-                Class<?>[] pt = m.getParameterTypes();
-                if (!"c".equals(m.getName()) || pt.length < 6) continue;
-                if (!pt[0].getName().contains("immutableList")) continue;
-                target = m;
-                break;
+            String sheetName = null;
+            for (String cn : CLS_SHEETS) {
+                try {
+                    Class<?> sheet = XposedHelpers.findClass(cn, cl);
+                    for (Method m : sheet.getDeclaredMethods()) {
+                        Class<?>[] pt = m.getParameterTypes();
+                        if (!"c".equals(m.getName()) || pt.length < 6) continue;
+                        if (!pt[0].getName().contains("immutableList")) continue;
+                        target = m;
+                        sheetName = cn;
+                        break;
+                    }
+                    if (target != null) break;
+                } catch (Throwable ignored) { }
             }
             if (target == null) {
-                L.w(TAG, "分享面板入口没找到（speedhold.p#c 签名变了？）");
+                L.w(TAG, "分享面板入口没找到（media.u#c / speedhold.p#c 签名变了？）");
                 return;
             }
+            final String sheetForLog = sheetName;
             XposedBridge.hookMethod(target, new XC_MethodHook() {
                 @Override protected void beforeHookedMethod(MethodHookParam p) {
                     try {
@@ -126,7 +138,7 @@ public final class TwShare {
                     }
                 }
             });
-            L.i(TAG, "分享面板 hook 已装 " + CLS_SHEET + "#c");
+            L.i(TAG, "分享面板 hook 已装 " + sheetForLog + "#c");
         } catch (Throwable t) {
             L.w(TAG, "分享面板 hook 没装上: " + t);
         }
