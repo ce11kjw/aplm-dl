@@ -89,6 +89,8 @@ public final class MainActivity extends Activity {
     private static final String[] THEME_NAMES = { "玫瑰", "蓝", "绿", "紫", "橙" };
     private static final String K_THEME = "ui_theme";
 
+    private static final String[] QUALITY_NAMES = { "最高", "720p", "最低" };
+
     private static final String HOST_A = "com.zhiliaoapp.musically";
     private static final String HOST_B = "com.ss.android.ugc.trill";
     private static final String HOST_X = "com.twitter.android";
@@ -568,6 +570,14 @@ public final class MainActivity extends Activity {
                 }));
         setPage.addView(look);
 
+        setPage.addView(group("下载"));
+        LinearLayout dlq = card();
+        dlq.addView(actionRow("下载清晰度", QUALITY_NAMES[qualityIndex()] + " · 点按切换",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { pickQuality(); }
+                }));
+        setPage.addView(dlq);
+
         setPage.addView(group("维护"));
 
         LinearLayout m = card();
@@ -866,6 +876,53 @@ public final class MainActivity extends Activity {
                 .show();
     }
 
+    private int qualityIndex() {
+        try {
+            return Math.max(0, Math.min(2, Integer.parseInt(Store.getStr(Store.K_QUALITY, "0"))));
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    private void pickQuality() {
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("下载清晰度")
+                .setSingleChoiceItems(QUALITY_NAMES, qualityIndex(),
+                        new android.content.DialogInterface.OnClickListener() {
+                            @Override public void onClick(android.content.DialogInterface d, int which) {
+                                Store.setStr(Store.K_QUALITY, String.valueOf(which));
+                                d.dismiss();
+                                recreate();
+                            }
+                        })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    /** 最近下载：TikTok 用 dl_history，X 用 x_history，两个键互不混。 */
+    private View recentCard(final String key) {
+        LinearLayout c = card();
+        c.addView(caption("最近下载"));
+        final TextView body = new TextView(this);
+        String v = Store.getStr(key, "");
+        body.setText(v.trim().length() == 0 ? "还没有记录。下载成功后这里会列出最近 30 条。" : v);
+        body.setTextColor(DIM);
+        body.setTextSize(11.5f);
+        body.setLineSpacing(dp(3), 1f);
+        c.addView(body);
+
+        TextView clear = chip("清空记录");
+        clear.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Store.setStr(key, "");
+                body.setText("还没有记录。");
+            }
+        });
+        c.addView(space(dp(10)));
+        c.addView(clear);
+        return c;
+    }
+
     private void pickNight() {
         new android.app.AlertDialog.Builder(this)
                 .setTitle("显示模式")
@@ -1021,6 +1078,7 @@ public final class MainActivity extends Activity {
                 "改 SIM 归属地，刷出目标地区内容", Store.K_SIM_REGION, true));
 
         target.addView(card);
+        target.addView(recentCard("dl_history"));
     }
 
     private void buildXFeatures() {
@@ -1045,6 +1103,7 @@ public final class MainActivity extends Activity {
         card.addView(divider());
         card.addView(factRow("产物位置", "Movies/aplm-dl/x_<推文id>_<码率>k.mp4"));
         target.addView(card);
+        target.addView(recentCard("x_history"));
     }
 
     /** 一行「名称 —— 值」，用于只读信息（不占一个开关的位置）。 */

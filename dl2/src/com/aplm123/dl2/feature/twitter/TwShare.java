@@ -98,8 +98,10 @@ public final class TwShare {
                         }
                         if (has || model == null) return;
 
-                        String mn = model.getClass().getName();
-                        if (!CLS_VIDEO.equals(mn) && !CLS_VIDEO_OLD.equals(mn)) return;
+                        // 视频 / 图片 / GIF 都插「保存」项：X 的 g 项自己会按模型类型
+                        // 选文案（save_video / save_photo / save），这里只认 b5 基类。
+                        Class<?> b5 = XposedHelpers.findClass("com.x.models.b5", model.getClass().getClassLoader());
+                        if (!b5.isInstance(model)) return;
 
                         Class<?> gCls = XposedHelpers.findClass(CLS_ITEM_G, model.getClass().getClassLoader());
                         Object g = XposedHelpers.newInstance(gCls, model);

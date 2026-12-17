@@ -1,6 +1,7 @@
 package com.aplm123.dl2.feature.twitter;
 
 import com.aplm123.dl2.core.L;
+import com.aplm123.dl2.core.Store;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -68,9 +69,21 @@ public final class TwMedia {
         if (!(variantList instanceof List)) return null;
         List<?> list = (List<?>) variantList;
         if (list.isEmpty()) return null;
-        Pick viaX = selectViaX(list, cl);
-        if (viaX != null && viaX.url != null) return viaX;
-        return pick(list);
+        int q = quality();
+        if (q == 0) {
+            Pick viaX = selectViaX(list, cl);
+            if (viaX != null && viaX.url != null) return viaX;
+        }
+        return pick(list, q);
+    }
+
+    /** 0=最高（默认） 1=720p 2=最低；读 Store 的 dl_quality。 */
+    private static int quality() {
+        try {
+            return Math.max(0, Math.min(2, Integer.parseInt(Store.getStr(Store.K_QUALITY, "0"))));
+        } catch (Throwable t) {
+            return 0;
+        }
     }
 
     private static Pick selectViaX(List<?> list, ClassLoader cl) {
@@ -107,7 +120,10 @@ public final class TwMedia {
      *   - 但 url 恒是 https://video.twimg.com/....mp4，bitrate 恒是整数。
      * 与 aplm-dl 根线 UrlFinder「按类型取址，不按字段名」是同一思路。
      */
-    public static Pick pick(List<?> variants) {
+    public static Pick pick(List<?> variants) { return pick(variants, 0); }
+
+    /** 按清晰度选一档：0 最高码率 / 1 最接近 720p / 2 最低码率。 */
+    public static Pick pick(List<?> variants, int q) {
         if (variants == null || variants.isEmpty()) return null;
         Pick best = null;
         List<Pick> mp4s = new ArrayList<>();
@@ -132,8 +148,38 @@ public final class TwMedia {
             }
             return null;
         }
+        if (q != 0 && mp4s.size() > 1) {
+            Pick chosen = best;
+            if (q == 2) {
+                for (Pick p : mp4s) if (p.bitrate < chosen.bitrate) chosen = p;
+            } else {
+                // 720p：优先看 URL 里的分辨率（/720x1280/ 或 /1280x720/），没有就按码率靠近 2.17Mbps
+                int bestScore = Integer.MAX_VALUE;
+                for (Pick p : mp4s) {
+                    int h = heightOf(p.url);
+                    int score = h > 0 ? Math.abs(h - 720) : 1000 + Math.abs(p.bitrate - 2176000) / 10000;
+                    if (score < bestScore) { bestScore = score; chosen = p; }
+                }
+            }
+            L.i(TAG, "variants=" + variants.size() + " mp4=" + mp4s.size() + " q=" + q + " pick=" + chosen);
+            return chosen;
+        }
         L.i(TAG, "variants=" + variants.size() + " mp4=" + mp4s.size() + " best=" + best);
         return best;
+    }
+
+    /** 从 URL 里的 `/720x1280/` 取短边（分辨率档位），取不到返回 0。 */
+    private static int heightOf(String url) {
+        try {
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("/(\\d+)x(\\d+)/").matcher(url);
+            if (m.find()) {
+                int a = Integer.parseInt(m.group(1));
+                int b = Integer.parseInt(m.group(2));
+                return Math.min(a, b);
+            }
+        } catch (Throwable ignored) { }
+        return 0;
     }
 
     // ── ② 兜底：公开 syndication 接口 ──────────────────────────────────────

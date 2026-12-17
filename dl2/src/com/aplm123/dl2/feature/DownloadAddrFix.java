@@ -2,6 +2,7 @@ package com.aplm123.dl2.feature;
 
 import com.aplm123.dl2.core.Feature;
 import com.aplm123.dl2.core.L;
+import com.aplm123.dl2.core.Store;
 
 import java.lang.reflect.Field;
 
@@ -57,6 +58,11 @@ public final class DownloadAddrFix implements Feature {
                             L.w(TAG, lastInfo);
                             return;
                         }
+                        // 清晰度（设置里选了 720p / 最低时）：从 video.bitRate 里挑一档，
+                        // 用它的 playAddr 当下载地址。最高档保持原来的无水印地址不动。
+                        Object chosen = pickBitRate(video);
+                        if (chosen != null) noWm = chosen;
+
                         Object cur = XposedHelpers.getObjectField(video, "downloadAddr");
                         if (cur == noWm) { lastInfo = "已经是无水印"; return; }
                         XposedHelpers.setObjectField(video, "downloadAddr", noWm);
@@ -130,6 +136,50 @@ public final class DownloadAddrFix implements Feature {
         return n;
     }
 
+
+    /** 0=最高（默认） 1=720p 2=最低。 */
+    private static int quality() {
+        try {
+            return Math.max(0, Math.min(2, Integer.parseInt(Store.getStr(Store.K_QUALITY, "0"))));
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    /**
+     * 按清晰度从 video.bitRate 里选一档，返回它的 playAddr（UrlModel）。
+     * 0/找不到 → null（调用方继续用无水印地址）。
+     */
+    private static Object pickBitRate(Object video) {
+        int q = quality();
+        if (q == 0) return null;
+        try {
+            Object brs = XposedHelpers.callMethod(video, "getBitRate");
+            if (!(brs instanceof java.util.List)) return null;
+            java.util.List<?> list = (java.util.List<?>) brs;
+            Object best = null;
+            int bestScore = Integer.MAX_VALUE;
+            int bestBr = -1;
+            for (Object b : list) {
+                if (b == null) continue;
+                int br = 0;
+                try {
+                    Object v = XposedHelpers.callMethod(b, "getBitRate");
+                    if (v instanceof Number) br = ((Number) v).intValue();
+                } catch (Throwable ignored) { }
+                Object pa = null;
+                try { pa = XposedHelpers.callMethod(b, "getPlayAddr"); } catch (Throwable ignored) { }
+                if (pa == null) continue;
+                int score = q == 2 ? br : Math.abs(br - 2176000);
+                if (score < bestScore) { bestScore = score; best = pa; bestBr = br; }
+            }
+            if (best != null) {
+                L.i(TAG, "清晰度选档 q=" + q + " bitrate=" + bestBr);
+                return best;
+            }
+        } catch (Throwable ignored) { }
+        return null;
+    }
 
     /** 按类型名在对象自身与父类里找字段。 */
     private static Object findFieldOfType(Object obj, String typeName) {

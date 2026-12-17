@@ -70,6 +70,14 @@ public final class TwDownload implements Feature {
 
     static volatile ClassLoader CL;
 
+    /**
+     * 串行下载队列：连点多个视频时排队依次下（不抢带宽，也不会互相顶掉悬浮球）。
+     * 之前每个任务一个 Thread，点快了会并发写同一个相册/进度。
+     */
+    private static final java.util.concurrent.ExecutorService SEQ =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
+    private static final AtomicInteger QUEUED = new AtomicInteger();
+
     private volatile State state = State.IDLE;
     private volatile String note = "未安装";
 
@@ -548,35 +556,44 @@ public final class TwDownload implements Feature {
         final Context ctx = Ctx.get();
         if (ctx == null) { L.w(TAG, "无 Context，跳过下载"); return; }
         if (!Store.getBool(Store.K_TW_DOWNLOAD, true)) { L.i(TAG, "开关关闭，不下载"); return; }
-        new Thread(new Runnable() {
+        final int ahead = QUEUED.getAndIncrement();
+        if (ahead > 0) L.i(TAG, "已入队，前面还有 " + ahead + " 个");
+        SEQ.execute(new Runnable() {
             @Override public void run() {
-                TwMedia.Pick p = pick;
-                if (p == null || p.url == null) {
-                    if (postId == null || postId.length() == 0 || "-".equals(postId)) {
-                        L.w(TAG, "既没有直链也没有 postId，放弃");
+                try {
+                    TwMedia.Pick p = pick;
+                    if (p == null || p.url == null) {
+                        if (postId == null || postId.length() == 0 || "-".equals(postId)) {
+                            L.w(TAG, "既没有直链也没有 postId，放弃");
+                            return;
+                        }
+                        L.i(TAG, "无直链，走 syndication 换 variants，postId=" + postId);
+                        p = TwMedia.fetchByStatusId(postId);
+                    }
+                    if (p == null || p.url == null) {
+                        L.w(TAG, "换不到直链（postId=" + postId + "）");
                         return;
                     }
-                    L.i(TAG, "无直链，走 syndication 换 variants，postId=" + postId);
-                    p = TwMedia.fetchByStatusId(postId);
+                    final String name = TwSave.fileName(postId, p.bitrate);
+                    TwBall.begin(name);
+                    TwSave.resetCancel();
+                    TwSave.download(ctx, p.url, name, "https://x.com/", new TwSave.Cb() {
+                        @Override public void onStart(long total) { TwBall.update(0, total); }
+                        @Override public void onProgress(long done, long total) { TwBall.update(done, total); }
+                        @Override public void onDone(String where) {
+                            TwHistory.add(name);
+                            TwBall.done("已保存到相册");
+                        }
+                        @Override public void onError(Throwable t) {
+                            String m = String.valueOf(t.getMessage());
+                            TwBall.fail("已取消".equals(m) ? "已取消" : "下载失败");
+                        }
+                    });
+                } finally {
+                    QUEUED.decrementAndGet();
                 }
-                if (p == null || p.url == null) {
-                    L.w(TAG, "换不到直链（postId=" + postId + "）");
-                    return;
-                }
-                String name = TwSave.fileName(postId, p.bitrate);
-                TwBall.begin(name);
-                TwSave.resetCancel();
-                TwSave.download(ctx, p.url, name, "https://x.com/", new TwSave.Cb() {
-                    @Override public void onStart(long total) { TwBall.update(0, total); }
-                    @Override public void onProgress(long done, long total) { TwBall.update(done, total); }
-                    @Override public void onDone(String where) { TwBall.done("已保存到相册"); }
-                    @Override public void onError(Throwable t) {
-                        String m = String.valueOf(t.getMessage());
-                        TwBall.fail("已取消".equals(m) ? "已取消" : "下载失败");
-                    }
-                });
             }
-        }, "tw-dl").start();
+        });
     }
 
     /** 180 秒内抓到过视频，就认为"当前在看视频"，浮标才有意义。 */
