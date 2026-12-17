@@ -455,22 +455,34 @@ public final class TwDownload implements Feature {
         //    if (switch("subscriptions_watermarked_video_download_enabled")) d.c(...)
         //    那条链路产出的是 cacheDir/watermarked_video_download 里的中间文件。
         //    把开关读成 false，X 就走通用的 network.x.a(url, mime) 直下。
-        try {
-            Class<?> fs = XposedHelpers.findClass("com.x.featureswitches.FeatureSwitchesRepository", cl);
-            XposedBridge.hookAllMethods(fs, "getBoolean", new XC_MethodHook() {
-                @Override protected void beforeHookedMethod(MethodHookParam p) {
-                    try {
-                        if (p.args.length < 1 || !(p.args[0] instanceof String)) return;
-                        if (!"subscriptions_watermarked_video_download_enabled".equals(p.args[0])) return;
-                        if (!Store.getBool(Store.K_TW_DOWNLOAD, true)) return;
-                        p.setResult(Boolean.FALSE);
-                        noWatermarkSwitch.incrementAndGet();
-                    } catch (Throwable ignored) { }
+        //    ★ 注意：FeatureSwitchesRepository 是接口（方法无 body），invoke-interface 会分发到
+        //      实现类 FeatureSwitchesRepositoryImpl 的 ArtMethod，hook 接口挂不到。
+        //      所以实现类 + 接口都挂（实现类为主）。
+        for (String fsn : new String[]{ "com.x.featureswitches.FeatureSwitchesRepositoryImpl",
+                "com.x.featureswitches.FeatureSwitchesRepository" }) {
+            try {
+                Class<?> fs = XposedHelpers.findClass(fsn, cl);
+                int fh = 0;
+                for (java.lang.reflect.Method m : fs.getDeclaredMethods()) {
+                    if (!"getBoolean".equals(m.getName()) || m.getParameterTypes().length != 2) continue;
+                    if (java.lang.reflect.Modifier.isAbstract(m.getModifiers())) continue;
+                    XposedBridge.hookMethod(m, new XC_MethodHook() {
+                        @Override protected void beforeHookedMethod(MethodHookParam p) {
+                            try {
+                                if (p.args.length < 1 || !(p.args[0] instanceof String)) return;
+                                if (!"subscriptions_watermarked_video_download_enabled".equals(p.args[0])) return;
+                                if (!Store.getBool(Store.K_TW_DOWNLOAD, true)) return;
+                                p.setResult(Boolean.FALSE);
+                                noWatermarkSwitch.incrementAndGet();
+                            } catch (Throwable ignored) { }
+                        }
+                    });
+                    fh++;
                 }
-            });
-            L.i(TAG, "带水印下载开关已强制关闭");
-        } catch (Throwable t) {
-            L.w(TAG, "特性开关没装上: " + t);
+                if (fh > 0) L.i(TAG, "带水印下载开关已强制关闭（" + fsn + "）");
+            } catch (Throwable t) {
+                L.w(TAG, "特性开关没装上 " + fsn + ": " + t);
+            }
         }
 
         // ⑧ 强制显示「下载视频」菜单项（K_TW_SHOW_DL）
@@ -544,22 +556,31 @@ public final class TwDownload implements Feature {
         }
 
         // ⑧-c 下载项位置：12.50/12.51/12.52 三版都有这个开关，强制成 list（菜单列表里显示）
-        try {
-            Class<?> fs2 = XposedHelpers.findClass("com.x.featureswitches.FeatureSwitchesRepository", cl);
-            XposedBridge.hookAllMethods(fs2, "getString", new XC_MethodHook() {
-                @Override protected void beforeHookedMethod(MethodHookParam p) {
-                    try {
-                        if (p.args.length < 1 || !(p.args[0] instanceof String)) return;
-                        if (!"subscriptions_video_download_placement".equals(p.args[0])) return;
-                        if (!Store.getBool(Store.K_TW_DOWNLOAD, true) || !Store.getBool(Store.K_TW_SHOW_DL, true)) return;
-                        p.setResult("list");
-                        placementForced.incrementAndGet();
-                    } catch (Throwable ignored) { }
+        for (String fsn : new String[]{ "com.x.featureswitches.FeatureSwitchesRepositoryImpl",
+                "com.x.featureswitches.FeatureSwitchesRepository" }) {
+            try {
+                Class<?> fs2 = XposedHelpers.findClass(fsn, cl);
+                int fh = 0;
+                for (java.lang.reflect.Method m : fs2.getDeclaredMethods()) {
+                    if (!"getString".equals(m.getName()) || m.getParameterTypes().length != 2) continue;
+                    if (java.lang.reflect.Modifier.isAbstract(m.getModifiers())) continue;
+                    XposedBridge.hookMethod(m, new XC_MethodHook() {
+                        @Override protected void beforeHookedMethod(MethodHookParam p) {
+                            try {
+                                if (p.args.length < 1 || !(p.args[0] instanceof String)) return;
+                                if (!"subscriptions_video_download_placement".equals(p.args[0])) return;
+                                if (!Store.getBool(Store.K_TW_DOWNLOAD, true) || !Store.getBool(Store.K_TW_SHOW_DL, true)) return;
+                                p.setResult("list");
+                                placementForced.incrementAndGet();
+                            } catch (Throwable ignored) { }
+                        }
+                    });
+                    fh++;
                 }
-            });
-            L.i(TAG, "下载项位置已强制为 list");
-        } catch (Throwable t) {
-            L.w(TAG, "下载项位置开关没装上: " + t);
+                if (fh > 0) L.i(TAG, "下载项位置已强制为 list（" + fsn + "）");
+            } catch (Throwable t) {
+                L.w(TAG, "下载项位置开关没装上 " + fsn + ": " + t);
+            }
         }
 
         if (ok) {
