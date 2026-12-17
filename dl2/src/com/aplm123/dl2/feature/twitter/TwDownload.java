@@ -142,8 +142,14 @@ public final class TwDownload implements Feature {
                             // 不按 h() 一刀切：GIF/动图也走 mp4 变体，只要有可下的 mp4 就接管。
                             // 12.52 的 t3.e() 是 variants，旧版 u3.d() 才是；两个都试。
                             Object list = invokeNoArg(u3, "e");
-                            if (!(list instanceof java.util.List)) list = invokeNoArg(u3, "d");
                             TwMedia.Pick pick = TwMedia.pickBest(list, TwDownload.CL);
+                            if (pick == null || pick.url == null) {
+                                // 旧版（12.50）variants 在 d()；e() 可能是别的 List，选不出就换 d() 再试
+                                Object alt = invokeNoArg(u3, "d");
+                                if (alt instanceof java.util.List && alt != list) {
+                                    pick = TwMedia.pickBest(alt, TwDownload.CL);
+                                }
+                            }
                             if (pick == null || pick.url == null) {
                                 L.i(TAG, "入口命中，但没选出可下的变体，放行原生");
                                 return;
@@ -286,10 +292,17 @@ public final class TwDownload implements Feature {
         for (String nc : new String[]{ "com.x.network.y", "com.x.network.x" }) {
             try {
                 Class<?> net = XposedHelpers.findClass(nc, cl);
-                XposedBridge.hookAllMethods(net, "a", networkSink());
-                netHooked = true;
-                ok = true;
-                L.i(TAG, "网络层接管已装 " + nc + "#a");
+                int nh = 0;
+                for (java.lang.reflect.Method m : net.getDeclaredMethods()) {
+                    if (!"a".equals(m.getName()) || m.getParameterTypes().length < 5) continue;
+                    XposedBridge.hookMethod(m, networkSink());
+                    nh++;
+                }
+                if (nh > 0) {
+                    netHooked = true;
+                    ok = true;
+                    L.i(TAG, "网络层接管已装 " + nc + "#a（" + nh + " 个重载）");
+                }
             } catch (Throwable t) {
                 L.w(TAG, "网络层接管没装上 " + nc + ": " + t);
             }

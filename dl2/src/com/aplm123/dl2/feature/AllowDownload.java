@@ -159,13 +159,21 @@ public final class AllowDownload implements Feature {
                 try {
                     Class<?> c = XposedHelpers.findClass(cn, cl);
                     boolean hasEnable = false;
+                    boolean hasAweme = false;
                     for (java.lang.reflect.Method m : c.getDeclaredMethods()) {
                         if ("enable".equals(m.getName()) && m.getParameterTypes().length == 0) {
                             hasEnable = true;
                             break;
                         }
                     }
-                    if (hasEnable) { saveAction = c; saveClsName = cn; break; }
+                    for (java.lang.reflect.Field f : c.getDeclaredFields()) {
+                        if ("com.ss.android.ugc.aweme.feed.model.Aweme".equals(f.getType().getName())) {
+                            hasAweme = true;
+                            break;
+                        }
+                    }
+                    // 双条件防同名误匹配：旧版里 X.0wlE 这类名字可能是无关类（如消息接收器）
+                    if (hasEnable && hasAweme) { saveAction = c; saveClsName = cn; break; }
                 } catch (Throwable ignored) { }
             }
             if (saveAction == null) {

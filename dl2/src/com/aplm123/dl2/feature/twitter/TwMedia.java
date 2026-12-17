@@ -88,10 +88,12 @@ public final class TwMedia {
 
     private static Pick selectViaX(List<?> list, ClassLoader cl) {
         // 12.52：com.x.main.largescreen.r#u(immutableList) -> d3
-        // ≤12.51：com.google.firebase.crashlytics.internal.model.u1#D(list) -> d3
+        // 12.51：com.x.promoted.o0#s(immutableList) -> d3
+        // 12.50：com.google.firebase.crashlytics.internal.model.u1#D(list) -> d3
         String[][] cands = {
-                { "com.x.main.largescreen.r", "u" },
-                { "com.google.firebase.crashlytics.internal.model.u1", "D" },
+                { "com.x.main.largescreen.r", "u" },                      // 12.52
+                { "com.x.promoted.o0", "s" },                             // 12.51
+                { "com.google.firebase.crashlytics.internal.model.u1", "D" }, // 12.50
         };
         for (String[] cand : cands) {
             try {
