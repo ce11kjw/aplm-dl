@@ -12,9 +12,9 @@ import de.robv.android.xposed.XposedHelpers;
  *
  * 用途：分享面板注入「保存封面/头像」时，需要知道用户当前看的是哪个作品。
  * dl2 没有 v1 的 AwemeHook/PlayerTracker，这里用最轻的方式兜住：
- * hook `Aweme.getAwemeId()`，记下 thisObject。
+ * hook `Aweme.getAid()`（48.x 与 47.x 均为 getAid，无 getAwemeId），记下 thisObject。
  *
- * 已知局限：预加载的下一条也会调 getAwemeId，可能污染。
+ * 已知局限：预加载的下一条也会调 getAid，可能污染。
  * 缓解：只保留最近 3 秒内的，且分享面板打开时会再读一次当前对象的 id 做校验。
  */
 public final class AwemeTracker implements Feature {

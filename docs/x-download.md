@@ -65,14 +65,14 @@ kotlinx.collections.immutable.c g = p.a.g();     // 媒体列表
 所以 `k0#g` 本身大概率覆盖详情页；为防漏，另加两处：
 
 - `k0#p(long)` 之后：从 `s1` 依次取媒体 → 变体 → 最高码率，存进 `lastUrl`；
-- `upsell.w#a(reason, source)`：`reason` 是 `upsell.r`（video_download）时直接用 `lastUrl` 下载。
+- `upsell.w#a(reason, source)`（12.51+ 换到 `upsell.y#a(reason, source)`）：`reason` 是 `upsell.r`（video_download）时直接用 `lastUrl` 下载。
 
 ## 5. 兜底链
 
 | 顺序 | 来源 | 说明 |
 |---|---|---|
 | 1 | `k0#g` 接管 | 最干净，根本不进付费墙 |
-| 2 | `k0#p` 预取 + `upsell.w` | 任何入口落到付费墙时仍能落盘 |
+| 2 | `k0#p` 预取 + `upsell.w`/`upsell.y`（12.50 / 12.51+） | 任何入口落到付费墙时仍能落盘 |
 | 3 | `media.download.d#c/#f` | X 自己要下的直链，被调用就记下 |
 | 4 | `postId → syndication` | `cdn.syndication.twimg.com/tweet-result?id=<postId>&token=a`，公开、无登录、无 Premium |
 

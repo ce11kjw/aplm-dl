@@ -80,7 +80,7 @@ X 的包路径**没有被混淆**（`com.x.media.download`、`com.x.premium.upse
 |---|---|---|
 | 下载总入口 | `com.x.video.tab.k0#g(com.x.models.media.u3, com.x.models.s1)` | 方法体第一句 `if (!this.l.a.f())` 就是付费墙；在此之前接管，`setResult(null)` 即整段跳过 |
 | 详情页取条目 | `com.x.video.tab.k0#p(long) → com.x.models.s1` | 由 `com.x.sharedtransitions.q3` case 27 调用，随后 `p.a.g()` 取媒体列表 |
-| 付费墙兜底 | `com.x.premium.upsell.w#a(com.x.premium.upsell.s, String)` | `reason instanceof com.x.premium.upsell.r` 即 video_download |
+| 付费墙兜底 | `com.x.premium.upsell.w#a(com.x.premium.upsell.s, String)`（12.50）/ `upsell.y#a(...)`（12.51+） | `reason instanceof com.x.premium.upsell.r` 即 video_download；候选按签名匹配 |
 | 深链兜底 | `com.x.premiummanagement.paywall.deeplink.b#b(android.net.Uri) : List` | `referring_page=video_download` 时返回空 List |
 | 下载状态（带 postId） | `com.x.media.download.e#<init>(postId, mediaId, postAuthorId, authorScreenName)` | 由 `com.google.android.gms.internal.mlkit_vision_text_common.g0#b(download.f, s1, c5)` 产出 |
 | 变体选择 | `com.x.models.media.d3`（a=url / c=content_type / b=码率）；选择器 `u1.D` 按码率降序取第一个非 `x-mpegURL` | 模块优先反射调用 X 自己的选择器 |
