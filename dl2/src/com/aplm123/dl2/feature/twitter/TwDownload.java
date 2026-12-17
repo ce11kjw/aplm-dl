@@ -101,6 +101,7 @@ public final class TwDownload implements Feature {
     public static final AtomicInteger noWatermarkSwitch = new AtomicInteger();
     public static final AtomicInteger clipHit = new AtomicInteger();
     public static final AtomicInteger forceDownloadable = new AtomicInteger();
+    public static final AtomicInteger placementForced = new AtomicInteger();
     /** 最近一次抓到视频的时间：浮标靠它判断"当前是不是在看视频"。 */
     private static volatile long lastCaptureAt;
 
@@ -472,12 +473,14 @@ public final class TwDownload implements Feature {
             L.w(TAG, "特性开关没装上: " + t);
         }
 
-        // ⑧ 让「下载视频」这一项真的出现在 X 的菜单里。
-        //    反编译 12.50.0：视频模型 com.x.models.y4 的 isDownloadable 字段叫 j，
-        //      由 com.x.models.w4#deserialize 写入；
-        //    反编译 12.51.0：同一角色换成模型 com.x.models.x4（字段仍叫 j）+
-        //      序列化器 com.x.models.v4#deserialize。
-        //    两版的字段名没变，只是类名被 R8 重排，所以两个类名都试。
+        // ⑧ 强制显示「下载视频」菜单项（K_TW_SHOW_DL）
+        //    12.52 反编译：视频 tab 菜单由 n4.m(lb) 生成，DownloadVideo 要同时满足
+        //      · lb.e（t3 媒体）非空且 t3.h() == true —— 对 x4 就是 isDownloadable 字段 j
+        //      · lb.g == l0.List —— l0 来自特性开关 subscriptions_video_download_placement
+        //    所以这里做三件事：
+        //      a) 序列化后把视频模型字段 j 置 true（12.50 模型 y4 / 12.51+ 模型 x4）
+        //      b) 兜底 hook 模型 h()（isDownloadable getter）强制 true
+        //      c) 特性开关 getString("subscriptions_video_download_placement") 强制 "list"
         boolean visHooked = false;
         for (String sn : new String[]{ "com.x.models.v4", "com.x.models.w4" }) {
             try {
@@ -490,7 +493,7 @@ public final class TwDownload implements Feature {
                 XposedBridge.hookAllMethods(ser, "deserialize", new XC_MethodHook() {
                     @Override protected void afterHookedMethod(MethodHookParam p) {
                         try {
-                            if (!Store.getBool(Store.K_TW_DOWNLOAD, true)) return;
+                            if (!Store.getBool(Store.K_TW_DOWNLOAD, true) || !Store.getBool(Store.K_TW_SHOW_DL, true)) return;
                             Object o = p.getResult();
                             if (o == null) return;
                             java.lang.reflect.Field f = null;
@@ -514,6 +517,50 @@ public final class TwDownload implements Feature {
             } catch (Throwable ignored) { }
         }
         if (!visHooked) L.w(TAG, "下载可见性没装上（v4/w4 都不认识）");
+
+        // ⑧-b 兜底：模型 h()（isDownloadable）强制 true（不走反序列化的模型也能显示）
+        for (String mc : new String[]{ "com.x.models.x4", "com.x.models.y4" }) {
+            try {
+                Class<?> model = XposedHelpers.findClass(mc, cl);
+                int mh = 0;
+                for (java.lang.reflect.Method m : model.getDeclaredMethods()) {
+                    if (!"h".equals(m.getName()) || m.getParameterTypes().length != 0) continue;
+                    if (m.getReturnType() != boolean.class) continue;
+                    XposedBridge.hookMethod(m, new XC_MethodHook() {
+                        @Override protected void afterHookedMethod(MethodHookParam p) {
+                            try {
+                                if (!Store.getBool(Store.K_TW_DOWNLOAD, true) || !Store.getBool(Store.K_TW_SHOW_DL, true)) return;
+                                if (Boolean.FALSE.equals(p.getResult())) {
+                                    p.setResult(Boolean.TRUE);
+                                    forceDownloadable.incrementAndGet();
+                                }
+                            } catch (Throwable ignored) { }
+                        }
+                    });
+                    mh++;
+                }
+                if (mh > 0) L.i(TAG, "isDownloadable 兜底已装 " + mc + "#h");
+            } catch (Throwable ignored) { }
+        }
+
+        // ⑧-c 下载项位置：12.50/12.51/12.52 三版都有这个开关，强制成 list（菜单列表里显示）
+        try {
+            Class<?> fs2 = XposedHelpers.findClass("com.x.featureswitches.FeatureSwitchesRepository", cl);
+            XposedBridge.hookAllMethods(fs2, "getString", new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam p) {
+                    try {
+                        if (p.args.length < 1 || !(p.args[0] instanceof String)) return;
+                        if (!"subscriptions_video_download_placement".equals(p.args[0])) return;
+                        if (!Store.getBool(Store.K_TW_DOWNLOAD, true) || !Store.getBool(Store.K_TW_SHOW_DL, true)) return;
+                        p.setResult("list");
+                        placementForced.incrementAndGet();
+                    } catch (Throwable ignored) { }
+                }
+            });
+            L.i(TAG, "下载项位置已强制为 list");
+        } catch (Throwable t) {
+            L.w(TAG, "下载项位置开关没装上: " + t);
+        }
 
         if (ok) {
             state = entryHooked ? State.OK : State.PARTIAL;
