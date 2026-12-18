@@ -29,6 +29,7 @@ public final class Compat {
     private static final String[] SUPPORTED = {
             "48.3.2",
             "48.2.4",
+            "48.1.4",
             "47.9.3",
             "47.7.3",
             "47.0.3",

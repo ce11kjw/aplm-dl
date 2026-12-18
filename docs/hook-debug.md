@@ -103,7 +103,7 @@ com.x.featureswitches.FeatureSwitchesRepositoryImpl access_flags=0x11   → fina
 
 ---
 
-## 全量审计结果（2026-12-18，X 12.50/12.51/12.52，TikTok 48.2.4/48.3.2）
+## 全量审计结果（2026-12-18，X 12.50/12.51/12.52，TikTok 48.1.4/48.2.4/48.3.2）
 
 | 目标 | 形态 | 结论 |
 |---|---|---|
@@ -112,7 +112,7 @@ com.x.featureswitches.FeatureSwitchesRepositoryImpl access_flags=0x11   → fina
 | `com.x.network.x`(12.50/12.51) / `com.x.network.y`(12.52) | 接口，`a(...)` 是 default 方法（有体） | ✅ 有效；实现类 `com.x.network.g` 不覆写 `a` |
 | `com.x.models.v4/w4`、`x4/y4`、`i0/h0`、`b0/a0`、`r0/k0`、`media.download.d/e`、`deeplink.b`、`media.u`、`speedhold.p`、`largescreen.r`、`promoted.o0`、`u1` | 均为 class（含 abstract class 的 static 方法，有体） | ✅ 有效 |
 | `com.x.premium.upsell.w#a` / `upsell.y#a` | 12.50 在 w；12.51/12.52 换到 y（同为 `a(s,String)`） | ✅ 3.1.6 起双候选按签名匹配 |
-| TikTok `AwemeStatus` / `Aweme` / `AwemeACLShare` / `Comment` / `PhotoModeImageInfo` / `Video` / `ConvertHelper` / `Watermark*` 等 | 均为 class，目标方法有体 | ✅ 有效 |
+| TikTok `AwemeStatus` / `Aweme` / `AwemeACLShare` / `Comment` / `PhotoModeImageInfo` / `Video` / `ConvertHelper` / `Watermark*` 等 | 均为 class，目标方法有体（48.1.4 同） | ✅ 有效 |
 | `Aweme#getAwemeId`（AwemeTracker 探针） | 两版均不存在 | ✅ 3.1.6 改为 `getAid` |
 | `WaterMarkComposer` / `WaterMarkComposerV2` | 48.x 均不存在（47.7.3 才有） | ✅ 3.1.6 补 `WaterMarkBuilder`（旧候选保留） |
 
