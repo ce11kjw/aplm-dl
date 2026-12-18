@@ -55,8 +55,11 @@ public final class TwShare {
     private static final Map<Object, Object> CACHE =
             Collections.synchronizedMap(new WeakHashMap<Object, Object>());
     private static final AtomicBoolean logged = new AtomicBoolean();
+    private static final AtomicBoolean logBuildFail = new AtomicBoolean();
     /** 宿主 ClassLoader：kotlinx 在宿主里，不能用模块自己的 loader 去 Class.forName。 */
     private static volatile ClassLoader hostCl;
+    /** 分享面板 #c 首参的 immutable list 类型（12.51/12.52 都是 immutableList.a）。 */
+    private static volatile Class<?> listType;
 
     private TwShare() {}
 
@@ -83,6 +86,7 @@ public final class TwShare {
                 L.w(TAG, "分享面板入口没找到（media.u#c / speedhold.p#c 签名变了？）");
                 return;
             }
+            listType = target.getParameterTypes()[0];
             final String sheetForLog = sheetName;
             XposedBridge.hookMethod(target, new XC_MethodHook() {
                 @Override protected void beforeHookedMethod(MethodHookParam p) {
@@ -144,17 +148,48 @@ public final class TwShare {
         }
     }
 
-    /** kotlinx.collections.immutable.a.O(Collection) → PersistentList（实际是 immutableList.a 的子类）。 */
+    /**
+     * kotlinx.collections.immutable 的「Collection → PersistentList」转换函数。
+     *
+     * 函数名每版 R8 重排：12.51 是 a.T(Iterable)->immutableList.a / O(Iterable)->d，
+     * 12.52 变成了 a.V(Iterable)->immutableList.a（O 已是无关函数）。
+     * 所以按签名找：静态、1 参、参数能接 List、返回值能赋给 #c 的首参类型。
+     */
     private static Object buildImmutable(List<Object> items) {
         try {
             Class<?> ext = Class.forName("kotlinx.collections.immutable.a", false, hostCl);
+            Class<?> need = listType;
+            Method best = null;
+            int bestScore = -1;
             for (Method m : ext.getMethods()) {
-                if (!"O".equals(m.getName()) || m.getParameterTypes().length != 1) continue;
-                if (!java.util.Collection.class.isAssignableFrom(m.getParameterTypes()[0])) continue;
-                m.setAccessible(true);
-                return m.invoke(null, items);
+                if (!java.lang.reflect.Modifier.isStatic(m.getModifiers())) continue;
+                Class<?>[] pt = m.getParameterTypes();
+                if (pt.length != 1) continue;
+                if (!pt[0].isAssignableFrom(java.util.List.class)) continue;   // 能接 List
+                Class<?> rt = m.getReturnType();
+                if (rt == void.class || rt.isPrimitive()) continue;
+                if (need != null && !need.isAssignableFrom(rt)) continue;      // 能赋给 #c 首参
+                int score = 0;
+                if (need != null && rt == need) score += 4;
+                if (pt[0] == java.util.Collection.class) score += 3;
+                else if (pt[0] == java.lang.Iterable.class) score += 2;
+                else if (pt[0] == java.lang.Object.class) score += 1;
+                if ("O".equals(m.getName()) || "V".equals(m.getName()) || "T".equals(m.getName())) score += 1;
+                if (score > bestScore) { bestScore = score; best = m; }
             }
-        } catch (Throwable ignored) { }
-        return null;
+            if (best == null) {
+                if (logBuildFail.compareAndSet(false, true)) {
+                    L.w(TAG, "immutable 列表转换函数没找到（listType=" + need + "）");
+                }
+                return null;
+            }
+            best.setAccessible(true);
+            return best.invoke(null, items);
+        } catch (Throwable t) {
+            if (logBuildFail.compareAndSet(false, true)) {
+                L.w(TAG, "immutable 列表转换失败: " + t);
+            }
+            return null;
+        }
     }
 }
