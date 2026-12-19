@@ -21,7 +21,8 @@ public final class Icons {
     public static final int SAVE = 10, ALBUM = 11, SHARE = 12, PURIFY = 13, GLOBE = 14;
     public static final int DL = 15, EYE = 16, LINK = 17, UNLOCK = 18, BLOCK = 19;
     // 小件
-    public static final int CHEV = 20, COPY = 21;
+    public static final int CHEV = 20, COPY = 21, CHECK = 22, REFRESH = 23;
+    public static final int BOLT = 24, INFO = 25, CONTRAST = 26, BRAND = 27, SHIELD = 28;
 
     private static final float STROKE = 1.75f;
 
@@ -156,6 +157,65 @@ public final class Icons {
             case COPY: {
                 c.drawRoundRect(new RectF(4, 4, 16, 16), 2f, 2f, p);
                 c.drawRoundRect(new RectF(8, 8, 20, 20), 2f, 2f, p);
+                break;
+            }
+            case CHECK: {
+                Path k = new Path();
+                k.moveTo(5, 12.5f); k.lineTo(10, 17.5f); k.lineTo(19, 7);
+                c.drawPath(k, p);
+                break;
+            }
+            case REFRESH: {
+                c.drawArc(new RectF(4.5f, 4.5f, 19.5f, 19.5f), 40, 280, false, p);
+                Path hd = new Path();
+                hd.moveTo(15.2f, 4.4f); hd.lineTo(18.3f, 7.4f); hd.lineTo(14.5f, 9.7f);
+                c.drawPath(hd, p);
+                break;
+            }
+            case BOLT: {
+                Path b = new Path();
+                b.moveTo(13, 3); b.lineTo(5.5f, 13.5f); b.lineTo(11.4f, 13.5f);
+                b.lineTo(11, 21); b.lineTo(18.5f, 10.5f); b.lineTo(12.6f, 10.5f);
+                b.close();
+                c.drawPath(b, p);
+                break;
+            }
+            case INFO: {
+                c.drawCircle(12, 12, 8, p);
+                c.drawLine(12, 11, 12, 16.5f, p);
+                c.drawCircle(12, 8f, 0.9f, p);
+                break;
+            }
+            case CONTRAST: {
+                c.drawCircle(12, 12, 8, p);
+                c.drawLine(12, 4, 12, 20, p);
+                Paint f = new Paint(p);
+                f.setStyle(Paint.Style.FILL);
+                Path half = new Path();
+                half.moveTo(12, 4);
+                half.arcTo(new RectF(4, 4, 20, 20), -90, 180);
+                half.close();
+                c.drawPath(half, f);
+                break;
+            }
+            case BRAND: {
+                Paint bp = new Paint(p);
+                bp.setStrokeWidth(2.3f);
+                Path m = new Path();
+                m.moveTo(5, 18); m.lineTo(5, 7); m.lineTo(12, 13.5f);
+                m.lineTo(19, 7); m.lineTo(19, 18);
+                c.drawPath(m, bp);
+                break;
+            }
+            case SHIELD: {
+                Path sh2 = new Path();
+                sh2.moveTo(12, 3); sh2.lineTo(19, 6); sh2.lineTo(19, 11.5f);
+                sh2.lineTo(12, 21); sh2.lineTo(5, 11.5f); sh2.lineTo(5, 6);
+                sh2.close();
+                c.drawPath(sh2, p);
+                Path ck = new Path();
+                ck.moveTo(8.8f, 11.8f); ck.lineTo(11.2f, 14.2f); ck.lineTo(15.4f, 9.4f);
+                c.drawPath(ck, p);
                 break;
             }
             default:

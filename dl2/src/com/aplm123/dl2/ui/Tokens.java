@@ -1,9 +1,13 @@
 package com.aplm123.dl2.ui;
 
 /**
- * 设计 token：配色 / 圆角 / 动效时长。
+ * 设计 token：墨存 4.0「暗夜仪表盘」。
  *
- * 方向：Linear 式克制 —— 去饱和近黑基底 + 单一强调色 + 小圆角控件 + 快动效。
+ * 方向（参考现代 B 端控制台）：
+ *   ① 近黑底 + 环境光晕（Art.Aura 画）；卡片用「上亮下暗的玻璃渐变 + 1px 细描边」
+ *   ② 主色翠绿，仅出现在：开启态开关、主按钮、选中 tab、关键数字徽章
+ *   ③ 图标一律放在彩色圆角徽章里（翠绿 / 星蓝 / 琥珀 / 紫罗兰 / 玫红 轮转）
+ *   ④ 大数字 + 小标签 + 胶囊 chip 的指标层级；卡片圆角 22、tile 16、胶囊 999、sheet 顶部 28
  * 颜色只在这里定义；界面里不再出现散落的 hex。
  */
 public final class Tokens {
@@ -14,16 +18,23 @@ public final class Tokens {
 
     // ── 语义角色（apply 时成对赋值）──
     public static int BG;          // 页面底
-    public static int SURFACE;     // 卡片
-    public static int SURFACE2;    // 次级容器（分段控件槽、sheet 内元素）
+    public static int SURFACE;     // 卡片实底（弹层 / 选中态）
+    public static int SURFACE2;    // 次级容器（tile / 分段槽 / 输入槽）
+    public static int CARD_TOP;    // 玻璃卡片渐变上端
+    public static int CARD_BOT;    // 玻璃卡片渐变下端
+    public static int CARD_STROKE; // 卡片 1px 描边
+    public static int PILL_BG;     // 次级胶囊底
+    public static int PILL_STROKE; // 次级胶囊描边
     public static int TEXT;
     public static int DIM;
     public static int FAINT;
     public static int LINE;
     public static int TRACK_OFF;
     public static int THUMB_OFF;
+    public static int THUMB_ON;
     public static int BAD;         // 不适配 / 错误
     public static int OK;          // 已适配 / 成功
+    public static int WARN;        // 提示
     public static int ACCENT;
     public static int ON_ACCENT;
     public static int ACCENT_CTR;
@@ -31,26 +42,39 @@ public final class Tokens {
     public static int NAV_BG;
     public static int LOG_BG;
     public static int LOG_FG;
+    public static int GLOW_A;      // 背景光晕：翠绿（右上）
+    public static int GLOW_B;      // 背景光晕：星蓝（左侧）
+    public static int GLOW_C;      // 背景光晕：琥珀（右下，很淡）
+    public static int BLUE;        // 徽章 / 装饰用的多彩色
+    public static int AMBER;
+    public static int VIOLET;
+    public static int ROSE;
 
-    /** 五套强调色：深色 primary/onPrimary/primaryContainer/onPrimaryContainer，浅色同序。 */
+    /**
+     * 五套强调色：深色 accent/onAccent/accentDim/onAccentContainer，
+     * 浅色 accent/onAccent/accentDim/onAccentContainer。
+     */
     public static final int[][] THEMES = {
-            { 0xffffb3b8, 0xff69001a, 0xff93002a, 0xffffd9dc,  0xff984061, 0xffffffff, 0xffffd9e2, 0xff3e001d }, // 玫瑰
-            { 0xffa8c7fa, 0xff00325b, 0xff0842a0, 0xffd3e3fd,  0xff415f91, 0xffffffff, 0xffd6e3ff, 0xff001b3e }, // 蓝
-            { 0xffb1d18a, 0xff0e2a00, 0xff354e16, 0xffcdeba4,  0xff4c662b, 0xffffffff, 0xffcdeba4, 0xff111f00 }, // 绿
-            { 0xffd0bcff, 0xff381e72, 0xff4f378b, 0xffeaddff,  0xff6750a4, 0xffffffff, 0xffeaddff, 0xff21005d }, // 紫
-            { 0xffffb68a, 0xff552100, 0xff783200, 0xffffdcc6,  0xff8b5000, 0xffffffff, 0xffffdcc6, 0xff2d1600 }, // 橙
+            { 0xff34e3a0, 0xff03261a, 0xff0e5a41, 0xffc9ffe9,  0xff0b8f62, 0xffffffff, 0xffb8f5dd, 0xff003524 }, // 翡翠
+            { 0xff6f9bff, 0xff04173d, 0xff2148a8, 0xffd9e3ff,  0xff2d5bd0, 0xffffffff, 0xffd6e2ff, 0xff001a45 }, // 星蓝
+            { 0xffffb454, 0xff2b1600, 0xff8a4a00, 0xffffe3c2,  0xffa85a00, 0xffffffff, 0xffffe0c2, 0xff301700 }, // 琥珀
+            { 0xffb08cff, 0xff200a4d, 0xff5a36b8, 0xffe9dcff,  0xff6a45d0, 0xffffffff, 0xffe6dbff, 0xff1d0a4a }, // 紫罗兰
+            { 0xffff6f91, 0xff3d0014, 0xff9c1f45, 0xffffd9e1,  0xffc2405f, 0xffffffff, 0xffffd9e1, 0xff400016 }, // 玫红
     };
-    public static final String[] THEME_NAMES = { "玫瑰", "蓝", "绿", "紫", "橙" };
+    public static final String[] THEME_NAMES = { "翡翠", "星蓝", "琥珀", "紫罗兰", "玫红" };
+    /** 主题色取色盘（不随明暗变的那颗点）。 */
+    public static final int[] SWATCH = { 0xff34e3a0, 0xff6f9bff, 0xffffb454, 0xffb08cff, 0xffff6f91 };
 
     // ── 圆角（dp）──
-    public static final int R_CARD = 16;
-    public static final int R_CTRL = 10;
-    public static final int R_SHEET = 24;
+    public static final int R_CARD = 22;
+    public static final int R_TILE = 16;
+    public static final int R_CTRL = 12;
+    public static final int R_SHEET = 28;
 
     // ── 动效（ms）──
     public static final int DUR_FAST = 120;
-    public static final int DUR_BASE = 160;
-    public static final int DUR_SHEET = 220;
+    public static final int DUR_BASE = 170;
+    public static final int DUR_SHEET = 240;
 
     /** 写定一套配色。themeIdx 越界时钳到合法范围。 */
     public static void apply(boolean d, int themeIdx) {
@@ -63,35 +87,63 @@ public final class Tokens {
         ON_ACC_CTR = d ? t[3] : t[7];
 
         if (d) {
-            BG = 0xff0e0f12;
-            SURFACE = 0xff15171b;
-            SURFACE2 = 0xff1c1f24;
-            TEXT = 0xffeceef2;
-            DIM = 0xffa9afba;
-            FAINT = 0xff8b909b;
-            LINE = 0xff262a31;
-            BAD = 0xffff6b6b;
-            OK = 0xff4ade80;
-            TRACK_OFF = 0xff2a2e36;
-            THUMB_OFF = 0xff9aa0ac;
-            NAV_BG = 0xff121418;
-            LOG_BG = 0xff0a0b0e;
-            LOG_FG = 0xffc9d1d9;
+            BG = 0xff05070b;
+            SURFACE = 0xff12161d;
+            SURFACE2 = 0xff171c26;
+            CARD_TOP = 0xff161b25;
+            CARD_BOT = 0xff0c1017;
+            CARD_STROKE = 0x1cffffff;
+            PILL_BG = 0x0dffffff;
+            PILL_STROKE = 0x1affffff;
+            TEXT = 0xfff1f5fa;
+            DIM = 0xff98a3b5;
+            FAINT = 0xff6c7789;
+            LINE = 0xff1e2532;
+            TRACK_OFF = 0xff242c39;
+            THUMB_OFF = 0xff8e98a9;
+            THUMB_ON = 0xffffffff;
+            BAD = 0xffff5c6c;
+            OK = 0xff34e3a0;
+            WARN = 0xffffb454;
+            NAV_BG = 0xff080b10;
+            LOG_BG = 0xff05070b;
+            LOG_FG = 0xffb9c5d6;
+            GLOW_A = 0x3334e3a0;
+            GLOW_B = 0x2b4a7dff;
+            GLOW_C = 0x14ffb454;
+            BLUE = 0xff6f9bff;
+            AMBER = 0xffffb454;
+            VIOLET = 0xffb08cff;
+            ROSE = 0xffff6f91;
         } else {
-            BG = 0xfff6f6f8;
+            BG = 0xfff2f5f9;
             SURFACE = 0xffffffff;
-            SURFACE2 = 0xffedeef2;
-            TEXT = 0xff111318;
-            DIM = 0xff5a6070;
-            FAINT = 0xff6b7280;
-            LINE = 0xffe3e5ea;
-            BAD = 0xffd93025;
-            OK = 0xff16a34a;
-            TRACK_OFF = 0xffd6d9e0;
-            THUMB_OFF = 0xff6b7280;
+            SURFACE2 = 0xffeef1f7;
+            CARD_TOP = 0xffffffff;
+            CARD_BOT = 0xfff8fafd;
+            CARD_STROKE = 0x14000000;
+            PILL_BG = 0x0a000000;
+            PILL_STROKE = 0x14000000;
+            TEXT = 0xff0d1117;
+            DIM = 0xff5b6575;
+            FAINT = 0xff8792a4;
+            LINE = 0xffe1e6ee;
+            TRACK_OFF = 0xffd5dbe6;
+            THUMB_OFF = 0xff7d8798;
+            THUMB_ON = 0xffffffff;
+            BAD = 0xffe5484d;
+            OK = 0xff12b886;
+            WARN = 0xffc97a00;
             NAV_BG = 0xffffffff;
-            LOG_BG = 0xfff2f3f6;
-            LOG_FG = 0xff1d1b20;
+            LOG_BG = 0xfff1f3f8;
+            LOG_FG = 0xff1b2330;
+            GLOW_A = 0x2634e3a0;
+            GLOW_B = 0x1f4a7dff;
+            GLOW_C = 0x10ffb454;
+            BLUE = 0xff3b66e0;
+            AMBER = 0xffc97a00;
+            VIOLET = 0xff7c55e6;
+            ROSE = 0xffd9436a;
         }
     }
 
@@ -99,12 +151,19 @@ public final class Tokens {
         return (color & 0x00ffffff) | ((alpha & 0xff) << 24);
     }
 
+    /** 把颜色朝某方向调一点（f=0 原色，f=1 到 target）。 */
+    public static int mix(int a, int b, float f) {
+        int ar = (a >> 16) & 0xff, ag = (a >> 8) & 0xff, ab = a & 0xff;
+        int br = (b >> 16) & 0xff, bg = (b >> 8) & 0xff, bb = b & 0xff;
+        int r = (int) (ar + (br - ar) * f);
+        int g = (int) (ag + (bg - ag) * f);
+        int bl = (int) (ab + (bb - ab) * f);
+        return 0xff000000 | (r << 16) | (g << 8) | bl;
+    }
+
     /** 浅色底上把强调色压深一档，保证对比度。 */
     public static int ramp(int c) {
         if (dark) return c;
-        int r = (int) (((c >> 16) & 0xff) * 0.68f);
-        int g = (int) (((c >> 8) & 0xff) * 0.68f);
-        int b = (int) ((c & 0xff) * 0.68f);
-        return 0xff000000 | (r << 16) | (g << 8) | b;
+        return mix(c, 0xff000000, 0.32f);
     }
 }

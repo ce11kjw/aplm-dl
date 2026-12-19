@@ -25,8 +25,8 @@ import android.widget.TextView;
 import java.util.WeakHashMap;
 
 /**
- * 通用小件：圆角 / 水波纹 / 底部弹层 / 按压反馈 / 入场动效。
- * 弹层统一从底部滑入（220ms decelerate），背景 Tokens.SURFACE、顶部圆角 24。
+ * 通用小件：玻璃卡片 / 渐变胶囊 / 水波纹 / 底部弹层 / 按压反馈 / 入场动效。
+ * 弹层从底部滑入（240ms decelerate），暗色玻璃底、顶部圆角 28。
  */
 public final class Widgets {
 
@@ -46,6 +46,11 @@ public final class Widgets {
         return Math.round(v * c.getResources().getDisplayMetrics().density);
     }
 
+    /** 1px 级细线宽度（高密度屏也不至于粗成一条杠）。 */
+    public static int hair(Context c) {
+        return Math.max(1, Math.round(0.7f * c.getResources().getDisplayMetrics().density));
+    }
+
     public static GradientDrawable round(int color, float radiusPx) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(color);
@@ -59,6 +64,27 @@ public final class Widgets {
         return g;
     }
 
+    /** 竖向渐变（上亮下暗）：主按钮 / 高亮胶囊。 */
+    public static GradientDrawable gradient(int top, int bottom, float radiusPx) {
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{ top, bottom });
+        g.setCornerRadius(radiusPx);
+        return g;
+    }
+
+    /** 玻璃卡片：上亮下暗渐变 + 1px 细描边，圆角 R_CARD。 */
+    public static GradientDrawable glass(Context c) {
+        return glass(c, Tokens.R_CARD);
+    }
+
+    public static GradientDrawable glass(Context c, int radiusDp) {
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{ Tokens.CARD_TOP, Tokens.CARD_BOT });
+        g.setCornerRadius(dp(c, radiusDp));
+        g.setStroke(hair(c), Tokens.CARD_STROKE);
+        return g;
+    }
+
     /** 透明底 + 水波纹（圆角矩形遮罩）。 */
     public static Drawable ripple(float radiusPx, int rippleColor) {
         GradientDrawable mask = round(0xffffffff, radiusPx);
@@ -68,6 +94,12 @@ public final class Widgets {
     /** 带底色的水波纹。 */
     public static Drawable rippleOn(int color, float radiusPx, int rippleColor) {
         GradientDrawable content = round(color, radiusPx);
+        GradientDrawable mask = round(0xffffffff, radiusPx);
+        return new RippleDrawable(ColorStateList.valueOf(rippleColor), content, mask);
+    }
+
+    /** 任意底图 + 圆角水波纹。 */
+    public static Drawable rippleWrap(Drawable content, float radiusPx, int rippleColor) {
         GradientDrawable mask = round(0xffffffff, radiusPx);
         return new RippleDrawable(ColorStateList.valueOf(rippleColor), content, mask);
     }
@@ -124,7 +156,7 @@ public final class Widgets {
         v.setTranslationY(dp(c, 10));
         v.animate().alpha(1f).translationY(0f)
                 .setStartDelay(delayMs)
-                .setDuration(190)
+                .setDuration(200)
                 .setInterpolator(new DecelerateInterpolator(1.4f)).start();
     }
 
@@ -154,19 +186,19 @@ public final class Widgets {
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(a, 20);
-        box.setPadding(pad, dp(a, 10), pad, dp(a, 20));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Tokens.SURFACE);
-        bg.setCornerRadii(new float[]{
-                dp(a, Tokens.R_SHEET), dp(a, Tokens.R_SHEET),
-                dp(a, Tokens.R_SHEET), dp(a, Tokens.R_SHEET), 0, 0, 0, 0 });
+        box.setPadding(pad, dp(a, 10), pad, dp(a, 22));
+        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{ Tokens.SURFACE, Tokens.mix(Tokens.SURFACE, Tokens.BG, 0.55f) });
+        float r = dp(a, Tokens.R_SHEET);
+        bg.setCornerRadii(new float[]{ r, r, r, r, 0, 0, 0, 0 });
+        bg.setStroke(hair(a), Tokens.CARD_STROKE);
         box.setBackground(bg);
 
         View grip = new View(a);
-        grip.setBackground(round(Tokens.withAlpha(Tokens.TEXT, 0x33), dp(a, 100)));
-        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(dp(a, 36), dp(a, 4));
+        grip.setBackground(round(Tokens.withAlpha(Tokens.TEXT, 0x40), dp(a, 100)));
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(dp(a, 38), dp(a, 4));
         glp.gravity = Gravity.CENTER_HORIZONTAL;
-        glp.bottomMargin = dp(a, 14);
+        glp.bottomMargin = dp(a, 16);
         box.addView(grip, glp);
 
         box.addView(content, new LinearLayout.LayoutParams(
@@ -184,6 +216,7 @@ public final class Widgets {
             w.setWindowAnimations(0);
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             w.setGravity(Gravity.BOTTOM);
+            try { w.setDimAmount(0.62f); } catch (Throwable ignored) { }
         }
         bind(dlg, box);
         dlg.setContentView(box);
@@ -215,11 +248,11 @@ public final class Widgets {
         t.setTextColor(Tokens.TEXT);
         t.setTextSize(17);
         t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setPadding(dp(a, 4), 0, 0, dp(a, 12));
+        t.setPadding(dp(a, 2), 0, 0, dp(a, 14));
         return t;
     }
 
-    /** 单选弹层：标题 + 选项列表，选中项用强调色 + 圆点。 */
+    /** 单选弹层：标题 + 选项列表；选中项是强调色描边胶囊 + 对勾。 */
     public static Dialog options(Activity a, String title, final String[] labels,
                                  int selected, final OnPick cb) {
         LinearLayout col = new LinearLayout(a);
@@ -234,8 +267,15 @@ public final class Widgets {
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setMinimumHeight(dp(a, 52));
-            row.setPadding(dp(a, 12), 0, dp(a, 12), 0);
-            row.setBackground(ripple(dp(a, Tokens.R_CTRL), Tokens.withAlpha(Tokens.TEXT, 0x18)));
+            row.setPadding(dp(a, 14), 0, dp(a, 14), 0);
+            if (on) {
+                row.setBackground(rippleWrap(roundStroke(
+                        Tokens.withAlpha(Tokens.ACCENT, 0x1c), dp(a, 14), hair(a) + 1,
+                        Tokens.withAlpha(Tokens.ACCENT, 0x66)),
+                        dp(a, 14), Tokens.withAlpha(Tokens.ACCENT, 0x30)));
+            } else {
+                row.setBackground(ripple(dp(a, 14), Tokens.withAlpha(Tokens.TEXT, 0x12)));
+            }
             press(row, 0.985f);
 
             TextView tv = new TextView(a);
@@ -246,10 +286,10 @@ public final class Widgets {
             row.addView(tv, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-            View dot = new View(a);
-            dot.setBackground(round(Tokens.ACCENT, dp(a, 100)));
-            dot.setVisibility(on ? View.VISIBLE : View.INVISIBLE);
-            row.addView(dot, new LinearLayout.LayoutParams(dp(a, 8), dp(a, 8)));
+            Icons.IconView ck = new Icons.IconView(a, Icons.CHECK,
+                    on ? Tokens.ACCENT : Tokens.FAINT);
+            ck.setVisibility(on ? View.VISIBLE : View.INVISIBLE);
+            row.addView(ck, new LinearLayout.LayoutParams(dp(a, 18), dp(a, 18)));
 
             row.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
@@ -257,8 +297,10 @@ public final class Widgets {
                     if (cb != null) cb.onPick(idx);
                 }
             });
-            col.addView(row, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = dp(a, 8);
+            col.addView(row, lp);
         }
         holder[0] = sheet(a, col, 0f);
         return holder[0];
@@ -276,7 +318,7 @@ public final class Widgets {
             m.setTextColor(Tokens.DIM);
             m.setTextSize(13);
             m.setLineSpacing(dp(a, 4), 1f);
-            m.setPadding(dp(a, 4), 0, dp(a, 4), dp(a, 16));
+            m.setPadding(dp(a, 2), 0, dp(a, 2), dp(a, 18));
             col.addView(m);
         }
 
@@ -316,7 +358,7 @@ public final class Widgets {
         m.setTextColor(Tokens.DIM);
         m.setTextSize(13.5f);
         m.setLineSpacing(dp(a, 5), 1f);
-        m.setPadding(dp(a, 4), 0, dp(a, 4), dp(a, 18));
+        m.setPadding(dp(a, 2), 0, dp(a, 2), dp(a, 18));
         col.addView(m);
 
         TextView ok = pill(a, "知道了", true);
@@ -330,18 +372,26 @@ public final class Widgets {
         return holder[0];
     }
 
-    /** 胶囊按钮：primary = 强调色实底，否则 tonal。最小高度 48dp。 */
+    /** 胶囊按钮：primary = 强调色渐变实底 + 深色字；否则玻璃胶囊 + 描边。最小高度 46dp。 */
     public static TextView pill(Activity a, String text, boolean primary) {
         TextView b = new TextView(a);
         b.setText(text);
         b.setTextSize(14);
         b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setTextColor(primary ? Tokens.ON_ACCENT : Tokens.ACCENT);
+        b.setTextColor(primary ? Tokens.ON_ACCENT : Tokens.TEXT);
         b.setGravity(Gravity.CENTER);
-        b.setMinHeight(dp(a, 48));
-        b.setPadding(dp(a, 16), dp(a, 12), dp(a, 16), dp(a, 12));
-        b.setBackground(rippleOn(primary ? Tokens.ACCENT : Tokens.withAlpha(Tokens.ACCENT, 0x1f),
-                dp(a, 24), Tokens.withAlpha(Tokens.ON_ACCENT, primary ? 0x40 : 0x20)));
+        b.setMinHeight(dp(a, 46));
+        b.setPadding(dp(a, 16), dp(a, 11), dp(a, 16), dp(a, 11));
+        float r = dp(a, 100);
+        if (primary) {
+            int top = Tokens.ACCENT;
+            int bot = Tokens.mix(Tokens.ACCENT, 0xff000000, 0.16f);
+            b.setBackground(rippleWrap(gradient(top, bot, r), r,
+                    Tokens.withAlpha(Tokens.ON_ACCENT, 0x40)));
+        } else {
+            b.setBackground(rippleWrap(roundStroke(Tokens.PILL_BG, r, hair(a), Tokens.PILL_STROKE),
+                    r, Tokens.withAlpha(Tokens.TEXT, 0x18)));
+        }
         press(b, 0.96f);
         return b;
     }
