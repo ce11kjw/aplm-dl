@@ -19,6 +19,7 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.OvershootInterpolator;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -186,7 +187,7 @@ public final class Widgets {
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(a, 20);
-        box.setPadding(pad, dp(a, 10), pad, dp(a, 22));
+        box.setPadding(pad, dp(a, 6), pad, dp(a, 22));
         GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{ Tokens.SURFACE, Tokens.mix(Tokens.SURFACE, Tokens.BG, 0.55f) });
         float r = dp(a, Tokens.R_SHEET);
@@ -194,12 +195,14 @@ public final class Widgets {
         bg.setStroke(hair(a), Tokens.CARD_STROKE);
         box.setBackground(bg);
 
+        // 拖拽区：整条 26dp 高都能抓着往下拉，不只那根 4dp 的横杠
+        FrameLayout dragZone = new FrameLayout(a);
+        dragZone.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(a, 26)));
         View grip = new View(a);
-        grip.setBackground(round(Tokens.withAlpha(Tokens.TEXT, 0x40), dp(a, 100)));
-        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(dp(a, 38), dp(a, 4));
-        glp.gravity = Gravity.CENTER_HORIZONTAL;
-        glp.bottomMargin = dp(a, 16);
-        box.addView(grip, glp);
+        grip.setBackground(round(Tokens.withAlpha(Tokens.TEXT, 0x45), dp(a, 100)));
+        dragZone.addView(grip, new FrameLayout.LayoutParams(dp(a, 40), dp(a, 4), Gravity.CENTER));
+        box.addView(dragZone);
 
         box.addView(content, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -239,7 +242,77 @@ public final class Widgets {
                 }
             });
         }
+        dragDismiss(dlg, box, dragZone);
+        haptic(a);
         return dlg;
+    }
+
+    /** 轻触感反馈（跟随系统「触感反馈」开关）。 */
+    public static void haptic(Activity a) {
+        if (a == null) return;
+        try {
+            a.getWindow().getDecorView().performHapticFeedback(
+                    android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+        } catch (Throwable ignored) { }
+    }
+
+    /**
+     * 弹层下滑关闭：按住顶部拖拽区往下拖，跟手位移 + 淡出；
+     * 松手时超过自身高度 18% 就收掉，否则弹回原位。
+     */
+    public static void dragDismiss(final Dialog dlg, final View box, final View handle) {
+        if (dlg == null || box == null || handle == null) return;
+        handle.setOnTouchListener(new View.OnTouchListener() {
+            float startY, startT;
+            boolean drag;
+
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        startY = e.getRawY();
+                        startT = box.getTranslationY();
+                        drag = true;
+                        box.animate().cancel();
+                        return true;
+                    case MotionEvent.ACTION_MOVE: {
+                        if (!drag) return false;
+                        float dy = e.getRawY() - startY;
+                        if (dy < 0) dy = 0;
+                        float t = startT + dy;
+                        float h = Math.max(1f, box.getHeight());
+                        box.setTranslationY(t);
+                        box.setAlpha(Math.max(0.35f, 1f - t / h));
+                        return true;
+                    }
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL: {
+                        if (!drag) return false;
+                        drag = false;
+                        final float h = Math.max(1f, box.getHeight());
+                        float dy = box.getTranslationY();
+                        if (e.getActionMasked() == MotionEvent.ACTION_UP && dy > h * 0.18f) {
+                            SHEETS.remove(dlg);
+                            box.animate().translationY(h).alpha(0f)
+                                    .setDuration(150)
+                                    .setInterpolator(new DecelerateInterpolator()).start();
+                            new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+                                @Override public void run() {
+                                    try { if (dlg.isShowing()) dlg.dismiss(); }
+                                    catch (Throwable ignored) { }
+                                }
+                            }, 150);
+                        } else {
+                            box.animate().translationY(0f).alpha(1f)
+                                    .setDuration(200)
+                                    .setInterpolator(new OvershootInterpolator(1.2f)).start();
+                        }
+                        return true;
+                    }
+                    default:
+                        return false;
+                }
+            }
+        });
     }
 
     private static TextView sheetTitle(Activity a, String title) {

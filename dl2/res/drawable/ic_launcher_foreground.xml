@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- 星蓝错位底层 -->
+    <group android:translateX="2.4" android:translateY="2.4">
+        <path android:pathData="M39,68 L39,37 L54,52 L69,37 L69,68"
+            android:fillColor="#00000000"
+            android:strokeColor="#665B8CFF"
+            android:strokeWidth="6.5"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"/>
+    </group>
+    <!-- 翠绿主笔画（墨存的 M 标） -->
+    <path android:pathData="M39,68 L39,37 L54,52 L69,37 L69,68"
+        android:fillColor="#00000000"
+        android:strokeColor="#FF34E3A0"
+        android:strokeWidth="6.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"/>
+</vector>

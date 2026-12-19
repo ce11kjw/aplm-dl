@@ -48,13 +48,47 @@ public final class Art {
         }
     }
 
-    /** 渐变圆环：底轨 + 翠绿→星蓝主弧 + 内圈细弧 + 端点圆点。 */
+    /** 进度圆环：底轨 + 按开启比例绘制的翠绿→星蓝主弧 + 内圈细弧。 */
     public static final class Ring extends View {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private float drawn = 0f;
+        private android.animation.ValueAnimator anim;
 
         public Ring(Context c) {
             super(c);
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+
+        /** 0..1：开启比例。animate=true 时 420ms 缓动过去。 */
+        public void setProgress(float target, boolean animate) {
+            target = Math.max(0f, Math.min(1f, target));
+            if (anim != null) { anim.cancel(); anim = null; }
+            if (!animate || reduced()) {
+                drawn = target;
+                invalidate();
+                return;
+            }
+            anim = android.animation.ValueAnimator.ofFloat(drawn, target);
+            anim.setDuration(420);
+            anim.setInterpolator(new android.view.animation.DecelerateInterpolator(1.4f));
+            anim.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+                @Override public void onAnimationUpdate(android.animation.ValueAnimator a) {
+                    drawn = (Float) a.getAnimatedValue();
+                    invalidate();
+                }
+            });
+            anim.start();
+        }
+
+        private boolean reduced() {
+            try {
+                float s = android.provider.Settings.Global.getFloat(
+                        getContext().getContentResolver(),
+                        android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
+                return s == 0f;
+            } catch (Throwable t) {
+                return false;
+            }
         }
 
         @Override protected void onDraw(Canvas c) {
@@ -62,41 +96,49 @@ public final class Art {
             float m = Math.min(w, h);
             if (m <= 0) return;
             float cx = w / 2f, cy = h / 2f;
+
+            p.setShader(null);
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeCap(Paint.Cap.ROUND);
 
             // 底轨
             float r1 = m * 0.36f;
-            p.setShader(null);
-            p.setColor(Tokens.withAlpha(Tokens.ACCENT, 0x1f));
+            p.setColor(Tokens.withAlpha(Tokens.TEXT, 0x1a));
             p.setStrokeWidth(m * 0.10f);
             c.drawCircle(cx, cy, r1, p);
 
-            // 主弧：翠绿 → 星蓝 → 翠绿
-            SweepGradient sg = new SweepGradient(cx, cy,
-                    new int[]{ Tokens.ACCENT, Tokens.BLUE, Tokens.ACCENT },
-                    new float[]{ 0f, 0.5f, 1f });
-            Matrix mx = new Matrix();
-            mx.setRotate(-115f, cx, cy);
-            sg.setLocalMatrix(mx);
-            p.setShader(sg);
-            p.setStrokeWidth(m * 0.10f);
-            RectF r1r = new RectF(cx - r1, cy - r1, cx + r1, cy + r1);
-            c.drawArc(r1r, 0, 248, false, p);
+            // 内圈细弧（跟着进度一起长）
+            if (drawn > 0.01f) {
+                float r2 = m * 0.20f;
+                p.setColor(Tokens.withAlpha(Tokens.BLUE, 0x99));
+                p.setStrokeWidth(m * 0.035f);
+                RectF r2r = new RectF(cx - r2, cy - r2, cx + r2, cy + r2);
+                c.drawArc(r2r, -90f, 170f * drawn, false, p);
+            }
 
-            // 内圈细弧
-            float r2 = m * 0.20f;
-            p.setShader(null);
-            p.setColor(Tokens.withAlpha(Tokens.BLUE, 0xaa));
-            p.setStrokeWidth(m * 0.035f);
-            RectF r2r = new RectF(cx - r2, cy - r2, cx + r2, cy + r2);
-            c.drawArc(r2r, 30, 170, false, p);
+            // 主弧：翠绿 → 星蓝 → 翠绿，从 12 点方向顺时针
+            RectF rr = new RectF(cx - r1, cy - r1, cx + r1, cy + r1);
+            if (drawn > 0.01f) {
+                SweepGradient sg = new SweepGradient(cx, cy,
+                        new int[]{ Tokens.ACCENT, Tokens.BLUE, Tokens.ACCENT },
+                        new float[]{ 0f, 0.5f, 1f });
+                Matrix mx = new Matrix();
+                mx.setRotate(-90f, cx, cy);
+                sg.setLocalMatrix(mx);
+                p.setShader(sg);
+                p.setStrokeWidth(m * 0.10f);
+                c.drawArc(rr, -90f, Math.min(359.9f, 360f * drawn), false, p);
+                p.setShader(null);
+            }
 
-            // 主弧终点小圆点
-            p.setStyle(Paint.Style.FILL);
-            p.setColor(Tokens.ACCENT);
-            double a = Math.toRadians(-115 + 248);
-            c.drawCircle(cx + r1 * (float) Math.cos(a), cy + r1 * (float) Math.sin(a), m * 0.04f, p);
+            // 进度端点小圆点
+            if (drawn > 0.02f && drawn < 0.995f) {
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(Tokens.ACCENT);
+                double a = Math.toRadians(-90 + 360 * drawn);
+                c.drawCircle(cx + r1 * (float) Math.cos(a), cy + r1 * (float) Math.sin(a),
+                        m * 0.045f, p);
+            }
         }
     }
 }

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="splash_bg_color">#FF05070B</color>
+    <color name="nav_bg_color">#FF080B10</color>
+    <color name="accent_color">#FF34E3A0</color>
+</resources>

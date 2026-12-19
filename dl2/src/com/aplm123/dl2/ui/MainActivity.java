@@ -9,11 +9,14 @@ import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.TextUtils;
 import android.text.style.ForegroundColorSpan;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -120,7 +123,25 @@ public final class MainActivity extends Activity {
 
     /** Hero 指标区。 */
     private TextView heroBig, heroTotal, heroChip;
+    private Art.Ring heroRing;
     private Flow heroPills;
+    private int heroShown = -1;
+    private android.animation.ValueAnimator heroAnim;
+
+    /** 日志页：自动刷新。 */
+    private boolean autoLog;
+    private TextView autoLogChip;
+    private final Handler logTickHandler = new Handler(Looper.getMainLooper());
+    private final Runnable logTick = new Runnable() {
+        @Override public void run() {
+            if (!autoLog) return;
+            if (currentTab >= 0 && currentTab < tabs.size()
+                    && tabs.get(currentTab).page == logPage) {
+                refreshLog();
+            }
+            logTickHandler.postDelayed(this, 2500);
+        }
+    };
 
     private float d;
     private LinearLayout root;
@@ -153,7 +174,7 @@ public final class MainActivity extends Activity {
         outer.addView(new Art.Aura(this), new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        scroll = new ScrollView(this);
+        scroll = new SwipeScroll(this);
         scroll.setFillViewport(true);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -205,7 +226,7 @@ public final class MainActivity extends Activity {
                         final String body = tail(text, 400);
                         runOnUiThread(new Runnable() {
                             @Override public void run() {
-                                if (logView != null) logView.setText(body);
+                                if (logView != null) setLog(body);
                             }
                         });
                     }
@@ -226,6 +247,22 @@ public final class MainActivity extends Activity {
         for (Runnable r : painters) {
             try { r.run(); } catch (Throwable ignored) { }
         }
+        logTickHandler.removeCallbacks(logTick);
+        if (autoLog) logTickHandler.postDelayed(logTick, 2500);
+    }
+
+    @Override protected void onPause() {
+        super.onPause();
+        logTickHandler.removeCallbacks(logTick);
+    }
+
+    /** 返回键：不在首页先回首页，再按一次才退出。 */
+    @Override public void onBackPressed() {
+        if (currentTab != 0) {
+            showPage(0);
+            return;
+        }
+        super.onBackPressed();
     }
 
     // ─────────── 顶部：品牌标 + 字标 + 版本胶囊 ───────────
@@ -281,6 +318,7 @@ public final class MainActivity extends Activity {
         t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(11), dp(5), dp(11), dp(5));
+        t.setFontFeatureSettings("tnum");
         t.setBackground(Widgets.roundStroke(withAlpha(ACCENT, 0x14), dp(100),
                 Widgets.hair(this), withAlpha(ACCENT, 0x3d)));
         return t;
@@ -322,6 +360,7 @@ public final class MainActivity extends Activity {
         heroBig.setTypeface(Typeface.DEFAULT_BOLD);
         heroBig.setLetterSpacing(-0.02f);
         heroBig.setIncludeFontPadding(false);
+        heroBig.setFontFeatureSettings("tnum");
         numRow.addView(heroBig);
 
         heroTotal = new TextView(this);
@@ -329,6 +368,7 @@ public final class MainActivity extends Activity {
         heroTotal.setTextColor(FAINT);
         heroTotal.setTextSize(14);
         heroTotal.setPadding(dp(7), 0, 0, dp(4));
+        heroTotal.setFontFeatureSettings("tnum");
         numRow.addView(heroTotal);
         col.addView(numRow);
 
@@ -342,13 +382,13 @@ public final class MainActivity extends Activity {
         stage.addView(col, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        Art.Ring ring = new Art.Ring(this);
+        heroRing = new Art.Ring(this);
         FrameLayout.LayoutParams rlp = new FrameLayout.LayoutParams(dp(96), dp(96));
         rlp.gravity = Gravity.END | Gravity.TOP;
         rlp.topMargin = -dp(6);
         rlp.rightMargin = -dp(4);
-        ring.setAlpha(0.95f);
-        stage.addView(ring, rlp);
+        heroRing.setAlpha(0.95f);
+        stage.addView(heroRing, rlp);
 
         card.addView(stage);
 
@@ -356,6 +396,34 @@ public final class MainActivity extends Activity {
         heroPills.setPadding(0, dp(14), 0, 0);
         card.addView(heroPills, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // 快捷胶囊：复制诊断 / 刷新日志 / 检查更新
+        LinearLayout quick = new LinearLayout(this);
+        quick.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        qlp.topMargin = dp(12);
+        quick.setLayoutParams(qlp);
+
+        LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        p1.rightMargin = dp(8);
+        quick.addView(quickPill(Icons.COPY, "复制诊断", new View.OnClickListener() {
+            @Override public void onClick(View v) { copyDiag(); }
+        }), p1);
+        LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        p2.rightMargin = dp(8);
+        quick.addView(quickPill(Icons.REFRESH, "刷新日志", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                refreshLog();
+                toast("日志已刷新");
+            }
+        }), p2);
+        quick.addView(quickPill(Icons.BOLT, "检查更新", new View.OnClickListener() {
+            @Override public void onClick(View v) { checkUpdate(null); }
+        }), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        card.addView(quick);
         return card;
     }
 
@@ -433,14 +501,19 @@ public final class MainActivity extends Activity {
             total += PHOTOS_KEYS.length;
             for (String k : PHOTOS_KEYS) if (Store.getBool(k, true)) on++;
         }
+        boolean animate = heroShown >= 0;
+        if (heroRing != null) {
+            heroRing.setProgress(total == 0 ? 0f : (float) on / total, animate);
+        }
         if (total == 0) {
+            if (heroAnim != null) { heroAnim.cancel(); heroAnim = null; }
             heroBig.setText("--");
             heroTotal.setText("/ 0");
             heroChip.setText("未检测到宿主");
             heroChip.setTextColor(FAINT);
             heroChip.setBackground(Widgets.round(withAlpha(FAINT, 0x1c), dp(100)));
         } else {
-            heroBig.setText(String.valueOf(on));
+            animateHeroNumber(on, animate);
             heroTotal.setText("/ " + total);
             boolean all = on == total;
             int c = all ? OK : (on > 0 ? ACCENT : FAINT);
@@ -448,7 +521,30 @@ public final class MainActivity extends Activity {
             heroChip.setTextColor(c);
             heroChip.setBackground(Widgets.round(withAlpha(c, 0x1c), dp(100)));
         }
+        heroShown = on;
         rebuildHostPills();
+    }
+
+    /** 大数字滚动：8 → 9 走 260ms 缓动，而不是硬跳。 */
+    private void animateHeroNumber(final int to, boolean animate) {
+        if (heroBig == null) return;
+        if (heroAnim != null) { heroAnim.cancel(); heroAnim = null; }
+        int from;
+        try { from = Integer.parseInt(heroBig.getText().toString()); }
+        catch (Throwable t) { from = to; }
+        if (!animate || heroShown < 0 || from == to || Widgets.reducedMotion(this)) {
+            heroBig.setText(String.valueOf(to));
+            return;
+        }
+        heroAnim = android.animation.ValueAnimator.ofInt(from, to);
+        heroAnim.setDuration(280);
+        heroAnim.setInterpolator(new DecelerateInterpolator());
+        heroAnim.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+            @Override public void onAnimationUpdate(android.animation.ValueAnimator a) {
+                heroBig.setText(String.valueOf((Integer) a.getAnimatedValue()));
+            }
+        });
+        heroAnim.start();
     }
 
     // ─────────── 页面容器 ───────────
@@ -525,6 +621,79 @@ public final class MainActivity extends Activity {
         }
     }
 
+    /** 纵向滚动 + 横向滑动切 tab：横向位移超过 28dp 且明显横于纵向时接管手势。 */
+    private final class SwipeScroll extends ScrollView {
+        private float downX, downY;
+        private boolean swiping;
+        private final int slop;
+
+        SwipeScroll(Context c) {
+            super(c);
+            slop = dp(28);
+        }
+
+        @Override public boolean onInterceptTouchEvent(MotionEvent ev) {
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    downX = ev.getX();
+                    downY = ev.getY();
+                    swiping = false;
+                    break;
+                case MotionEvent.ACTION_MOVE: {
+                    float dx = ev.getX() - downX;
+                    float dy = ev.getY() - downY;
+                    if (!swiping && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.5f) {
+                        swiping = true;
+                        return true;
+                    }
+                    break;
+                }
+                default:
+                    break;
+            }
+            return super.onInterceptTouchEvent(ev);
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent ev) {
+            if (!swiping) return super.onTouchEvent(ev);
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_MOVE: {
+                    float dx = ev.getX() - downX;
+                    float lim = dp(90);
+                    if (dx > lim) dx = lim;
+                    else if (dx < -lim) dx = -lim;
+                    if (root != null) root.setTranslationX(dx * 0.35f);
+                    return true;
+                }
+                case MotionEvent.ACTION_UP: {
+                    swiping = false;
+                    float dx = ev.getX() - downX;
+                    if (root != null) {
+                        root.animate().translationX(0f).setDuration(170)
+                                .setInterpolator(new DecelerateInterpolator()).start();
+                    }
+                    if (dx <= -dp(56)) stepTab(1);
+                    else if (dx >= dp(56)) stepTab(-1);
+                    return true;
+                }
+                case MotionEvent.ACTION_CANCEL:
+                    swiping = false;
+                    if (root != null) root.setTranslationX(0f);
+                    return true;
+                default:
+                    return true;
+            }
+        }
+    }
+
+    /** 滑到相邻 tab；到头不动。 */
+    private void stepTab(int dir) {
+        int n = currentTab + dir;
+        if (n < 0 || n >= tabs.size()) return;
+        tapLight();
+        showPage(n);
+    }
+
     // ─────────── 底部导航（贴底玻璃栏）───────────
 
     private View bottomNav() {
@@ -578,7 +747,7 @@ public final class MainActivity extends Activity {
             t.navLabel = lb;
 
             item.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { showPage(idx); }
+                @Override public void onClick(View v) { tapLight(); showPage(idx); }
             });
             Widgets.press(item, 0.94f);
             bar.addView(item, new LinearLayout.LayoutParams(0,
@@ -749,13 +918,48 @@ public final class MainActivity extends Activity {
 
     private View emptyCard() {
         LinearLayout card = card();
-        card.addView(caption("未检测到宿主"));
-        TextView t = new TextView(this);
-        t.setText("装好 TikTok、X 或 Google 相册之后回到这里，就会出现对应的页面。");
-        t.setTextColor(DIM);
-        t.setTextSize(12.5f);
-        t.setLineSpacing(dp(4), 1f);
-        card.addView(t);
+        card.addView(caption("还没有可适配的宿主"));
+        String[][] steps = {
+                { "1", "在 LSPosed 里启用「墨存」", "模块页勾选启用，作用域勾上 TikTok / X / Google 相册" },
+                { "2", "强停宿主再打开", "把宿主从最近任务划掉，重新打开刷两下" },
+                { "3", "回到这里", "对应页面会自动出现；日志页可看注入结果" },
+        };
+        for (int i = 0; i < steps.length; i++) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setPadding(0, dp(8), 0, dp(8));
+
+            TextView no = new TextView(this);
+            no.setText(steps[i][0]);
+            no.setTextColor(ACCENT);
+            no.setTextSize(12);
+            no.setTypeface(Typeface.DEFAULT_BOLD);
+            no.setGravity(Gravity.CENTER);
+            no.setBackground(Widgets.roundStroke(withAlpha(ACCENT, 0x22), dp(100),
+                    Widgets.hair(this), withAlpha(ACCENT, 0x48)));
+            LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(dp(28), dp(28));
+            nlp.rightMargin = dp(12);
+            row.addView(no, nlp);
+
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            TextView st = new TextView(this);
+            st.setText(steps[i][1]);
+            st.setTextColor(TEXT);
+            st.setTextSize(13.5f);
+            st.setTypeface(Typeface.DEFAULT_BOLD);
+            col.addView(st);
+            TextView sd = new TextView(this);
+            sd.setText(steps[i][2]);
+            sd.setTextColor(DIM);
+            sd.setTextSize(11.5f);
+            sd.setLineSpacing(dp(2), 1f);
+            sd.setPadding(0, dp(2), 0, 0);
+            col.addView(sd);
+            row.addView(col, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            card.addView(row);
+        }
         return card;
     }
 
@@ -776,6 +980,32 @@ public final class MainActivity extends Activity {
         cap.setPadding(0, 0, 0, 0);
         head.addView(cap, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        autoLog = Store.getBool("log_auto", false);
+        autoLogChip = new TextView(this);
+        autoLogChip.setTextSize(11);
+        autoLogChip.setTypeface(Typeface.DEFAULT_BOLD);
+        autoLogChip.setPadding(dp(10), dp(4), dp(10), dp(4));
+        autoLogChip.setClickable(true);
+        Widgets.press(autoLogChip, 0.94f);
+        paintAutoChip();
+        autoLogChip.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                autoLog = !autoLog;
+                Store.setBool("log_auto", autoLog);
+                tapLight();
+                paintAutoChip();
+                logTickHandler.removeCallbacks(logTick);
+                if (autoLog) {
+                    refreshLog();
+                    logTickHandler.postDelayed(logTick, 2500);
+                }
+            }
+        });
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        alp.rightMargin = dp(6);
+        head.addView(autoLogChip, alp);
         head.addView(chip(logSizeText(), FAINT));
         card.addView(head);
 
@@ -795,14 +1025,14 @@ public final class MainActivity extends Activity {
         if (hasTt) {
             logSegTt = segItem("TikTok");
             logSegTt.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { logPkg = HOST_A; updateSeg(); refreshLog(); }
+                @Override public void onClick(View v) { tapLight(); logPkg = HOST_A; updateSeg(); refreshLog(); }
             });
             seg.addView(logSegTt);
         }
         if (hasX) {
             logSegX = segItem("X");
             logSegX.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { logPkg = HOST_X; updateSeg(); refreshLog(); }
+                @Override public void onClick(View v) { tapLight(); logPkg = HOST_X; updateSeg(); refreshLog(); }
             });
             seg.addView(logSegX);
         }
@@ -819,17 +1049,7 @@ public final class MainActivity extends Activity {
         bar.addView(gap, new LinearLayout.LayoutParams(dp(8), 1));
 
         FrameLayout copy = iconBtn(Icons.COPY, "复制日志", new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                try {
-                    android.content.ClipboardManager cm = (android.content.ClipboardManager)
-                            getSystemService(CLIPBOARD_SERVICE);
-                    if (cm != null && logView != null) {
-                        cm.setPrimaryClip(android.content.ClipData.newPlainText(
-                                "墨存日志", String.valueOf(logView.getText())));
-                        toast("日志已复制");
-                    }
-                } catch (Throwable t) { toast("复制失败"); }
-            }
+            @Override public void onClick(View v) { copyLogText(); }
         });
         bar.addView(copy);
 
@@ -864,10 +1084,18 @@ public final class MainActivity extends Activity {
         logView.setTextSize(11);
         logView.setTypeface(Typeface.MONOSPACE);
         logView.setTextColor(LOG_FG);
-        logView.setTextIsSelectable(true);
+        logView.setTextIsSelectable(false);
         logView.setLineSpacing(dp(2), 1.08f);
         logView.setPadding(dp(2), dp(2), dp(2), dp(2));
-        logView.setText("点刷新读取。日志由宿主实时写进本 App 的私有目录，不需要 root。");
+        logView.setContentDescription("日志内容，长按复制全部");
+        logView.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override public boolean onLongClick(View v) {
+                tapLight();
+                copyLogText();
+                return true;
+            }
+        });
+        setLog("点刷新读取。日志由宿主实时写进本 App 的私有目录，不需要 root。");
 
         ScrollView sv = new ScrollView(this);
         sv.setLayoutParams(new LinearLayout.LayoutParams(
@@ -1085,7 +1313,7 @@ public final class MainActivity extends Activity {
         try {
             java.io.File f = new java.io.File(getFilesDir(), "aplm-dl2.log");
             boolean ok = !f.exists() || f.delete();
-            if (ok && logView != null) logView.setText("日志已清空");
+            if (ok && logView != null) setLog("日志已清空");
             toast(ok ? "日志已清空" : "删除失败");
         } catch (Throwable t) {
             toast("删除失败：" + t.getMessage());
@@ -1148,10 +1376,12 @@ public final class MainActivity extends Activity {
                     @Override public void run() {
                         updating = false;
                         if (row != null) { row.setEnabled(true); row.setAlpha(1f); }
-                        if (updateVal == null) return;
-                        if (v == null) updateVal.setText("检查失败 · 点按重试");
-                        else if (v.equals(versionName())) updateVal.setText("已是最新 v" + v);
-                        else updateVal.setText("发现新版本 v" + v);
+                        final String msg;
+                        if (v == null) msg = "检查失败 · 点按重试";
+                        else if (v.equals(versionName())) msg = "已是最新 v" + v;
+                        else msg = "发现新版本 v" + v;
+                        if (updateVal != null) updateVal.setText(msg);
+                        if (row == null) toast(msg);
                     }
                 });
             }
@@ -1390,6 +1620,7 @@ public final class MainActivity extends Activity {
         no.setTextSize(10.5f);
         no.setTypeface(Typeface.DEFAULT_BOLD);
         no.setGravity(Gravity.CENTER);
+        no.setFontFeatureSettings("tnum");
         no.setBackground(Widgets.round(withAlpha(ACCENT, 0x1c), dp(8)));
         LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(dp(24), dp(24));
         nlp.rightMargin = dp(10);
@@ -1475,6 +1706,65 @@ public final class MainActivity extends Activity {
 
     // ─────────── 日志读取 ───────────
 
+    /** 按行着色写进日志面板：ERROR/失败→红，WARN→琥珀，成功/接管→绿。 */
+    private void setLog(String text) {
+        if (logView == null) return;
+        String body = text == null ? "" : text;
+        SpannableString ss = new SpannableString(body);
+        int start = 0;
+        for (int i = 0; i <= body.length(); i++) {
+            if (i == body.length() || body.charAt(i) == '\n') {
+                if (i > start) {
+                    int c = lineColor(body.substring(start, i));
+                    if (c != LOG_FG) {
+                        ss.setSpan(new ForegroundColorSpan(c), start, i,
+                                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    }
+                }
+                start = i + 1;
+            }
+        }
+        logView.setText(ss);
+    }
+
+    private int lineColor(String ln) {
+        String u = ln.toUpperCase();
+        if (u.contains("ERROR") || u.contains("EXCEPTION") || u.contains("FATAL")
+                || ln.contains("失败") || ln.contains("异常") || ln.contains("错误")) {
+            return BAD;
+        }
+        if (u.contains("WARN") || ln.contains("警告") || ln.contains("未命中") || ln.contains("跳过")) {
+            return WARN;
+        }
+        if (ln.contains("成功") || ln.contains("已接管") || ln.contains("已强制")
+                || ln.contains("已启用") || ln.contains("下载完成") || ln.contains("就绪")) {
+            return OK;
+        }
+        return LOG_FG;
+    }
+
+    private void paintAutoChip() {
+        if (autoLogChip == null) return;
+        autoLogChip.setText(autoLog ? "自动刷新 · 开" : "自动刷新 · 关");
+        int c = autoLog ? ACCENT : FAINT;
+        autoLogChip.setTextColor(c);
+        autoLogChip.setBackground(Widgets.round(withAlpha(c, 0x1c), dp(100)));
+    }
+
+    private void copyLogText() {
+        try {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                    getSystemService(CLIPBOARD_SERVICE);
+            if (cm != null && logView != null) {
+                cm.setPrimaryClip(android.content.ClipData.newPlainText(
+                        "墨存日志", String.valueOf(logView.getText())));
+                toast("日志已复制");
+            }
+        } catch (Throwable t) {
+            toast("复制失败");
+        }
+    }
+
     private void refreshLog() {
         if (logView == null) return;
         final String pkg = logPkg;
@@ -1483,16 +1773,16 @@ public final class MainActivity extends Activity {
 
         String local = com.aplm123.dl2.core.L.tail(400);
         if (local != null && local.trim().length() > 0) {
-            logView.setText(local);
+            setLog(local);
         } else {
-            logView.setText("读取中…");
+            setLog("读取中…");
         }
 
         com.aplm123.dl2.core.LogBridge.pull(this, pkg);
         new android.os.Handler(getMainLooper()).postDelayed(new Runnable() {
             @Override public void run() {
                 if (seq != bridgeSeq || bridgeGot) return;
-                if (seq == bridgeSeq && logView != null) logView.setText(readLog(pkg));
+                if (seq == bridgeSeq && logView != null) setLog(readLog(pkg));
             }
         }, 1200);
     }
@@ -1688,12 +1978,13 @@ public final class MainActivity extends Activity {
             sg.setStroke(Widgets.hair(this), CARD_STROKE);
             sheet.setBackground(sg);
 
+            FrameLayout dragZone = new FrameLayout(this);
+            dragZone.setLayoutParams(new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(26)));
             View grip = new View(this);
-            grip.setBackground(Widgets.round(withAlpha(TEXT, 0x40), dp(100)));
-            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(dp(38), dp(4));
-            glp.gravity = Gravity.CENTER_HORIZONTAL;
-            glp.bottomMargin = dp(16);
-            sheet.addView(grip, glp);
+            grip.setBackground(Widgets.round(withAlpha(TEXT, 0x45), dp(100)));
+            dragZone.addView(grip, new FrameLayout.LayoutParams(dp(40), dp(4), Gravity.CENTER));
+            sheet.addView(dragZone);
 
             TextView t = new TextView(this);
             t.setText("选择地区");
@@ -1762,6 +2053,8 @@ public final class MainActivity extends Activity {
                     }
                 });
             }
+            Widgets.dragDismiss(dlg, sheet, dragZone);
+            Widgets.haptic(this);
         } catch (Throwable t) {
             Toast.makeText(this, "打不开地区列表", Toast.LENGTH_SHORT).show();
         }
@@ -1876,6 +2169,48 @@ public final class MainActivity extends Activity {
         Toast.makeText(this, "已恢复默认", Toast.LENGTH_SHORT).show();
     }
 
+    /** 轻触感反馈：切 tab、拨开关、点胶囊。跟随系统「触感反馈」开关。 */
+    private void tapLight() {
+        try {
+            getWindow().getDecorView().performHapticFeedback(
+                    android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+        } catch (Throwable ignored) { }
+    }
+
+    /** Hero 下的快捷胶囊：图标 + 文字，等宽三枚。 */
+    private View quickPill(int icon, String label, final View.OnClickListener l) {
+        LinearLayout p = new LinearLayout(this);
+        p.setOrientation(LinearLayout.HORIZONTAL);
+        p.setGravity(Gravity.CENTER);
+        p.setPadding(dp(8), dp(9), dp(8), dp(9));
+        p.setMinimumHeight(dp(42));
+        p.setBackground(Widgets.rippleWrap(
+                Widgets.roundStroke(PILL_BG, dp(100), Widgets.hair(this), PILL_STROKE),
+                dp(100), withAlpha(TEXT, 0x16)));
+        Icons.IconView iv = new Icons.IconView(this, icon, ACCENT);
+        p.addView(iv, new LinearLayout.LayoutParams(dp(15), dp(15)));
+        TextView t = new TextView(this);
+        t.setText(label);
+        t.setTextSize(11.5f);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTextColor(TEXT);
+        t.setSingleLine(true);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.leftMargin = dp(5);
+        p.addView(t, tlp);
+        p.setClickable(true);
+        p.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                tapLight();
+                l.onClick(v);
+            }
+        });
+        Widgets.press(p, 0.95f);
+        return p;
+    }
+
     // ─────────── 组件 ───────────
 
     /** 玻璃卡片：渐变底 + 1px 描边 + 圆角 22。 */
@@ -1910,6 +2245,7 @@ public final class MainActivity extends Activity {
         t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setTextColor(color);
         t.setPadding(dp(10), dp(4), dp(10), dp(4));
+        t.setFontFeatureSettings("tnum");
         t.setBackground(Widgets.round(withAlpha(color, 0x1c), dp(100)));
         return t;
     }
@@ -1943,8 +2279,8 @@ public final class MainActivity extends Activity {
     /** 彩色圆角徽章：图标放在淡化底色的圆角方里。 */
     private View badge(int icon, int tint) {
         FrameLayout b = new FrameLayout(this);
-        b.setBackground(Widgets.roundStroke(withAlpha(tint, 0x22), dp(12),
-                Widgets.hair(this), withAlpha(tint, 0x3a)));
+        b.setBackground(Widgets.roundStroke(withAlpha(tint, Tokens.dark ? 0x22 : 0x1e), dp(12),
+                Widgets.hair(this), withAlpha(tint, Tokens.dark ? 0x3a : 0x4c)));
         Icons.IconView iv = new Icons.IconView(this, icon, tint);
         b.addView(iv, new FrameLayout.LayoutParams(dp(19), dp(19), Gravity.CENTER));
         return b;
@@ -1962,7 +2298,7 @@ public final class MainActivity extends Activity {
         return v;
     }
 
-    private View switchRow(int icon, int tint, String label, String desc,
+    private View switchRow(int icon, final int tint, String label, String desc,
                            final String key, boolean def) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -1973,7 +2309,8 @@ public final class MainActivity extends Activity {
         row.setBackground(Widgets.ripple(dp(14), withAlpha(TEXT, 0x10)));
         Widgets.press(row, 0.985f);
 
-        View b = badge(icon, tint);
+        final FrameLayout b = (FrameLayout) badge(icon, tint);
+        final Icons.IconView bic = (Icons.IconView) b.getChildAt(0);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(38), dp(38));
         blp.rightMargin = dp(13);
         row.addView(b, blp);
@@ -1981,14 +2318,14 @@ public final class MainActivity extends Activity {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
 
-        TextView t = new TextView(this);
+        final TextView t = new TextView(this);
         t.setText(label);
         t.setTextColor(TEXT);
         t.setTextSize(14.5f);
         t.setTypeface(Typeface.DEFAULT_BOLD);
         col.addView(t);
 
-        TextView ds = new TextView(this);
+        final TextView ds = new TextView(this);
         ds.setText(desc);
         ds.setTextColor(DIM);
         ds.setTextSize(11.5f);
@@ -2001,7 +2338,22 @@ public final class MainActivity extends Activity {
         clp.rightMargin = dp(12);
         row.addView(col, clp);
 
-        final View sw = toggle(key, def, label);
+        // 关态降级：徽章变灰、描边变淡、标题降一档，一眼能看出"没开"
+        final Runnable paint = new Runnable() {
+            @Override public void run() {
+                boolean on = Store.getBool(key, def);
+                b.setBackground(Widgets.roundStroke(
+                        withAlpha(tint, on ? 0x24 : 0x10), dp(12), Widgets.hair(MainActivity.this),
+                        withAlpha(tint, on ? 0x3e : 0x22)));
+                bic.setColor(on ? tint : FAINT);
+                t.setTextColor(on ? TEXT : DIM);
+                ds.setTextColor(on ? DIM : FAINT);
+            }
+        };
+        paint.run();
+        painters.add(paint);
+
+        final View sw = toggle(key, def, label, paint);
         row.addView(sw);
         row.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { sw.performClick(); }
@@ -2010,7 +2362,8 @@ public final class MainActivity extends Activity {
     }
 
     /** 自绘胶囊开关：开 = 翠绿渐变轨 + 白钮；关 = 深灰轨 + 灰钮。 */
-    private View toggle(final String key, final boolean def, final String label) {
+    private View toggle(final String key, final boolean def, final String label,
+                        final Runnable onChange) {
         final FrameLayout box = new FrameLayout(this);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(48), dp(28));
         lp.leftMargin = dp(12);
@@ -2036,8 +2389,10 @@ public final class MainActivity extends Activity {
             @Override public void onClick(View v) {
                 cur[0] = !cur[0];
                 Store.setBool(key, cur[0]);
+                tapLight();
                 paintToggle(track, thumb, box, cur[0], true, label);
                 updateHeader();
+                if (onChange != null) onChange.run();
             }
         });
 
