@@ -14,6 +14,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.animation.DecelerateInterpolator;
+import android.view.animation.OvershootInterpolator;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -93,6 +94,10 @@ public final class MainActivity extends Activity {
     /** 底部导航：一张表管四个 tab 的页面和导航格。 */
     private final List<Tab> tabs = new ArrayList<>();
     private Tab logTab;
+    /** 底栏共用的滑动指示胶囊（整条 nav 里只有一个，切 tab 时滑过去）。 */
+    private View navInd;
+    private FrameLayout navHost;
+    private boolean navPlaced;
     private ScrollView scroll;
     private TextView logView;
     private TextView logSegTt, logSegX;
@@ -329,7 +334,6 @@ public final class MainActivity extends Activity {
         View nav;
         Icons.IconView navIcon;
         TextView navLabel;
-        View navInd;
 
         Tab(View page, String label, int icon) {
             this.page = page;
@@ -369,14 +373,6 @@ public final class MainActivity extends Activity {
             FrameLayout box = new FrameLayout(this);
             box.setLayoutParams(new LinearLayout.LayoutParams(dp(56), dp(28)));
 
-            View ind = new View(this);
-            GradientDrawable ig = new GradientDrawable();
-            ig.setCornerRadius(dp(100));
-            ig.setColor(withAlpha(ACCENT, 0x24));
-            ind.setBackground(ig);
-            ind.setVisibility(View.INVISIBLE);
-            box.addView(ind, new FrameLayout.LayoutParams(dp(48), dp(28), Gravity.CENTER));
-
             Icons.IconView ic = new Icons.IconView(this, t.icon, FAINT);
             box.addView(ic, new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
             item.addView(box);
@@ -392,27 +388,96 @@ public final class MainActivity extends Activity {
             t.nav = item;
             t.navIcon = ic;
             t.navLabel = lb;
-            t.navInd = ind;
 
             item.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { showPage(idx); }
             });
+            Widgets.press(item, 0.94f);
             bar.addView(item, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         }
-        wrap.addView(bar, new LinearLayout.LayoutParams(
+
+        // 指示胶囊：整条底栏共用一枚，靠 translationX 在 tab 之间滑动（放在 bar 下面一层，不压图标）
+        navInd = new View(this);
+        GradientDrawable ig = new GradientDrawable();
+        ig.setCornerRadius(dp(100));
+        ig.setColor(withAlpha(ACCENT, 0x28));
+        navInd.setBackground(ig);
+        navInd.setVisibility(View.INVISIBLE);
+        FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(dp(48), dp(28));
+        ilp.gravity = Gravity.TOP | Gravity.START;
+        ilp.topMargin = dp(8);
+
+        navHost = new FrameLayout(this);
+        navHost.addView(navInd, ilp);
+        navHost.addView(bar, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        navHost.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View v, int l, int t, int r, int b,
+                                                 int ol, int ot, int or, int ob) {
+                if (r - l != or - ol && navInd != null) {
+                    int cur = currentTab;
+                    placeIndicator(cur, false);
+                }
+            }
+        });
+        wrap.addView(navHost, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return wrap;
     }
 
+    /** 当前选中的 tab 下标，供底栏宽度变化时复位指示胶囊。 */
+    private int currentTab;
+
+    /** 把指示胶囊挪到第 idx 格：中心对齐该格图标盒的中心。 */
+    private void placeIndicator(int idx, boolean animate) {
+        if (navInd == null || navHost == null) return;
+        int w = navHost.getWidth();
+        int n = Math.max(1, tabs.size());
+        if (w <= 0) {
+            navHost.post(new Runnable() {
+                @Override public void run() { placeIndicator(currentTab, false); }
+            });
+            return;
+        }
+        int itemW = w / n;
+        float target = itemW * idx + itemW / 2f - dp(24);
+        navInd.setVisibility(View.VISIBLE);
+        if (animate && !Widgets.reducedMotion(this)) {
+            navInd.animate().cancel();
+            navInd.animate().translationX(target)
+                    .setDuration(230)
+                    .setInterpolator(new DecelerateInterpolator(1.6f)).start();
+        } else {
+            navInd.animate().cancel();
+            navInd.setTranslationX(target);
+        }
+    }
+
     private void showPage(int which) {
         if (which < 0 || which >= tabs.size()) return;
+        currentTab = which;
+        boolean anim = !Widgets.reducedMotion(this);
         for (int i = 0; i < tabs.size(); i++) {
             Tab t = tabs.get(i);
             boolean on = i == which;
             t.page.setVisibility(on ? View.VISIBLE : View.GONE);
-            if (t.navIcon != null) t.navIcon.setColor(on ? ACCENT : FAINT);
-            if (t.navInd != null) t.navInd.setVisibility(on ? View.VISIBLE : View.INVISIBLE);
+            if (t.navIcon != null) {
+                t.navIcon.setColor(on ? ACCENT : FAINT);
+                if (on && anim && navPlaced) {
+                    // 选中 icon 轻微弹一下
+                    t.navIcon.animate().cancel();
+                    t.navIcon.setScaleX(0.82f);
+                    t.navIcon.setScaleY(0.82f);
+                    t.navIcon.animate().scaleX(1f).scaleY(1f)
+                            .setDuration(240)
+                            .setInterpolator(new OvershootInterpolator(2f)).start();
+                } else if (t.navIcon != null) {
+                    t.navIcon.animate().cancel();
+                    t.navIcon.setScaleX(1f);
+                    t.navIcon.setScaleY(1f);
+                }
+            }
             if (t.navLabel != null) {
                 t.navLabel.setTextColor(on ? ACCENT : FAINT);
                 t.navLabel.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
@@ -420,10 +485,18 @@ public final class MainActivity extends Activity {
         }
         scroll.scrollTo(0, 0);
         Store.setStr("ui_tab", String.valueOf(which));
+        placeIndicator(which, navPlaced && anim);
+        navPlaced = true;
+
         View page = tabs.get(which).page;
-        if (!Widgets.reducedMotion(this)) {
-            page.setAlpha(0f);
-            page.animate().alpha(1f).setDuration(Tokens.DUR_FAST).start();
+        if (page instanceof ViewGroup) {
+            // 卡片的错峰入场：第一张立刻出现，后面每张晚 24ms
+            ViewGroup pv = (ViewGroup) page;
+            for (int i = 0; i < pv.getChildCount(); i++) {
+                View ch = pv.getChildAt(i);
+                if (!anim || ch.getVisibility() != View.VISIBLE) continue;
+                Widgets.rise(ch, Math.min(i, 6) * 24);
+            }
         }
         if (page == logPage) refreshLog();
     }
@@ -569,6 +642,7 @@ public final class MainActivity extends Activity {
         t.setMinHeight(dp(38));
         t.setClickable(true);
         t.setBackground(Widgets.ripple(dp(8), withAlpha(TEXT, 0x14)));
+        Widgets.press(t, 0.94f);
         return t;
     }
 
@@ -580,10 +654,19 @@ public final class MainActivity extends Activity {
     private void paintSeg(TextView t, String pkg) {
         if (t == null) return;
         boolean on = pkg.equals(logPkg);
+        boolean was = Boolean.TRUE.equals(t.getTag());
+        t.setTag(Boolean.valueOf(on));
         t.setTextColor(on ? ACCENT : FAINT);
         t.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
         if (on) t.setBackground(Widgets.rippleOn(SURFACE, dp(8), withAlpha(ACCENT, 0x20)));
         else t.setBackground(Widgets.ripple(dp(8), withAlpha(TEXT, 0x14)));
+        if (on && !was && !Widgets.reducedMotion(this)) {
+            t.animate().cancel();
+            t.setScaleX(0.9f);
+            t.setScaleY(0.9f);
+            t.animate().scaleX(1f).scaleY(1f).setDuration(210)
+                    .setInterpolator(new OvershootInterpolator(2f)).start();
+        }
     }
 
     /** 小文字按钮（刷新 / 复制）。 */
@@ -598,6 +681,7 @@ public final class MainActivity extends Activity {
         t.setPadding(dp(12), dp(8), dp(12), dp(8));
         t.setBackground(Widgets.ripple(dp(8), withAlpha(ACCENT, 0x20)));
         t.setClickable(true);
+        Widgets.press(t, 0.92f);
         return t;
     }
 
@@ -705,6 +789,7 @@ public final class MainActivity extends Activity {
             row.setClickable(true);
             row.setBackground(Widgets.ripple(dp(Tokens.R_CTRL), withAlpha(TEXT, 0x14)));
             row.setOnClickListener(l);
+            Widgets.press(row, 0.985f);
         }
 
         LinearLayout col = new LinearLayout(this);
@@ -967,6 +1052,7 @@ public final class MainActivity extends Activity {
         clear.setPadding(dp(12), dp(4), dp(8), dp(4));
         clear.setBackground(Widgets.ripple(dp(8), withAlpha(TEXT, 0x14)));
         clear.setClickable(true);
+        Widgets.press(clear, 0.92f);
         head.addView(clear);
         c.addView(head);
 
@@ -1072,6 +1158,7 @@ public final class MainActivity extends Activity {
             box.setLayoutParams(new LinearLayout.LayoutParams(dp(34), dp(34)));
             box.setClickable(true);
             box.setBackground(Widgets.ripple(dp(100), withAlpha(TEXT, 0x18)));
+            Widgets.press(box, 0.84f);
             box.setContentDescription(Tokens.THEME_NAMES[i] + (i == cur ? "，当前" : ""));
 
             View dot = new View(this);
@@ -1354,23 +1441,35 @@ public final class MainActivity extends Activity {
             sheet.addView(sv, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
+            final boolean anim = !Widgets.reducedMotion(this);
+            if (anim) {
+                sheet.setTranslationY(dp(40));
+                sheet.setAlpha(0f);
+            }
+            Window pw = dlg.getWindow();
+            if (pw != null) {
+                pw.setWindowAnimations(0);
+                pw.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+                pw.setGravity(Gravity.BOTTOM);
+            }
+            Widgets.bind(dlg, sheet);
             dlg.setContentView(sheet);
             dlg.setCanceledOnTouchOutside(true);
             dlg.show();
 
             Window w = dlg.getWindow();
             if (w != null) {
-                w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-                w.setGravity(Gravity.BOTTOM);
                 w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
                         (int) (screenH() * 0.72f));
             }
-            if (!Widgets.reducedMotion(this)) {
-                sheet.setTranslationY(dp(40));
-                sheet.setAlpha(0f);
-                sheet.animate().translationY(0f).alpha(1f)
-                        .setDuration(Tokens.DUR_SHEET)
-                        .setInterpolator(new DecelerateInterpolator()).start();
+            if (anim) {
+                sheet.post(new Runnable() {
+                    @Override public void run() {
+                        sheet.animate().translationY(0f).alpha(1f)
+                                .setDuration(Tokens.DUR_SHEET)
+                                .setInterpolator(new DecelerateInterpolator(1.5f)).start();
+                    }
+                });
             }
         } catch (Throwable t) {
             Toast.makeText(this, "打不开地区列表", Toast.LENGTH_SHORT).show();
@@ -1389,6 +1488,7 @@ public final class MainActivity extends Activity {
                 ? Widgets.roundStroke(withAlpha(ACCENT, 0x24), dp(12), dp(1), withAlpha(ACCENT, 0xaa))
                 : Widgets.round(SURFACE2, dp(12)));
         c.setClickable(true);
+        Widgets.press(c, 0.96f);
 
         TextView t1 = new TextView(this);
         t1.setText(label);
@@ -1412,7 +1512,7 @@ public final class MainActivity extends Activity {
             @Override public void onClick(View v) {
                 Store.setStr(Store.K_REGION_CODE, code);
                 updateRegion();
-                if (dlg != null) dlg.dismiss();
+                if (dlg != null) Widgets.dismiss(dlg);
                 Toast.makeText(MainActivity.this,
                         "已选 " + label + "，重启 TikTok 生效",
                         Toast.LENGTH_SHORT).show();
@@ -1562,6 +1662,7 @@ public final class MainActivity extends Activity {
         // 整行可点，不必瞄准 48dp 的开关 —— 手机上一排开关最容易点空的就是这一步
         row.setClickable(true);
         row.setBackground(Widgets.ripple(dp(Tokens.R_CTRL), withAlpha(TEXT, 0x14)));
+        Widgets.press(row, 0.985f);
 
         Icons.IconView ic = new Icons.IconView(this, icon, DIM);
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(20), dp(20));
@@ -1606,6 +1707,7 @@ public final class MainActivity extends Activity {
         box.setLayoutParams(lp);
         box.setClickable(true);
         box.setBackground(Widgets.ripple(dp(100), withAlpha(ACCENT, 0x30)));
+        Widgets.press(box, 0.9f);
 
         final View track = new View(this);
         box.addView(track, new FrameLayout.LayoutParams(dp(48), dp(28)));
@@ -1639,7 +1741,26 @@ public final class MainActivity extends Activity {
     }
 
     private void paintToggle(View track, View thumb, View box, boolean on, boolean animate, String label) {
-        track.setBackground(Widgets.round(on ? ACCENT : TRACK_OFF, dp(100)));
+        final int toColor = on ? ACCENT : TRACK_OFF;
+        boolean reduced = Widgets.reducedMotion(this);
+        Object oldTag = track.getTag();
+        boolean oldOn = Boolean.TRUE.equals(oldTag);
+        if (animate && !reduced && oldTag instanceof Boolean && oldOn != on) {
+            // 轨道底色在两态之间渐变，而不是直接跳
+            android.animation.ValueAnimator va = android.animation.ValueAnimator.ofObject(
+                    new android.animation.ArgbEvaluator(),
+                    oldOn ? ACCENT : TRACK_OFF, toColor);
+            va.setDuration(170);
+            va.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+                @Override public void onAnimationUpdate(android.animation.ValueAnimator a) {
+                    track.setBackground(Widgets.round((Integer) a.getAnimatedValue(), dp(100)));
+                }
+            });
+            va.start();
+        } else {
+            track.setBackground(Widgets.round(toColor, dp(100)));
+        }
+        track.setTag(Boolean.valueOf(on));
 
         GradientDrawable tg = new GradientDrawable();
         tg.setShape(GradientDrawable.OVAL);
@@ -1649,11 +1770,18 @@ public final class MainActivity extends Activity {
 
         // 48 - 22 - 3 - 3 = 20
         float target = on ? dp(20) : 0f;
-        if (animate && !Widgets.reducedMotion(this)) {
-            thumb.animate().translationX(target).setDuration(140)
-                    .setInterpolator(new DecelerateInterpolator()).start();
+        if (animate && !reduced) {
+            thumb.animate().cancel();
+            thumb.setScaleX(0.86f);
+            thumb.setScaleY(0.86f);
+            thumb.animate().translationX(target).scaleX(1f).scaleY(1f)
+                    .setDuration(180)
+                    .setInterpolator(new DecelerateInterpolator(1.8f)).start();
         } else {
+            thumb.animate().cancel();
             thumb.setTranslationX(target);
+            thumb.setScaleX(1f);
+            thumb.setScaleY(1f);
         }
         box.setContentDescription(label + " 开关，" + (on ? "已开启" : "已关闭"));
     }

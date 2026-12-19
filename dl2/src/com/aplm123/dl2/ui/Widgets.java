@@ -10,21 +10,35 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.animation.DecelerateInterpolator;
+import android.view.animation.OvershootInterpolator;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import java.util.WeakHashMap;
+
 /**
- * 通用小件：圆角 / 水波纹 / 底部弹层。
+ * 通用小件：圆角 / 水波纹 / 底部弹层 / 按压反馈 / 入场动效。
  * 弹层统一从底部滑入（220ms decelerate），背景 Tokens.SURFACE、顶部圆角 24。
  */
 public final class Widgets {
 
     private Widgets() { }
+
+    /** 弹层 → 内容根，供关闭时播退场动画。 */
+    private static final WeakHashMap<Dialog, View> SHEETS = new WeakHashMap<>();
+
+    /** 把弹层内容登记进来，Widgets.dismiss 时才有东西可播退场。 */
+    public static void bind(Dialog d, View box) {
+        if (d != null && box != null) SHEETS.put(d, box);
+    }
 
     public interface OnPick { void onPick(int which); }
 
@@ -69,6 +83,70 @@ public final class Widgets {
         }
     }
 
+    /** 按下缩小、松手弹回。不消费触摸（返回 false），点击与 ripple 照常走。 */
+    public static void press(final View v) { press(v, 0.97f); }
+
+    public static void press(final View v, final float scale) {
+        if (v == null) return;
+        v.setClickable(true);
+        v.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View view, MotionEvent e) {
+                if (reducedMotion(view.getContext())) return false;
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        view.animate().cancel();
+                        view.animate().scaleX(scale).scaleY(scale)
+                                .setDuration(90)
+                                .setInterpolator(new DecelerateInterpolator()).start();
+                        break;
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        view.animate().cancel();
+                        view.animate().scaleX(1f).scaleY(1f)
+                                .setDuration(190)
+                                .setInterpolator(new OvershootInterpolator(1.8f)).start();
+                        break;
+                    default:
+                        break;
+                }
+                return false;
+            }
+        });
+    }
+
+    /** 入场：从下方 10dp 淡入；delayMs 用于多元素错峰。 */
+    public static void rise(View v, int delayMs) {
+        if (v == null) return;
+        Context c = v.getContext();
+        if (reducedMotion(c)) return;
+        v.animate().cancel();
+        v.setAlpha(0f);
+        v.setTranslationY(dp(c, 10));
+        v.animate().alpha(1f).translationY(0f)
+                .setStartDelay(delayMs)
+                .setDuration(190)
+                .setInterpolator(new DecelerateInterpolator(1.4f)).start();
+    }
+
+    /** 关闭弹层：先下滑淡出，再真正 dismiss。 */
+    public static void dismiss(final Dialog dlg) {
+        if (dlg == null || !dlg.isShowing()) return;
+        final View box = SHEETS.remove(dlg);
+        if (box == null || reducedMotion(box.getContext())) {
+            try { dlg.dismiss(); } catch (Throwable ignored) { }
+            return;
+        }
+        box.animate().cancel();
+        box.animate().alpha(0f).translationY(dp(box.getContext(), 28))
+                .setDuration(150)
+                .setInterpolator(new DecelerateInterpolator()).start();
+        new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+            @Override public void run() {
+                try { if (dlg.isShowing()) dlg.dismiss(); } catch (Throwable ignored) { }
+            }
+        }, 150);
+    }
+
     /** 底部弹层外壳：拖柄 + 内容，返回已显示的 Dialog。 */
     public static Dialog sheet(Activity a, View content, float heightFrac) {
         final Dialog dlg = new Dialog(a);
@@ -94,13 +172,24 @@ public final class Widgets {
         box.addView(content, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        final boolean anim = !reducedMotion(a);
+        // 先摆好起点再 show，否则会先闪一帧完整弹层再回落
+        if (anim) {
+            box.setAlpha(0f);
+            box.setTranslationY(dp(a, 36));
+        }
+        Window w = dlg.getWindow();
+        if (w != null) {
+            // 关掉系统默认的弹窗窗口动画，只留我们自己这层上滑
+            w.setWindowAnimations(0);
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            w.setGravity(Gravity.BOTTOM);
+        }
+        bind(dlg, box);
         dlg.setContentView(box);
         dlg.setCanceledOnTouchOutside(true);
         dlg.show();
-        Window w = dlg.getWindow();
         if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            w.setGravity(Gravity.BOTTOM);
             if (heightFrac > 0f) {
                 int sh = a.getResources().getDisplayMetrics().heightPixels;
                 w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, (int) (sh * heightFrac));
@@ -108,12 +197,14 @@ public final class Widgets {
                 w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             }
         }
-        if (!reducedMotion(a)) {
-            box.setAlpha(0f);
-            box.setTranslationY(dp(a, 32));
-            box.animate().alpha(1f).translationY(0f)
-                    .setDuration(Tokens.DUR_SHEET)
-                    .setInterpolator(new DecelerateInterpolator()).start();
+        if (anim) {
+            box.post(new Runnable() {
+                @Override public void run() {
+                    box.animate().alpha(1f).translationY(0f)
+                            .setDuration(Tokens.DUR_SHEET)
+                            .setInterpolator(new DecelerateInterpolator(1.5f)).start();
+                }
+            });
         }
         return dlg;
     }
@@ -145,6 +236,7 @@ public final class Widgets {
             row.setMinimumHeight(dp(a, 52));
             row.setPadding(dp(a, 12), 0, dp(a, 12), 0);
             row.setBackground(ripple(dp(a, Tokens.R_CTRL), Tokens.withAlpha(Tokens.TEXT, 0x18)));
+            press(row, 0.985f);
 
             TextView tv = new TextView(a);
             tv.setText(labels[i]);
@@ -161,7 +253,7 @@ public final class Widgets {
 
             row.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
-                    if (holder[0] != null) holder[0].dismiss();
+                    dismiss(holder[0]);
                     if (cb != null) cb.onPick(idx);
                 }
             });
@@ -197,11 +289,11 @@ public final class Widgets {
 
         final Dialog[] holder = new Dialog[1];
         cancel.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { if (holder[0] != null) holder[0].dismiss(); }
+            @Override public void onClick(View v) { dismiss(holder[0]); }
         });
         ok.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                if (holder[0] != null) holder[0].dismiss();
+                dismiss(holder[0]);
                 if (onOk != null) onOk.run();
             }
         });
@@ -230,7 +322,7 @@ public final class Widgets {
         TextView ok = pill(a, "知道了", true);
         final Dialog[] holder = new Dialog[1];
         ok.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { if (holder[0] != null) holder[0].dismiss(); }
+            @Override public void onClick(View v) { dismiss(holder[0]); }
         });
         col.addView(ok, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -250,7 +342,7 @@ public final class Widgets {
         b.setPadding(dp(a, 16), dp(a, 12), dp(a, 16), dp(a, 12));
         b.setBackground(rippleOn(primary ? Tokens.ACCENT : Tokens.withAlpha(Tokens.ACCENT, 0x1f),
                 dp(a, 24), Tokens.withAlpha(Tokens.ON_ACCENT, primary ? 0x40 : 0x20)));
-        b.setClickable(true);
+        press(b, 0.96f);
         return b;
     }
 
