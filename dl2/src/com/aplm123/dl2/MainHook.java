@@ -16,6 +16,7 @@ import com.aplm123.dl2.feature.DownloadAddrFix;
 import com.aplm123.dl2.feature.ExtraAssets;
 import com.aplm123.dl2.feature.ImageWmSwap;
 import com.aplm123.dl2.feature.NetCapture;
+import com.aplm123.dl2.feature.PhotosSpoof;
 import com.aplm123.dl2.feature.PhotoViewer;
 import com.aplm123.dl2.feature.Purify;
 import com.aplm123.dl2.feature.SaveOverride;
@@ -51,6 +52,7 @@ public final class MainHook implements IXposedHookLoadPackage, IXposedHookZygote
             "com.zhiliaoapp.musically",   // 国际版
             "com.ss.android.ugc.trill",   // 备用包名
             "com.twitter.android",        // X
+            "com.google.android.apps.photos",   // Google 相册（机型伪装）
     };
 
     @Override
@@ -97,6 +99,14 @@ public final class MainHook implements IXposedHookLoadPackage, IXposedHookZygote
             registerXFeatures(cl);
             FeatureManager.installAll(cl);
             L.i(TAG, "ready x " + ctx.getPackageName());
+            return;
+        }
+
+        // ★ Google 相册族：只装机型伪装，不碰下面 TikTok 那一堆 Feature
+        if (Hosts.isPhotos(ctx.getPackageName())) {
+            registerPhotosFeatures();
+            FeatureManager.installAll(cl);
+            L.i(TAG, "ready photos " + ctx.getPackageName());
             return;
         }
 
@@ -161,6 +171,13 @@ public final class MainHook implements IXposedHookLoadPackage, IXposedHookZygote
     private static void registerXFeatures(ClassLoader cl) {
         if (Store.getBool(Store.K_TW_DOWNLOAD, true)) {
             FeatureManager.register(new TwDownload());
+        }
+    }
+
+    /** Google 相册族：只有 Pixel XL 机型伪装一条。 */
+    private static void registerPhotosFeatures() {
+        if (Store.getBool(Store.K_GP_SPOOF, true)) {
+            FeatureManager.register(new PhotosSpoof());
         }
     }
 

@@ -75,6 +75,8 @@ public final class MainActivity extends Activity {
     private static final String HOST_A = "com.zhiliaoapp.musically";
     private static final String HOST_B = "com.ss.android.ugc.trill";
     private static final String HOST_X = "com.twitter.android";
+    private static final String HOST_G = "com.google.android.apps.photos";
+    private static final String[] PHOTOS_KEYS = { Store.K_GP_SPOOF };
 
     private static final String[] SWITCH_KEYS = {
             Store.K_SAVE_BUTTON, Store.K_ALBUM_CLEAN, Store.K_SHARE_PANEL,
@@ -82,10 +84,10 @@ public final class MainActivity extends Activity {
     };
 
     /** 装了哪一族宿主，决定下面显示哪些区块。只装 X 的人不该看到 TikTok 的开关。 */
-    private boolean hasTt, hasX;
+    private boolean hasTt, hasX, hasPhotos;
 
-    /** 四个页面：TikTok / X / 日志 / 设置。 */
-    private LinearLayout ttPage, xPage, logPage, setPage;
+    /** 五个页面：TikTok / X / 相册 / 日志 / 设置。 */
+    private LinearLayout ttPage, xPage, photosPage, logPage, setPage;
     /** 构建目标容器：下面各 build* 方法都往这里加（避免每个方法都传容器）。 */
     private LinearLayout target;
     /** 底部导航：一张表管四个 tab 的页面和导航格。 */
@@ -153,16 +155,19 @@ public final class MainActivity extends Activity {
 
         ttPage = page();
         xPage = page();
+        photosPage = page();
         logPage = page();
         setPage = page();
         if (hasTt) fillTt();
         if (hasX)  fillX();
+        if (hasPhotos) fillPhotos();
         fillLog();
         fillSettings();
 
-        if (!hasTt && !hasX) root.addView(emptyCard());
+        if (!hasTt && !hasX && !hasPhotos) root.addView(emptyCard());
         if (hasTt) tabs.add(new Tab(ttPage, "TikTok", Icons.PLAY));
         if (hasX)  tabs.add(new Tab(xPage, "X", Icons.X));
+        if (hasPhotos) tabs.add(new Tab(photosPage, "相册", Icons.ALBUM));
         logTab = new Tab(logPage, "日志", Icons.LOG);
         tabs.add(logTab);
         tabs.add(new Tab(setPage, "设置", Icons.SET));
@@ -239,7 +244,8 @@ public final class MainActivity extends Activity {
 
         if (hasTt) status.addView(hostStatus(HOST_A, "TikTok"));
         if (hasX)  status.addView(hostStatus(HOST_X, "X"));
-        if (!hasTt && !hasX) {
+        if (hasPhotos) status.addView(hostStatus(HOST_G, "相册"));
+        if (!hasTt && !hasX && !hasPhotos) {
             TextView none = new TextView(this);
             none.setText("未检测到宿主");
             none.setTextColor(FAINT);
@@ -439,11 +445,27 @@ public final class MainActivity extends Activity {
         buildFooter("X", "X 的开关在下次打开 X 时生效。");
     }
 
+    /** Google 相册页：只有一个机型伪装开关。 */
+    private void fillPhotos() {
+        target = photosPage;
+        LinearLayout card = card();
+        card.addView(caption("功能"));
+        card.addView(switchRow(Icons.ALBUM, "Pixel XL 伪装",
+                "把设备伪装成 Pixel XL：解锁 Pixel 专属功能与原画质无限备份",
+                Store.K_GP_SPOOF, true));
+        card.addView(divider(0));
+        card.addView(factRow("伪装机型", "Pixel XL · marlin · Android 10（QP1A.191005.007.A3）"));
+        card.addView(divider(0));
+        card.addView(factRow("生效方式", "改本进程 Build 字段 + hasSystemFeature 判定，不改系统属性、不影响其它 App"));
+        target.addView(card);
+        buildFooter("Google 相册", "开关改动后需要强停相册再打开；无限容量是否生效由 Google 服务端策略决定。");
+    }
+
     private View emptyCard() {
         LinearLayout card = card();
         card.addView(caption("未检测到宿主"));
         TextView t = new TextView(this);
-        t.setText("装好 TikTok 或 X 之后回到这里，就会出现对应的页面。");
+        t.setText("装好 TikTok、X 或 Google 相册之后回到这里，就会出现对应的页面。");
         t.setTextColor(DIM);
         t.setTextSize(12.5f);
         t.setLineSpacing(dp(4), 1f);
@@ -644,7 +666,8 @@ public final class MainActivity extends Activity {
         }));
         a.addView(divider(0));
         a.addView(actionRow("适配范围", "TikTok " + Compat.supportedList(HOST_A)
-                + " · X " + Compat.supportedList(HOST_X), null));
+                + " · X " + Compat.supportedList(HOST_X)
+                + " · 相册 " + Compat.supportedList(HOST_G), null));
         setPage.addView(a);
 
         LinearLayout note = card();
@@ -733,6 +756,7 @@ public final class MainActivity extends Activity {
         b.append("包名 ").append(getPackageName()).append('\n');
         b.append("TikTok ").append(hostState(HOST_A)).append('\n');
         b.append("X ").append(hostState(HOST_X)).append('\n');
+        b.append("相册 ").append(hostState(HOST_G)).append('\n');
         b.append("日志 ").append(logSizeText()).append('\n');
         b.append("日志通道 ").append(bridgeGot ? "广播有回信" : "本地副本");
         try {
@@ -1403,6 +1427,7 @@ public final class MainActivity extends Activity {
     private void detectHosts() {
         hasTt = hostVersion(HOST_A) != null || hostVersion(HOST_B) != null;
         hasX = hostVersion(HOST_X) != null;
+        hasPhotos = hostVersion(HOST_G) != null;
     }
 
     private String hostVersion(String pkg) {
@@ -1454,6 +1479,10 @@ public final class MainActivity extends Activity {
             boolean[] xd = { true, true, true, true, false };
             total += xk.length;
             for (int i = 0; i < xk.length; i++) if (Store.getBool(xk[i], xd[i])) on++;
+        }
+        if (hasPhotos) {
+            total += PHOTOS_KEYS.length;
+            for (String k : PHOTOS_KEYS) if (Store.getBool(k, true)) on++;
         }
         if (total == 0) {
             headerChip.setText("未检测到宿主");

@@ -161,4 +161,5 @@ public final class Store {
     public static final String K_TW_CLIP       = "tw_clip";        // X 复制推文链接即下载
     public static final String K_TW_SHOW_DL    = "tw_show_dl";     // 强制显示 X 原生「下载视频」菜单项
     public static final String K_QUALITY      = "dl_quality";     // 下载清晰度：0 最高 / 1 720p / 2 最低
+    public static final String K_GP_SPOOF     = "gp_spoof";       // Google 相册 Pixel XL 伪装
 }

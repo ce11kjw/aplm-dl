@@ -109,6 +109,8 @@ public final class Compat {
     public static boolean adapted(String pkg, String version) {
         if (version == null) return false;
         String v = version.trim();
+        // Google 相册：伪装只改 Build 字段与 hasSystemFeature，不依赖混淆名 → 全版本可用
+        if (isPhotos(pkg)) return true;
         String[] list = isX(pkg) ? SUPPORTED_X : SUPPORTED;
         for (String s : list) {
             if (s.equalsIgnoreCase(v)) return true;
@@ -120,8 +122,13 @@ public final class Compat {
         return pkg != null && pkg.startsWith("com.twitter");
     }
 
+    private static boolean isPhotos(String pkg) {
+        return pkg != null && "com.google.android.apps.photos".equals(pkg);
+    }
+
     /** 某个宿主的适配版本清单，给界面脚注用。 */
     public static String supportedList(String pkg) {
+        if (isPhotos(pkg)) return "全版本";
         String[] list = isX(pkg) ? SUPPORTED_X : SUPPORTED;
         StringBuilder b = new StringBuilder();
         for (String s : list) {

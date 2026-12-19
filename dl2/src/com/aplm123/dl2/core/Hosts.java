@@ -12,11 +12,17 @@ public final class Hosts {
 
     public static final String F_TIKTOK = "tiktok";
     public static final String F_X = "x";
+    public static final String F_PHOTOS = "photos";
 
     /** X（Twitter）。版本 12.50.0-prod.01 = versionCode 312500001。 */
     public static final String X_PKG = "com.twitter.android";
     public static final String X_NAME = "X";
     public static final String X_PREFIX = "x_";
+
+    /** Google 相册（机型伪装）。 */
+    public static final String PHOTOS_PKG = "com.google.android.apps.photos";
+    public static final String PHOTOS_NAME = "相册";
+    public static final String PHOTOS_PREFIX = "gp_";
 
     private static final String[] TIKTOK_PKGS = {
             "com.zhiliaoapp.musically",
@@ -29,11 +35,14 @@ public final class Hosts {
     public static String family(String pkg) {
         if (pkg == null) return null;
         if (X_PKG.equals(pkg)) return F_X;
+        if (PHOTOS_PKG.equals(pkg)) return F_PHOTOS;
         for (String p : TIKTOK_PKGS) if (p.equals(pkg)) return F_TIKTOK;
         return null;
     }
 
     public static boolean isX(String pkg) { return F_X.equals(family(pkg)); }
+
+    public static boolean isPhotos(String pkg) { return F_PHOTOS.equals(family(pkg)); }
 
     public static boolean isTikTok(String pkg) { return F_TIKTOK.equals(family(pkg)); }
 
@@ -44,6 +53,8 @@ public final class Hosts {
 
     /** 相册文件名前缀，便于区分来源。 */
     public static String prefix(String pkg) {
-        return isX(pkg) ? X_PREFIX : "tt_";
+        if (isX(pkg)) return X_PREFIX;
+        if (isPhotos(pkg)) return PHOTOS_PREFIX;
+        return "tt_";
     }
 }
