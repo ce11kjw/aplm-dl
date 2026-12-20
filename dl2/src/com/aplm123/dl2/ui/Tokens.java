@@ -42,9 +42,7 @@ public final class Tokens {
     public static int NAV_BG;
     public static int LOG_BG;
     public static int LOG_FG;
-    public static int GLOW_A;      // 背景光晕：翠绿（右上）
-    public static int GLOW_B;      // 背景光晕：星蓝（左侧）
-    public static int GLOW_C;      // 背景光晕：琥珀（右下，很淡）
+    public static int GLOW_A;      // 背景光晕：只留一处（右上翠绿），"one light per screen"
     public static int BLUE;        // 徽章 / 装饰用的多彩色
     public static int AMBER;
     public static int VIOLET;
@@ -55,7 +53,7 @@ public final class Tokens {
      * 浅色 accent/onAccent/accentDim/onAccentContainer。
      */
     public static final int[][] THEMES = {
-            { 0xff34e3a0, 0xff03261a, 0xff0e5a41, 0xffc9ffe9,  0xff0b8f62, 0xffffffff, 0xffb8f5dd, 0xff003524 }, // 翡翠
+            { 0xff34e3a0, 0xff03261a, 0xff0e5a41, 0xffc9ffe9,  0xff0a8058, 0xffffffff, 0xffb8f5dd, 0xff003524 }, // 翡翠
             { 0xff6f9bff, 0xff04173d, 0xff2148a8, 0xffd9e3ff,  0xff2d5bd0, 0xffffffff, 0xffd6e2ff, 0xff001a45 }, // 星蓝
             { 0xffffb454, 0xff2b1600, 0xff8a4a00, 0xffffe3c2,  0xffa85a00, 0xffffffff, 0xffffe0c2, 0xff301700 }, // 琥珀
             { 0xffb08cff, 0xff200a4d, 0xff5a36b8, 0xffe9dcff,  0xff6a45d0, 0xffffffff, 0xffe6dbff, 0xff1d0a4a }, // 紫罗兰
@@ -64,6 +62,28 @@ public final class Tokens {
     public static final String[] THEME_NAMES = { "翡翠", "星蓝", "琥珀", "紫罗兰", "玫红" };
     /** 主题色取色盘（不随明暗变的那颗点）。 */
     public static final int[] SWATCH = { 0xff34e3a0, 0xff6f9bff, 0xffffb454, 0xffb08cff, 0xffff6f91 };
+
+    // ── 字号阶（sp）──
+    public static final float T_HERO = 36f;   // Hero 大数字（每屏唯一大数字）
+    public static final float T_H1   = 21f;   // 顶栏字标
+    public static final float T_H2   = 19f;   // 地区名 / 设备名
+    public static final float T_H3   = 17f;   // 弹层标题
+    public static final float T_LEAD = 16f;   // 徽章大字
+    public static final float T_ROW  = 14.5f; // 行标题
+    public static final float T_BODY = 13.5f; // 卡片小标题 / 引导标题
+    public static final float T_SUB  = 12.5f; // 说明正文 / 列表内容
+    public static final float T_META = 11.5f; // 副标题 / 元信息 / 按钮
+    public static final float T_CAP  = 11f;   // chip / 角标 / 分组头
+    public static final float T_MICRO= 10.5f; // 终端文件名
+
+    // ── 间距阶（dp）──
+    public static final int S1 = 4, S2 = 8, S3 = 12, S4 = 16, S5 = 20, S6 = 24;
+
+    /** CJK 标题用 medium(500) 而不是 bold —— 粗黑在中文大字号上会显得笨重。 */
+    public static android.graphics.Typeface medium() {
+        return android.graphics.Typeface.create("sans-serif-medium",
+                android.graphics.Typeface.NORMAL);
+    }
 
     // ── 圆角（dp）──
     public static final int R_CARD = 22;
@@ -97,7 +117,7 @@ public final class Tokens {
             PILL_STROKE = 0x1affffff;
             TEXT = 0xfff1f5fa;
             DIM = 0xff98a3b5;
-            FAINT = 0xff6c7789;
+            FAINT = 0xff7c8798;
             LINE = 0xff1e2532;
             TRACK_OFF = 0xff242c39;
             THUMB_OFF = 0xff8e98a9;
@@ -108,9 +128,7 @@ public final class Tokens {
             NAV_BG = 0xff080b10;
             LOG_BG = 0xff05070b;
             LOG_FG = 0xffb9c5d6;
-            GLOW_A = 0x3334e3a0;
-            GLOW_B = 0x2b4a7dff;
-            GLOW_C = 0x14ffb454;
+            GLOW_A = 0x2b34e3a0;
             BLUE = 0xff6f9bff;
             AMBER = 0xffffb454;
             VIOLET = 0xffb08cff;
@@ -132,18 +150,16 @@ public final class Tokens {
             THUMB_OFF = 0xff6f7a8b;
             THUMB_ON = 0xffffffff;
             BAD = 0xffd92d3a;
-            OK = 0xff0d9b6c;
+            OK = 0xff097a54;
             WARN = 0xffb26a00;
             NAV_BG = 0xffffffff;
             LOG_BG = 0xffeef2f8;
             LOG_FG = 0xff17202c;
-            GLOW_A = 0x1a34e3a0;
-            GLOW_B = 0x144a7dff;
-            GLOW_C = 0x0affb454;
+            GLOW_A = 0x1734e3a0;
             BLUE = 0xff3b66e0;
-            AMBER = 0xffc97a00;
+            AMBER = 0xffa35f00;
             VIOLET = 0xff7c55e6;
-            ROSE = 0xffd9436a;
+            ROSE = 0xffcf3a60;
         }
     }
 

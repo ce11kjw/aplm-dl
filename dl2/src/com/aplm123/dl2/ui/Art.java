@@ -12,7 +12,7 @@ import android.view.View;
 
 /**
  * 纯 Canvas 的装饰件，无图片资源。
- *   Aura：整页背景 —— 近黑底 + 三团环境光晕（翠绿右上 / 星蓝左侧 / 琥珀右下）
+ *   Aura：整页背景 —— 近黑底 + 单团环境光晕（右上翠绿，one light per screen）
  *   Ring：Hero 卡片右侧的渐变圆环，当视觉锚点
  */
 public final class Art {
@@ -32,9 +32,8 @@ public final class Art {
             int w = getWidth(), h = getHeight();
             canvas.drawColor(Tokens.BG);
             if (w <= 0 || h <= 0) return;
-            glow(canvas, w * 0.95f, h * 0.04f, w * 1.10f, Tokens.GLOW_A);
-            glow(canvas, w * 0.00f, h * 0.36f, w * 0.95f, Tokens.GLOW_B);
-            glow(canvas, w * 0.98f, h * 0.88f, w * 0.80f, Tokens.GLOW_C);
+            // 只留一处光：右上翠绿，像激光不是雾（其余两团已砍掉）
+            glow(canvas, w * 0.95f, h * 0.03f, w * 1.05f, Tokens.GLOW_A);
         }
 
         private void glow(Canvas c, float cx, float cy, float r, int color) {

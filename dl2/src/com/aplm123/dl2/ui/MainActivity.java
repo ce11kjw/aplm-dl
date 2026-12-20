@@ -127,6 +127,14 @@ public final class MainActivity extends Activity {
     private Flow heroPills;
     private int heroShown = -1;
     private android.animation.ValueAnimator heroAnim;
+    private LinearLayout heroCardWrap;
+    private boolean heroCompact, heroCardInit;
+    private int heroFullH;
+
+    /** 日志页滑动分段：容器 + 指示块。 */
+    private FrameLayout segBox;
+    private View segPill;
+    private android.animation.ValueAnimator segPillAnim;
 
     /** 日志页：自动刷新。 */
     private boolean autoLog;
@@ -182,7 +190,7 @@ public final class MainActivity extends Activity {
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         int px = dp(18);
-        root.setPadding(px, statusBarHeight() + dp(12), px, navBarHeight() + dp(66) + dp(28));
+        root.setPadding(px, statusBarHeight() + dp(Tokens.S3), px, navBarHeight() + dp(66) + dp(28));
         scroll.addView(root, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -271,15 +279,15 @@ public final class MainActivity extends Activity {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(0, dp(2), 0, dp(16));
+        bar.setPadding(0, dp(2), 0, dp(Tokens.S4));
 
         FrameLayout logo = new FrameLayout(this);
         GradientDrawable lg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 new int[]{ ACCENT, BLUE });
-        lg.setCornerRadius(dp(12));
+        lg.setCornerRadius(dp(Tokens.S3));
         logo.setBackground(lg);
         Icons.IconView mark = new Icons.IconView(this, Icons.BRAND, ON_ACCENT);
-        logo.addView(mark, new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
+        logo.addView(mark, new FrameLayout.LayoutParams(dp(Tokens.S5), dp(Tokens.S5), Gravity.CENTER));
         LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(dp(38), dp(38));
         bar.addView(logo, llp);
 
@@ -290,8 +298,8 @@ public final class MainActivity extends Activity {
         TextView name = new TextView(this);
         name.setText("墨存");
         name.setTextColor(TEXT);
-        name.setTextSize(21);
-        name.setTypeface(Typeface.DEFAULT_BOLD);
+        name.setTextSize(Tokens.T_H1);
+        name.setTypeface(Tokens.medium());
         name.setLetterSpacing(-0.01f);
         name.setIncludeFontPadding(false);
         col.addView(name);
@@ -299,9 +307,9 @@ public final class MainActivity extends Activity {
         TextView sub = new TextView(this);
         sub.setText("模块控制台");
         sub.setTextColor(FAINT);
-        sub.setTextSize(11);
+        sub.setTextSize(Tokens.T_CAP);
         sub.setLetterSpacing(0.1f);
-        sub.setPadding(0, dp(4), 0, 0);
+        sub.setPadding(0, dp(Tokens.S1), 0, 0);
         col.addView(sub);
         bar.addView(col, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -314,7 +322,7 @@ public final class MainActivity extends Activity {
         TextView t = new TextView(this);
         t.setText("v" + versionName());
         t.setTextColor(ACCENT);
-        t.setTextSize(11.5f);
+        t.setTextSize(Tokens.T_META);
         t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(11), dp(5), dp(11), dp(5));
@@ -329,7 +337,7 @@ public final class MainActivity extends Activity {
     private View heroCard() {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(18), dp(18), dp(18), dp(16));
+        card.setPadding(dp(18), dp(18), dp(18), dp(Tokens.S4));
         card.setBackground(Widgets.glass(this));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -344,7 +352,7 @@ public final class MainActivity extends Activity {
         TextView label = new TextView(this);
         label.setText("已开启功能");
         label.setTextColor(DIM);
-        label.setTextSize(11.5f);
+        label.setTextSize(Tokens.T_META);
         label.setLetterSpacing(0.08f);
         label.setTypeface(Typeface.DEFAULT_BOLD);
         col.addView(label);
@@ -356,7 +364,7 @@ public final class MainActivity extends Activity {
         heroBig = new TextView(this);
         heroBig.setText("--");
         heroBig.setTextColor(TEXT);
-        heroBig.setTextSize(36);
+        heroBig.setTextSize(Tokens.T_HERO);
         heroBig.setTypeface(Typeface.DEFAULT_BOLD);
         heroBig.setLetterSpacing(-0.02f);
         heroBig.setIncludeFontPadding(false);
@@ -366,8 +374,8 @@ public final class MainActivity extends Activity {
         heroTotal = new TextView(this);
         heroTotal.setText("/ 0");
         heroTotal.setTextColor(FAINT);
-        heroTotal.setTextSize(14);
-        heroTotal.setPadding(dp(7), 0, 0, dp(4));
+        heroTotal.setTextSize(Tokens.T_ROW);
+        heroTotal.setPadding(dp(7), 0, 0, dp(Tokens.S1));
         heroTotal.setFontFeatureSettings("tnum");
         numRow.addView(heroTotal);
         col.addView(numRow);
@@ -386,13 +394,13 @@ public final class MainActivity extends Activity {
         FrameLayout.LayoutParams rlp = new FrameLayout.LayoutParams(dp(96), dp(96));
         rlp.gravity = Gravity.END | Gravity.TOP;
         rlp.topMargin = -dp(6);
-        rlp.rightMargin = -dp(4);
+        rlp.rightMargin = -dp(Tokens.S1);
         heroRing.setAlpha(0.95f);
         stage.addView(heroRing, rlp);
 
         card.addView(stage);
 
-        heroPills = new Flow(this, dp(8), dp(8));
+        heroPills = new Flow(this, dp(Tokens.S2), dp(Tokens.S2));
         heroPills.setPadding(0, dp(14), 0, 0);
         card.addView(heroPills, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -402,18 +410,18 @@ public final class MainActivity extends Activity {
         quick.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        qlp.topMargin = dp(12);
+        qlp.topMargin = dp(Tokens.S3);
         quick.setLayoutParams(qlp);
 
         LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        p1.rightMargin = dp(8);
+        p1.rightMargin = dp(Tokens.S2);
         quick.addView(quickPill(Icons.COPY, "复制诊断", new View.OnClickListener() {
             @Override public void onClick(View v) { copyDiag(); }
         }), p1);
         LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        p2.rightMargin = dp(8);
+        p2.rightMargin = dp(Tokens.S2);
         quick.addView(quickPill(Icons.REFRESH, "刷新日志", new View.OnClickListener() {
             @Override public void onClick(View v) {
                 refreshLog();
@@ -424,8 +432,22 @@ public final class MainActivity extends Activity {
             @Override public void onClick(View v) { checkUpdate(null); }
         }), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         card.addView(quick);
+        heroCardWrap = card;
+        card.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View v, int l, int t, int r, int b,
+                                                 int ol, int ot, int or, int ob) {
+                // 只记录完整展开时的高度，避免展开动画途中被中间值覆盖
+                if (!heroCompact && b - t > 0
+                        && heroCardWrap != null
+                        && heroCardWrap.getLayoutParams().height
+                        == ViewGroup.LayoutParams.WRAP_CONTENT) {
+                    heroFullH = b - t;
+                }
+            }
+        });
         return card;
     }
+
 
     /** 宿主状态胶囊：状态点 + 名称 + 版本；当前所在页高亮为渐变实底。 */
     private TextView hostPill(final String label, final String pkg, final LinearLayout page) {
@@ -441,9 +463,9 @@ public final class MainActivity extends Activity {
 
         TextView t = new TextView(this);
         float r = dp(100);
-        t.setTextSize(11.5f);
+        t.setTextSize(Tokens.T_META);
         t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setPadding(dp(11), dp(6), dp(12), dp(6));
+        t.setPadding(dp(11), dp(6), dp(Tokens.S3), dp(6));
         t.setGravity(Gravity.CENTER);
 
         String s = "● " + label + (installed ? " " + ver : " 未安装");
@@ -525,7 +547,7 @@ public final class MainActivity extends Activity {
         rebuildHostPills();
     }
 
-    /** 大数字滚动：8 → 9 走 260ms 缓动，而不是硬跳。 */
+    /** 大数字滚动：闭式弹簧 ω22 / ζ0.84（取自 Stringers 数字滚轮），有超调但不跳字。 */
     private void animateHeroNumber(final int to, boolean animate) {
         if (heroBig == null) return;
         if (heroAnim != null) { heroAnim.cancel(); heroAnim = null; }
@@ -536,15 +558,18 @@ public final class MainActivity extends Activity {
             heroBig.setText(String.valueOf(to));
             return;
         }
-        heroAnim = android.animation.ValueAnimator.ofInt(from, to);
-        heroAnim.setDuration(280);
-        heroAnim.setInterpolator(new DecelerateInterpolator());
-        heroAnim.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
-            @Override public void onAnimationUpdate(android.animation.ValueAnimator a) {
-                heroBig.setText(String.valueOf((Integer) a.getAnimatedValue()));
+        final Spring sp = new Spring(from);
+        sp.aim(to, 0, 22, 0.84, 0);
+        heroAnim = Widgets.runSpring(sp, 620, new Widgets.SpringStep() {
+            @Override public void onStep(Spring st) {
+                heroBig.setText(String.valueOf(Math.round(st.x)));
+            }
+        }, new Runnable() {
+            @Override public void run() {
+                heroBig.setText(String.valueOf(to));
+                heroAnim = null;
             }
         });
-        heroAnim.start();
     }
 
     // ─────────── 页面容器 ───────────
@@ -700,7 +725,7 @@ public final class MainActivity extends Activity {
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
         wrap.setBackgroundColor(NAV_BG);
-        wrap.setElevation(dp(12));
+        wrap.setElevation(dp(Tokens.S3));
 
         // 顶部细线：中间亮、两端透明
         View hair = new View(this);
@@ -736,7 +761,7 @@ public final class MainActivity extends Activity {
 
             TextView lb = new TextView(this);
             lb.setText(t.label);
-            lb.setTextSize(11);
+            lb.setTextSize(Tokens.T_CAP);
             lb.setGravity(Gravity.CENTER);
             lb.setTextColor(FAINT);
             lb.setPadding(0, dp(3), 0, 0);
@@ -833,11 +858,13 @@ public final class MainActivity extends Activity {
         }
         scroll.scrollTo(0, 0);
         Store.setStr("ui_tab", String.valueOf(which));
-        placeIndicator(which, navPlaced && anim);
+        boolean wasPlaced = navPlaced;
+        placeIndicator(which, wasPlaced && anim);
         navPlaced = true;
         rebuildHostPills();
 
         View page = tabs.get(which).page;
+        setHeroCollapsed(page == logPage || page == setPage, wasPlaced && anim);
         if (page instanceof ViewGroup) {
             ViewGroup pv = (ViewGroup) page;
             for (int i = 0; i < pv.getChildCount(); i++) {
@@ -847,6 +874,58 @@ public final class MainActivity extends Activity {
             }
         }
         if (page == logPage) refreshLog();
+    }
+
+    /** 日志 / 设置页把 Hero 收起（高度动画 + 淡出）；回宿主页再展开。 */
+    private void setHeroCollapsed(final boolean collapse, final boolean animate) {
+        if (heroCardWrap == null) return;
+        if (heroCardInit && heroCompact == collapse) return;
+        boolean anim = animate && heroCardInit && heroFullH > 0
+                && !Widgets.reducedMotion(this);
+        heroCompact = collapse;
+        heroCardInit = true;
+        final LinearLayout.LayoutParams lp =
+                (LinearLayout.LayoutParams) heroCardWrap.getLayoutParams();
+        if (!anim) {
+            lp.height = collapse ? 0 : ViewGroup.LayoutParams.WRAP_CONTENT;
+            lp.bottomMargin = collapse ? 0 : dp(14);
+            heroCardWrap.setLayoutParams(lp);
+            heroCardWrap.setAlpha(collapse ? 0f : 1f);
+            heroCardWrap.setVisibility(collapse ? View.GONE : View.VISIBLE);
+            return;
+        }
+        heroCardWrap.setVisibility(View.VISIBLE);
+        int from = collapse ? heroCardWrap.getHeight() : 0;
+        int to = collapse ? 0 : heroFullH;
+        if (from <= 0) from = collapse ? heroFullH : 0;
+        android.animation.ValueAnimator va = android.animation.ValueAnimator.ofInt(from, to);
+        va.setDuration(220);
+        va.setInterpolator(new DecelerateInterpolator());
+        va.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+            @Override public void onAnimationUpdate(android.animation.ValueAnimator a) {
+                int h = (Integer) a.getAnimatedValue();
+                lp.height = h;
+                lp.bottomMargin = (int) (dp(14) * (h / (float) Math.max(1, heroFullH)));
+                heroCardWrap.setLayoutParams(lp);
+                heroCardWrap.setAlpha(h / (float) Math.max(1, heroFullH));
+            }
+        });
+        va.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator a) {
+                if (collapse) {
+                    lp.height = 0;
+                    lp.bottomMargin = 0;
+                    heroCardWrap.setLayoutParams(lp);
+                    heroCardWrap.setVisibility(View.GONE);
+                } else {
+                    lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                    lp.bottomMargin = dp(14);
+                    heroCardWrap.setLayoutParams(lp);
+                    heroCardWrap.setAlpha(1f);
+                }
+            }
+        });
+        va.start();
     }
 
     // ─────────── 各宿主页装配 ───────────
@@ -874,7 +953,7 @@ public final class MainActivity extends Activity {
         LinearLayout dev = new LinearLayout(this);
         dev.setOrientation(LinearLayout.HORIZONTAL);
         dev.setGravity(Gravity.CENTER_VERTICAL);
-        dev.setPadding(0, 0, 0, dp(12));
+        dev.setPadding(0, 0, 0, dp(Tokens.S3));
 
         FrameLayout ib = new FrameLayout(this);
         GradientDrawable bgd = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
@@ -883,7 +962,7 @@ public final class MainActivity extends Activity {
         bgd.setStroke(Widgets.hair(this), withAlpha(ACCENT, 0x40));
         ib.setBackground(bgd);
         ib.addView(new Icons.IconView(this, Icons.ALBUM, ACCENT),
-                new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER));
+                new FrameLayout.LayoutParams(dp(Tokens.S6), dp(Tokens.S6), Gravity.CENTER));
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(48), dp(48));
         blp.rightMargin = dp(14);
         dev.addView(ib, blp);
@@ -893,13 +972,13 @@ public final class MainActivity extends Activity {
         TextView m = new TextView(this);
         m.setText("Pixel XL");
         m.setTextColor(TEXT);
-        m.setTextSize(20);
-        m.setTypeface(Typeface.DEFAULT_BOLD);
+        m.setTextSize(Tokens.T_H2);
+        m.setTypeface(Tokens.medium());
         col.addView(m);
         TextView meta = new TextView(this);
         meta.setText("marlin · Android 10 · QP1A.191005.007.A3");
         meta.setTextColor(DIM);
-        meta.setTextSize(11.5f);
+        meta.setTextSize(Tokens.T_META);
         meta.setPadding(0, dp(3), 0, 0);
         col.addView(meta);
         dev.addView(col, new LinearLayout.LayoutParams(0,
@@ -927,18 +1006,18 @@ public final class MainActivity extends Activity {
         for (int i = 0; i < steps.length; i++) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setPadding(0, dp(8), 0, dp(8));
+            row.setPadding(0, dp(Tokens.S2), 0, dp(Tokens.S2));
 
             TextView no = new TextView(this);
             no.setText(steps[i][0]);
             no.setTextColor(ACCENT);
-            no.setTextSize(12);
+            no.setTextSize(Tokens.T_META);
             no.setTypeface(Typeface.DEFAULT_BOLD);
             no.setGravity(Gravity.CENTER);
             no.setBackground(Widgets.roundStroke(withAlpha(ACCENT, 0x22), dp(100),
                     Widgets.hair(this), withAlpha(ACCENT, 0x48)));
             LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(dp(28), dp(28));
-            nlp.rightMargin = dp(12);
+            nlp.rightMargin = dp(Tokens.S3);
             row.addView(no, nlp);
 
             LinearLayout col = new LinearLayout(this);
@@ -946,13 +1025,13 @@ public final class MainActivity extends Activity {
             TextView st = new TextView(this);
             st.setText(steps[i][1]);
             st.setTextColor(TEXT);
-            st.setTextSize(13.5f);
-            st.setTypeface(Typeface.DEFAULT_BOLD);
+            st.setTextSize(Tokens.T_BODY);
+            st.setTypeface(Tokens.medium());
             col.addView(st);
             TextView sd = new TextView(this);
             sd.setText(steps[i][2]);
             sd.setTextColor(DIM);
-            sd.setTextSize(11.5f);
+            sd.setTextSize(Tokens.T_META);
             sd.setLineSpacing(dp(2), 1f);
             sd.setPadding(0, dp(2), 0, 0);
             col.addView(sd);
@@ -970,8 +1049,9 @@ public final class MainActivity extends Activity {
         logPkg = hasTt ? HOST_A : (hasX ? HOST_X : HOST_A);
 
         target.addView(group("诊断"));
-        LinearLayout card = card();
 
+        // ① 控制卡：标题 + 自动刷新 + 大小 chip；滑动分段 + 刷新/复制；路径说明
+        LinearLayout card = card();
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
@@ -983,9 +1063,12 @@ public final class MainActivity extends Activity {
 
         autoLog = Store.getBool("log_auto", false);
         autoLogChip = new TextView(this);
-        autoLogChip.setTextSize(11);
+        autoLogChip.setTextSize(Tokens.T_CAP);
         autoLogChip.setTypeface(Typeface.DEFAULT_BOLD);
-        autoLogChip.setPadding(dp(10), dp(4), dp(10), dp(4));
+        autoLogChip.setGravity(Gravity.CENTER);
+        autoLogChip.setMinHeight(dp(48));
+        autoLogChip.setMinWidth(dp(48));
+        autoLogChip.setPadding(dp(10), 0, dp(10), 0);
         autoLogChip.setClickable(true);
         Widgets.press(autoLogChip, 0.94f);
         paintAutoChip();
@@ -1004,7 +1087,7 @@ public final class MainActivity extends Activity {
         });
         LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        alp.rightMargin = dp(6);
+        alp.rightMargin = dp(Tokens.S1);
         head.addView(autoLogChip, alp);
         head.addView(chip(logSizeText(), FAINT));
         card.addView(head);
@@ -1014,29 +1097,46 @@ public final class MainActivity extends Activity {
         bar.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        blp.topMargin = dp(12);
+        blp.topMargin = dp(10);
         card.addView(bar, blp);
 
-        LinearLayout seg = new LinearLayout(this);
-        seg.setOrientation(LinearLayout.HORIZONTAL);
-        seg.setBackground(Widgets.round(SURFACE2, dp(14)));
-        seg.setPadding(dp(3), dp(3), dp(3), dp(3));
+        // 滑动分段：底槽 + 指示块 + 两枚文字项（48dp 热区）
+        segBox = new FrameLayout(this);
+        segBox.setBackground(Widgets.round(SURFACE2, dp(14)));
+        segBox.setPadding(dp(3), dp(3), dp(3), dp(3));
 
+        segPill = new View(this);
+        segPill.setBackground(Widgets.gradient(ACCENT,
+                Tokens.mix(ACCENT, 0xff000000, 0.16f), dp(11)));
+        segBox.addView(segPill, new FrameLayout.LayoutParams(0, 0));
+
+        LinearLayout segRow = new LinearLayout(this);
+        segRow.setOrientation(LinearLayout.HORIZONTAL);
         if (hasTt) {
             logSegTt = segItem("TikTok");
             logSegTt.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { tapLight(); logPkg = HOST_A; updateSeg(); refreshLog(); }
+                @Override public void onClick(View v) { selectLogPkg(HOST_A); }
             });
-            seg.addView(logSegTt);
+            segRow.addView(logSegTt);
+            attachSegDrag(logSegTt);
         }
         if (hasX) {
             logSegX = segItem("X");
             logSegX.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { tapLight(); logPkg = HOST_X; updateSeg(); refreshLog(); }
+                @Override public void onClick(View v) { selectLogPkg(HOST_X); }
             });
-            seg.addView(logSegX);
+            segRow.addView(logSegX);
+            attachSegDrag(logSegX);
         }
-        bar.addView(seg);
+        segBox.addView(segRow, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        segBox.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View v, int l, int t, int r, int b,
+                                                 int ol, int ot, int or, int ob) {
+                if (r - l != or - ol) placeSegPill(false);
+            }
+        });
+        bar.addView(segBox);
 
         View flex = new View(this);
         bar.addView(flex, new LinearLayout.LayoutParams(0, 1, 1f));
@@ -1046,23 +1146,31 @@ public final class MainActivity extends Activity {
         });
         bar.addView(refresh);
         View gap = new View(this);
-        bar.addView(gap, new LinearLayout.LayoutParams(dp(8), 1));
+        bar.addView(gap, new LinearLayout.LayoutParams(dp(Tokens.S2), 1));
 
         FrameLayout copy = iconBtn(Icons.COPY, "复制日志", new View.OnClickListener() {
             @Override public void onClick(View v) { copyLogText(); }
         });
         bar.addView(copy);
 
-        // 终端面板：三色圆点 + 文件名 + 等宽正文
+        card.addView(divider(0));
+        card.addView(factRow("路径", "本 App 私有目录 files/aplm-dl2.log（宿主实时写入）"));
+        target.addView(card);
+
+        // ② 终端卡：独立的一张卡片（不再卡中卡）
         LinearLayout term = new LinearLayout(this);
         term.setOrientation(LinearLayout.VERTICAL);
-        term.setBackground(Widgets.roundStroke(LOG_BG, dp(16), Widgets.hair(this), LINE));
-        term.setPadding(dp(12), dp(10), dp(12), dp(12));
+        term.setBackground(Widgets.glass(this));
+        term.setPadding(dp(14), dp(Tokens.S3), dp(14), dp(10));
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.bottomMargin = dp(Tokens.S3);
+        term.setLayoutParams(tlp);
 
         LinearLayout thead = new LinearLayout(this);
         thead.setOrientation(LinearLayout.HORIZONTAL);
         thead.setGravity(Gravity.CENTER_VERTICAL);
-        thead.setPadding(0, 0, 0, dp(8));
+        thead.setPadding(0, 0, 0, dp(Tokens.S2));
         thead.addView(dot(BAD, 7));
         thead.addView(space(dp(5)));
         thead.addView(dot(AMBER, 7));
@@ -1075,17 +1183,19 @@ public final class MainActivity extends Activity {
         TextView fname = new TextView(this);
         fname.setText("aplm-dl2.log");
         fname.setTextColor(FAINT);
-        fname.setTextSize(10.5f);
-        fname.setTypeface(Typeface.MONOSPACE);
+        fname.setTextSize(Tokens.T_MICRO);
+        fname.setTypeface(Typeface.MONOSPACE);   // 纯 ASCII，Mono 合法
         thead.addView(fname);
         term.addView(thead);
 
         logView = new TextView(this);
-        logView.setTextSize(11);
-        logView.setTypeface(Typeface.MONOSPACE);
+        logView.setTextSize(Tokens.T_CAP);
+        // 正文含中文 → 用系统 sans（Linear/Vercel 规则：Mono 只排 ASCII），数字用 tnum
+        logView.setTypeface(Typeface.SANS_SERIF);
+        logView.setFontFeatureSettings("tnum");
         logView.setTextColor(LOG_FG);
         logView.setTextIsSelectable(false);
-        logView.setLineSpacing(dp(2), 1.08f);
+        logView.setLineSpacing(dp(3), 1.06f);
         logView.setPadding(dp(2), dp(2), dp(2), dp(2));
         logView.setContentDescription("日志内容，长按复制全部");
         logView.setOnLongClickListener(new View.OnLongClickListener() {
@@ -1105,14 +1215,7 @@ public final class MainActivity extends Activity {
         sv.addView(logView);
         term.addView(sv);
 
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tlp.topMargin = dp(12);
-        card.addView(term, tlp);
-
-        card.addView(divider(0));
-        card.addView(factRow("路径", "本 App 私有目录 files/aplm-dl2.log（宿主实时写入）"));
-        target.addView(card);
+        target.addView(term);
 
         updateSeg();
         refreshLog();
@@ -1121,43 +1224,139 @@ public final class MainActivity extends Activity {
     private TextView segItem(String label) {
         TextView t = new TextView(this);
         t.setText(label);
-        t.setTextSize(12.5f);
+        t.setTextSize(Tokens.T_SUB);
         t.setGravity(Gravity.CENTER);
-        t.setPadding(dp(14), dp(7), dp(14), dp(7));
-        t.setMinHeight(dp(34));
+        t.setPadding(dp(Tokens.S4), 0, dp(Tokens.S4), 0);
+        t.setMinHeight(dp(48));
         t.setClickable(true);
         return t;
+    }
+
+    private void selectLogPkg(String pkg) {
+        if (pkg == null || pkg.equals(logPkg)) return;
+        tapLight();
+        logPkg = pkg;
+        updateSeg();
+        refreshLog();
     }
 
     private void updateSeg() {
         paintSeg(logSegTt, HOST_A);
         paintSeg(logSegX, HOST_X);
+        placeSegPill(true);
     }
 
     private void paintSeg(TextView t, String pkg) {
         if (t == null) return;
         boolean on = pkg.equals(logPkg);
-        boolean was = Boolean.TRUE.equals(t.getTag());
-        t.setTag(Boolean.valueOf(on));
-        float r = dp(11);
-        if (on) {
-            t.setTextColor(ON_ACCENT);
-            t.setTypeface(Typeface.DEFAULT_BOLD);
-            t.setBackground(Widgets.rippleWrap(
-                    Widgets.gradient(ACCENT, Tokens.mix(ACCENT, 0xff000000, 0.16f), r),
-                    r, withAlpha(ON_ACCENT, 0x30)));
-        } else {
-            t.setTextColor(FAINT);
-            t.setTypeface(Typeface.DEFAULT);
-            t.setBackground(Widgets.ripple(r, withAlpha(TEXT, 0x12)));
+        t.setTextColor(on ? ON_ACCENT : FAINT);
+        t.setTypeface(on ? Tokens.medium() : Typeface.DEFAULT);
+    }
+
+    private TextView currentSegItem() {
+        if (HOST_A.equals(logPkg) && logSegTt != null) return logSegTt;
+        if (HOST_X.equals(logPkg) && logSegX != null) return logSegX;
+        return logSegTt != null ? logSegTt : logSegX;
+    }
+
+    /** 指示块滑到当前选中项：闭式弹簧 ω20 / ζ0.74（Stringers 分段胶囊参数）。 */
+    private void placeSegPill(boolean animate) {
+        if (segBox == null || segPill == null) return;
+        final TextView sel = currentSegItem();
+        if (sel == null) { segPill.setVisibility(View.GONE); return; }
+        if (sel.getWidth() <= 0) {
+            segBox.post(new Runnable() {
+                @Override public void run() { placeSegPill(false); }
+            });
+            return;
         }
-        if (on && !was && !Widgets.reducedMotion(this)) {
-            t.animate().cancel();
-            t.setScaleX(0.9f);
-            t.setScaleY(0.9f);
-            t.animate().scaleX(1f).scaleY(1f).setDuration(210)
-                    .setInterpolator(new OvershootInterpolator(2f)).start();
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) segPill.getLayoutParams();
+        lp.width = sel.getWidth();
+        lp.height = sel.getHeight();
+        lp.topMargin = sel.getTop();
+        segPill.setLayoutParams(lp);
+        segPill.setVisibility(View.VISIBLE);
+        final float targetX = sel.getLeft();
+        if (segPillAnim != null) { segPillAnim.cancel(); segPillAnim = null; }
+        if (!animate || Widgets.reducedMotion(this)) {
+            segPill.setTranslationX(targetX);
+            return;
         }
+        Spring sp = new Spring(segPill.getTranslationX());
+        sp.aim(targetX, 0, 20, 0.74, 0);
+        segPillAnim = Widgets.runSpring(sp, 480, new Widgets.SpringStep() {
+            @Override public void onStep(Spring st) {
+                segPill.setTranslationX((float) st.x);
+            }
+        }, new Runnable() {
+            @Override public void run() {
+                segPill.setTranslationX(targetX);
+                segPillAnim = null;
+            }
+        });
+    }
+
+    /** 分段左右拖：指示块跟手（边界 0.035·tanh 阻尼），松手按位置 + 速度投影选边。 */
+    private void attachSegDrag(final TextView item) {
+        item.setOnTouchListener(new View.OnTouchListener() {
+            float downX, startX;
+            long downT;
+            boolean moved;
+
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                if (segBox == null || segPill == null
+                        || logSegTt == null || logSegX == null) return false;
+                int boxW = segBox.getWidth() - segBox.getPaddingLeft() - segBox.getPaddingRight();
+                int hi = Math.max(0, boxW - segPill.getWidth());
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downX = e.getRawX();
+                        startX = segPill.getTranslationX();
+                        downT = android.os.SystemClock.uptimeMillis();
+                        moved = false;
+                        if (segPillAnim != null) { segPillAnim.cancel(); segPillAnim = null; }
+                        return false;
+                    case MotionEvent.ACTION_MOVE: {
+                        float dx = e.getRawX() - downX;
+                        if (!moved && Math.abs(dx) > dp(6)) moved = true;
+                        if (moved) {
+                            float raw = startX + dx;
+                            float clamped = Math.max(0, Math.min(hi, raw));
+                            float edge = raw - clamped;
+                            float ex = Math.max(-1f, Math.min(1f, edge / dp(122)));
+                            float damp = (float) (Math.tanh(ex * 4) * dp(Tokens.S1));   // 约 0.035·tanh(4e)·量级
+                            segPill.setTranslationX(clamped + damp);
+                            return true;
+                        }
+                        return false;
+                    }
+                    case MotionEvent.ACTION_UP: {
+                        if (!moved) return false;
+                        moved = false;
+                        long dt = Math.max(1, android.os.SystemClock.uptimeMillis() - downT);
+                        float vx = (segPill.getTranslationX() - startX) / (dt / 1000f);
+                        float projected = segPill.getTranslationX() + vx * 0.075f;
+                        float mid = (logSegTt.getLeft() + logSegX.getLeft()) / 2f;
+                        String targetPkg = projected > mid ? HOST_X : HOST_A;
+                        String before = logPkg;
+                        logPkg = targetPkg;
+                        if (!targetPkg.equals(before)) {
+                            tapLight();
+                            updateSeg();
+                            refreshLog();
+                        } else {
+                            updateSeg();
+                        }
+                        return true;
+                    }
+                    case MotionEvent.ACTION_CANCEL:
+                        if (moved) { moved = false; updateSeg(); return true; }
+                        return false;
+                    default:
+                        return false;
+                }
+            }
+        });
     }
 
     // ─────────── 设置页 ───────────
@@ -1237,8 +1436,8 @@ public final class MainActivity extends Activity {
         t.setText("本 App 只是模块的界面：真正的下载逻辑跑在 LSPosed 注入的宿主进程里。"
                 + "模块没启用时，这里能看能改，但 TikTok / X 不会有任何变化。");
         t.setTextColor(DIM);
-        t.setTextSize(12);
-        t.setLineSpacing(dp(4), 1f);
+        t.setTextSize(Tokens.T_META);
+        t.setLineSpacing(dp(Tokens.S1), 1f);
         note.addView(t);
         setPage.addView(note);
     }
@@ -1248,10 +1447,10 @@ public final class MainActivity extends Activity {
         TextView t = new TextView(this);
         t.setText(s);
         t.setTextColor(FAINT);
-        t.setTextSize(11.5f);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTextSize(Tokens.T_META);
+        t.setTypeface(Tokens.medium());
         t.setLetterSpacing(0.14f);
-        t.setPadding(dp(4), dp(14), dp(4), dp(8));
+        t.setPadding(dp(Tokens.S1), dp(14), dp(Tokens.S1), dp(Tokens.S2));
         return t;
     }
 
@@ -1270,7 +1469,8 @@ public final class MainActivity extends Activity {
         }
 
         if (icon != 0) {
-            View b = badge(icon, tint);
+            // 设置行用中性徽章（craft-floor：不是每一行都挂彩色图标块）
+            View b = badge(icon, FAINT);
             LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(38), dp(38));
             blp.rightMargin = dp(13);
             row.addView(b, blp);
@@ -1282,15 +1482,15 @@ public final class MainActivity extends Activity {
         TextView t = new TextView(this);
         t.setText(label);
         t.setTextColor(TEXT);
-        t.setTextSize(14.5f);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTextSize(Tokens.T_ROW);
+        t.setTypeface(Tokens.medium());
         col.addView(t);
 
         if (value != null && value.length() > 0) {
             TextView v = new TextView(this);
             v.setText(value);
             v.setTextColor(FAINT);
-            v.setTextSize(11.5f);
+            v.setTextSize(Tokens.T_META);
             v.setPadding(0, dp(2), 0, 0);
             v.setTag("value");
             col.addView(v);
@@ -1300,8 +1500,8 @@ public final class MainActivity extends Activity {
 
         if (l != null) {
             Icons.IconView chev = new Icons.IconView(this, Icons.CHEV, FAINT);
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(16), dp(16));
-            clp.leftMargin = dp(8);
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(Tokens.S4), dp(Tokens.S4));
+            clp.leftMargin = dp(Tokens.S2);
             row.addView(chev, clp);
         }
         return row;
@@ -1547,15 +1747,15 @@ public final class MainActivity extends Activity {
 
         final TextView clear = new TextView(this);
         clear.setText("清空");
-        clear.setTextSize(11.5f);
+        clear.setTextSize(Tokens.T_META);
         clear.setTypeface(Typeface.DEFAULT_BOLD);
         clear.setTextColor(DIM);
         clear.setGravity(Gravity.CENTER);
-        clear.setMinHeight(dp(38));
-        clear.setPadding(dp(12), dp(4), dp(12), dp(4));
+        clear.setMinHeight(dp(48));
+        clear.setPadding(dp(Tokens.S3), dp(Tokens.S1), dp(Tokens.S3), dp(Tokens.S1));
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        clp.leftMargin = dp(8);
+        clp.leftMargin = dp(Tokens.S2);
         clear.setBackground(Widgets.rippleWrap(
                 Widgets.roundStroke(PILL_BG, dp(100), Widgets.hair(this), PILL_STROKE),
                 dp(100), withAlpha(TEXT, 0x18)));
@@ -1566,7 +1766,7 @@ public final class MainActivity extends Activity {
 
         final LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding(0, dp(8), 0, 0);
+        list.setPadding(0, dp(Tokens.S2), 0, 0);
         c.addView(list);
 
         final Runnable fill = new Runnable() {
@@ -1586,7 +1786,7 @@ public final class MainActivity extends Activity {
                     TextView empty = new TextView(MainActivity.this);
                     empty.setText("还没有记录。下载成功后这里会列出最近 30 条。");
                     empty.setTextColor(FAINT);
-                    empty.setTextSize(12);
+                    empty.setTextSize(Tokens.T_META);
                     empty.setPadding(0, dp(6), 0, dp(2));
                     list.addView(empty);
                 }
@@ -1617,12 +1817,12 @@ public final class MainActivity extends Activity {
         TextView no = new TextView(this);
         no.setText(String.valueOf(idx));
         no.setTextColor(ACCENT);
-        no.setTextSize(10.5f);
+        no.setTextSize(Tokens.T_MICRO);
         no.setTypeface(Typeface.DEFAULT_BOLD);
         no.setGravity(Gravity.CENTER);
         no.setFontFeatureSettings("tnum");
-        no.setBackground(Widgets.round(withAlpha(ACCENT, 0x1c), dp(8)));
-        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(dp(24), dp(24));
+        no.setBackground(Widgets.round(withAlpha(ACCENT, 0x1c), dp(Tokens.S2)));
+        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(dp(Tokens.S6), dp(Tokens.S6));
         nlp.rightMargin = dp(10);
         no.setLayoutParams(nlp);
         row.addView(no);
@@ -1630,7 +1830,7 @@ public final class MainActivity extends Activity {
         TextView t = new TextView(this);
         t.setText(text);
         t.setTextColor(DIM);
-        t.setTextSize(12.5f);
+        t.setTextSize(Tokens.T_SUB);
         t.setLineSpacing(dp(2), 1f);
         row.addView(t, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -1651,14 +1851,14 @@ public final class MainActivity extends Activity {
         TextView t = new TextView(this);
         t.setText("主题色");
         t.setTextColor(TEXT);
-        t.setTextSize(14.5f);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTextSize(Tokens.T_ROW);
+        t.setTypeface(Tokens.medium());
         col.addView(t);
 
         TextView v = new TextView(this);
         v.setText(Tokens.THEME_NAMES[themeIndex()]);
         v.setTextColor(FAINT);
-        v.setTextSize(11.5f);
+        v.setTextSize(Tokens.T_META);
         v.setPadding(0, dp(2), 0, 0);
         col.addView(v);
         row.addView(col, new LinearLayout.LayoutParams(0,
@@ -1670,7 +1870,7 @@ public final class MainActivity extends Activity {
             int c = Tokens.SWATCH[i];
 
             FrameLayout box = new FrameLayout(this);
-            box.setLayoutParams(new LinearLayout.LayoutParams(dp(34), dp(34)));
+            box.setLayoutParams(new LinearLayout.LayoutParams(dp(48), dp(48)));
             box.setClickable(true);
             box.setBackground(Widgets.ripple(dp(100), withAlpha(TEXT, 0x18)));
             Widgets.press(box, 0.84f);
@@ -1688,7 +1888,7 @@ public final class MainActivity extends Activity {
             dg.setShape(GradientDrawable.OVAL);
             dg.setColor(c);
             dot.setBackground(dg);
-            box.addView(dot, new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
+            box.addView(dot, new FrameLayout.LayoutParams(dp(Tokens.S5), dp(Tokens.S5), Gravity.CENTER));
 
             box.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v2) {
@@ -1860,21 +2060,21 @@ public final class MainActivity extends Activity {
     private View factRow(String label, String value) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.VERTICAL);
-        row.setPadding(0, dp(12), 0, dp(2));
+        row.setPadding(0, dp(Tokens.S3), 0, dp(2));
 
         TextView t = new TextView(this);
         t.setText(label);
         t.setTextColor(DIM);
-        t.setTextSize(12);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTextSize(Tokens.T_META);
+        t.setTypeface(Tokens.medium());
         row.addView(t);
 
         TextView v = new TextView(this);
         v.setText(value);
         v.setTextColor(FAINT);
-        v.setTextSize(11.5f);
+        v.setTextSize(Tokens.T_META);
         v.setLineSpacing(dp(3), 1f);
-        v.setPadding(0, dp(4), 0, 0);
+        v.setPadding(0, dp(Tokens.S1), 0, 0);
         row.addView(v);
         return row;
     }
@@ -1889,10 +2089,10 @@ public final class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, 0, 0, dp(16));
+        row.setPadding(0, 0, 0, dp(Tokens.S4));
 
         regionBadge = new TextView(this);
-        regionBadge.setTextSize(16);
+        regionBadge.setTextSize(Tokens.T_LEAD);
         regionBadge.setTypeface(Typeface.DEFAULT_BOLD);
         regionBadge.setGravity(Gravity.CENTER);
         int bs = dp(54);
@@ -1910,13 +2110,13 @@ public final class MainActivity extends Activity {
         col.setOrientation(LinearLayout.VERTICAL);
         regionName = new TextView(this);
         regionName.setTextColor(TEXT);
-        regionName.setTextSize(19);
-        regionName.setTypeface(Typeface.DEFAULT_BOLD);
+        regionName.setTextSize(Tokens.T_H2);
+        regionName.setTypeface(Tokens.medium());
         col.addView(regionName);
 
         regionMeta = new TextView(this);
         regionMeta.setTextColor(DIM);
-        regionMeta.setTextSize(11.5f);
+        regionMeta.setTextSize(Tokens.T_META);
         regionMeta.setPadding(0, dp(3), 0, 0);
         regionMeta.setLineSpacing(dp(3), 1f);
         col.addView(regionMeta);
@@ -1969,8 +2169,8 @@ public final class MainActivity extends Activity {
 
             final LinearLayout sheet = new LinearLayout(this);
             sheet.setOrientation(LinearLayout.VERTICAL);
-            int p = dp(20);
-            sheet.setPadding(p, dp(10), p, dp(16));
+            int p = dp(Tokens.S5);
+            sheet.setPadding(p, dp(10), p, dp(Tokens.S4));
             GradientDrawable sg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                     new int[]{ SURFACE, Tokens.mix(SURFACE, BG, 0.55f) });
             float rr = dp(Tokens.R_SHEET);
@@ -1983,13 +2183,13 @@ public final class MainActivity extends Activity {
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(26)));
             View grip = new View(this);
             grip.setBackground(Widgets.round(withAlpha(TEXT, 0x45), dp(100)));
-            dragZone.addView(grip, new FrameLayout.LayoutParams(dp(40), dp(4), Gravity.CENTER));
+            dragZone.addView(grip, new FrameLayout.LayoutParams(dp(40), dp(Tokens.S1), Gravity.CENTER));
             sheet.addView(dragZone);
 
             TextView t = new TextView(this);
             t.setText("选择地区");
             t.setTextColor(TEXT);
-            t.setTextSize(17);
+            t.setTextSize(Tokens.T_H3);
             t.setTypeface(Typeface.DEFAULT_BOLD);
             t.setPadding(dp(2), 0, 0, dp(14));
             sheet.addView(t);
@@ -2010,12 +2210,12 @@ public final class MainActivity extends Activity {
                     LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.WRAP_CONTENT);
-                    if (i > 0) rlp.topMargin = dp(8);
+                    if (i > 0) rlp.topMargin = dp(Tokens.S2);
                     grid.addView(rowBox, rlp);
                 }
                 LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0,
                         ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                if (i % 2 == 0) clp.rightMargin = dp(4); else clp.leftMargin = dp(4);
+                if (i % 2 == 0) clp.rightMargin = dp(Tokens.S1); else clp.leftMargin = dp(Tokens.S1);
                 rowBox.addView(regionChip(codes[i], labels[i], dlg), clp);
             }
             sv.addView(grid);
@@ -2066,7 +2266,7 @@ public final class MainActivity extends Activity {
 
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setPadding(dp(12), dp(10), dp(12), dp(10));
+        c.setPadding(dp(Tokens.S3), dp(10), dp(Tokens.S3), dp(10));
         c.setMinimumHeight(dp(58));
         if (cur) {
             c.setBackground(Widgets.roundStroke(withAlpha(ACCENT, 0x1e), dp(14),
@@ -2080,8 +2280,8 @@ public final class MainActivity extends Activity {
         TextView t1 = new TextView(this);
         t1.setText(label);
         t1.setTextColor(cur ? ACCENT : TEXT);
-        t1.setTextSize(13.5f);
-        t1.setTypeface(Typeface.DEFAULT_BOLD);
+        t1.setTextSize(Tokens.T_BODY);
+        t1.setTypeface(Tokens.medium());
         t1.setSingleLine(true);
         t1.setEllipsize(TextUtils.TruncateAt.END);
         c.addView(t1);
@@ -2089,7 +2289,7 @@ public final class MainActivity extends Activity {
         TextView t2 = new TextView(this);
         t2.setText(isoOf(code) + " · " + (p == null ? "" : p.carrier));
         t2.setTextColor(FAINT);
-        t2.setTextSize(11);
+        t2.setTextSize(Tokens.T_CAP);
         t2.setPadding(0, dp(2), 0, 0);
         t2.setSingleLine(true);
         t2.setEllipsize(TextUtils.TruncateAt.END);
@@ -2135,15 +2335,15 @@ public final class MainActivity extends Activity {
         TextView tip = new TextView(this);
         tip.setText("改完开关后，把" + hostWord + "从最近任务划掉再打开。\n" + second);
         tip.setTextColor(FAINT);
-        tip.setTextSize(11.5f);
+        tip.setTextSize(Tokens.T_META);
         tip.setLineSpacing(dp(5), 1f);
-        tip.setPadding(dp(4), dp(8), dp(4), 0);
+        tip.setPadding(dp(Tokens.S1), dp(Tokens.S2), dp(Tokens.S1), 0);
         target.addView(tip);
 
         TextView foot = new TextView(this);
         foot.setText("墨存 · 仅自用 · 不联网");
         foot.setTextColor(FAINT);
-        foot.setTextSize(11);
+        foot.setTextSize(Tokens.T_CAP);
         foot.setLetterSpacing(0.06f);
         foot.setGravity(Gravity.CENTER);
         foot.setPadding(0, dp(18), 0, dp(6));
@@ -2182,8 +2382,8 @@ public final class MainActivity extends Activity {
         LinearLayout p = new LinearLayout(this);
         p.setOrientation(LinearLayout.HORIZONTAL);
         p.setGravity(Gravity.CENTER);
-        p.setPadding(dp(8), dp(9), dp(8), dp(9));
-        p.setMinimumHeight(dp(42));
+        p.setPadding(dp(Tokens.S2), dp(9), dp(Tokens.S2), dp(9));
+        p.setMinimumHeight(dp(48));
         p.setBackground(Widgets.rippleWrap(
                 Widgets.roundStroke(PILL_BG, dp(100), Widgets.hair(this), PILL_STROKE),
                 dp(100), withAlpha(TEXT, 0x16)));
@@ -2191,7 +2391,7 @@ public final class MainActivity extends Activity {
         p.addView(iv, new LinearLayout.LayoutParams(dp(15), dp(15)));
         TextView t = new TextView(this);
         t.setText(label);
-        t.setTextSize(11.5f);
+        t.setTextSize(Tokens.T_META);
         t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setTextColor(TEXT);
         t.setSingleLine(true);
@@ -2217,11 +2417,11 @@ public final class MainActivity extends Activity {
     private LinearLayout card() {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setPadding(dp(16), dp(16), dp(16), dp(16));
+        c.setPadding(dp(Tokens.S4), dp(Tokens.S4), dp(Tokens.S4), dp(Tokens.S4));
         c.setBackground(Widgets.glass(this));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(12);
+        lp.bottomMargin = dp(Tokens.S3);
         c.setLayoutParams(lp);
         return c;
     }
@@ -2231,8 +2431,8 @@ public final class MainActivity extends Activity {
         TextView t = new TextView(this);
         t.setText(s);
         t.setTextColor(TEXT);
-        t.setTextSize(13.5f);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTextSize(Tokens.T_BODY);
+        t.setTypeface(Tokens.medium());
         t.setPadding(0, 0, 0, dp(10));
         return t;
     }
@@ -2241,10 +2441,10 @@ public final class MainActivity extends Activity {
     private TextView chip(String text, int color) {
         TextView t = new TextView(this);
         t.setText(text);
-        t.setTextSize(11);
+        t.setTextSize(Tokens.T_CAP);
         t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setTextColor(color);
-        t.setPadding(dp(10), dp(4), dp(10), dp(4));
+        t.setPadding(dp(10), dp(Tokens.S1), dp(10), dp(Tokens.S1));
         t.setFontFeatureSettings("tnum");
         t.setBackground(Widgets.round(withAlpha(color, 0x1c), dp(100)));
         return t;
@@ -2267,19 +2467,19 @@ public final class MainActivity extends Activity {
                 Widgets.roundStroke(PILL_BG, dp(100), Widgets.hair(this), PILL_STROKE),
                 dp(100), withAlpha(TEXT, 0x18)));
         Icons.IconView iv = new Icons.IconView(this, icon, DIM);
-        b.addView(iv, new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
+        b.addView(iv, new FrameLayout.LayoutParams(dp(Tokens.S5), dp(Tokens.S5), Gravity.CENTER));
         b.setClickable(true);
         b.setContentDescription(cd);
         b.setOnClickListener(l);
         Widgets.press(b, 0.92f);
-        b.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(40)));
+        b.setLayoutParams(new LinearLayout.LayoutParams(dp(48), dp(48)));
         return b;
     }
 
     /** 彩色圆角徽章：图标放在淡化底色的圆角方里。 */
     private View badge(int icon, int tint) {
         FrameLayout b = new FrameLayout(this);
-        b.setBackground(Widgets.roundStroke(withAlpha(tint, Tokens.dark ? 0x22 : 0x1e), dp(12),
+        b.setBackground(Widgets.roundStroke(withAlpha(tint, Tokens.dark ? 0x22 : 0x1e), dp(Tokens.S3),
                 Widgets.hair(this), withAlpha(tint, Tokens.dark ? 0x3a : 0x4c)));
         Icons.IconView iv = new Icons.IconView(this, icon, tint);
         b.addView(iv, new FrameLayout.LayoutParams(dp(19), dp(19), Gravity.CENTER));
@@ -2321,21 +2521,21 @@ public final class MainActivity extends Activity {
         final TextView t = new TextView(this);
         t.setText(label);
         t.setTextColor(TEXT);
-        t.setTextSize(14.5f);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTextSize(Tokens.T_ROW);
+        t.setTypeface(Tokens.medium());
         col.addView(t);
 
         final TextView ds = new TextView(this);
         ds.setText(desc);
         ds.setTextColor(DIM);
-        ds.setTextSize(11.5f);
+        ds.setTextSize(Tokens.T_META);
         ds.setPadding(0, dp(2), 0, 0);
         ds.setLineSpacing(dp(2), 1f);
         col.addView(ds);
 
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        clp.rightMargin = dp(12);
+        clp.rightMargin = dp(Tokens.S3);
         row.addView(col, clp);
 
         // 关态降级：徽章变灰、描边变淡、标题降一档，一眼能看出"没开"
@@ -2343,7 +2543,7 @@ public final class MainActivity extends Activity {
             @Override public void run() {
                 boolean on = Store.getBool(key, def);
                 b.setBackground(Widgets.roundStroke(
-                        withAlpha(tint, on ? 0x24 : 0x10), dp(12), Widgets.hair(MainActivity.this),
+                        withAlpha(tint, on ? 0x24 : 0x10), dp(Tokens.S3), Widgets.hair(MainActivity.this),
                         withAlpha(tint, on ? 0x3e : 0x22)));
                 bic.setColor(on ? tint : FAINT);
                 t.setTextColor(on ? TEXT : DIM);
@@ -2366,7 +2566,7 @@ public final class MainActivity extends Activity {
                         final Runnable onChange) {
         final FrameLayout box = new FrameLayout(this);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(48), dp(28));
-        lp.leftMargin = dp(12);
+        lp.leftMargin = dp(Tokens.S3);
         box.setLayoutParams(lp);
         box.setClickable(true);
         box.setBackground(Widgets.ripple(dp(100), withAlpha(ACCENT, 0x30)));
@@ -2421,7 +2621,7 @@ public final class MainActivity extends Activity {
         thumb.setElevation(on ? dp(1) : 0f);
 
         // 48 - 22 - 3 - 3 = 20
-        float target = on ? dp(20) : 0f;
+        float target = on ? dp(Tokens.S5) : 0f;
         boolean reduced = Widgets.reducedMotion(this);
         if (animate && !reduced) {
             thumb.animate().cancel();
@@ -2465,7 +2665,7 @@ public final class MainActivity extends Activity {
 
     private int navBarHeight() {
         int id = getResources().getIdentifier("navigation_bar_height", "dimen", "android");
-        return id > 0 ? getResources().getDimensionPixelSize(id) : dp(24);
+        return id > 0 ? getResources().getDimensionPixelSize(id) : dp(Tokens.S6);
     }
 
     private int screenH() {

@@ -257,11 +257,15 @@ public final class Widgets {
     }
 
     /**
-     * 弹层下滑关闭：按住顶部拖拽区往下拖，跟手位移 + 淡出；
-     * 松手时超过自身高度 18% 就收掉，否则弹回原位。
+     * 弹层下滑关闭（参数来自 Stringers multi-detent-spring-sheet 实测）：
+     *   · 速度投影选档：projected = pos + v·0.145
+     *   · 回弹/收起用闭式弹簧 ω17 / ζ0.78（快速甩动 ζ0.66）
+     *   · 往上拖越界走橡皮筋 k = 1/(1 + |excess|/12)
+     * 收掉阈值：投影位置超过自身高度 35%。
      */
     public static void dragDismiss(final Dialog dlg, final View box, final View handle) {
         if (dlg == null || box == null || handle == null) return;
+        final android.view.VelocityTracker[] vtHolder = new android.view.VelocityTracker[1];
         handle.setOnTouchListener(new View.OnTouchListener() {
             float startY, startT;
             boolean drag;
@@ -273,39 +277,78 @@ public final class Widgets {
                         startT = box.getTranslationY();
                         drag = true;
                         box.animate().cancel();
+                        if (vtHolder[0] == null) {
+                            vtHolder[0] = android.view.VelocityTracker.obtain();
+                        } else {
+                            vtHolder[0].clear();
+                        }
+                        vtHolder[0].addMovement(e);
                         return true;
                     case MotionEvent.ACTION_MOVE: {
                         if (!drag) return false;
-                        float dy = e.getRawY() - startY;
-                        if (dy < 0) dy = 0;
-                        float t = startT + dy;
+                        if (vtHolder[0] != null) vtHolder[0].addMovement(e);
+                        float raw = startT + (e.getRawY() - startY);
+                        float t;
+                        if (raw < 0) {
+                            // 向上越界：橡皮筋阻力
+                            float k = 1f / (1f + Math.abs(raw) / dp(box.getContext(), 12));
+                            t = raw * k;
+                        } else {
+                            t = raw;
+                        }
                         float h = Math.max(1f, box.getHeight());
                         box.setTranslationY(t);
-                        box.setAlpha(Math.max(0.35f, 1f - t / h));
+                        box.setAlpha(Math.max(0.35f, 1f - Math.max(0f, t) / h));
                         return true;
                     }
                     case MotionEvent.ACTION_UP:
                     case MotionEvent.ACTION_CANCEL: {
                         if (!drag) return false;
                         drag = false;
+                        float vy = 0f;
+                        if (vtHolder[0] != null) {
+                            vtHolder[0].addMovement(e);
+                            vtHolder[0].computeCurrentVelocity(1000);
+                            vy = vtHolder[0].getYVelocity();
+                            vtHolder[0].recycle();
+                            vtHolder[0] = null;
+                        }
+                        if (e.getActionMasked() == MotionEvent.ACTION_CANCEL) vy = 0f;
+                        // 速度钳位：|v| ≤ 1850 dp/s
+                        float cap = dp(box.getContext(), 1850);
+                        vy = Math.max(-cap, Math.min(cap, vy));
+
+                        final float pos = box.getTranslationY();
                         final float h = Math.max(1f, box.getHeight());
-                        float dy = box.getTranslationY();
-                        if (e.getActionMasked() == MotionEvent.ACTION_UP && dy > h * 0.18f) {
-                            SHEETS.remove(dlg);
-                            box.animate().translationY(h).alpha(0f)
-                                    .setDuration(150)
-                                    .setInterpolator(new DecelerateInterpolator()).start();
-                            new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
-                                @Override public void run() {
+                        float projected = pos + vy * 0.145f;
+                        final boolean dismissNow = e.getActionMasked() == MotionEvent.ACTION_UP
+                                && projected > h * 0.35f;
+                        final Context ctx = box.getContext();
+
+                        final Spring sp = new Spring(pos);
+                        double target = dismissNow ? h * 1.05 : 0.0;
+                        double zeta = Math.abs(vy) > dp(ctx, 580) ? 0.66 : 0.78;
+                        sp.aim(target, 0, 17, zeta, vy);
+                        runSpring(sp, 520, new SpringStep() {
+                            @Override public void onStep(Spring s) {
+                                box.setTranslationY((float) s.x);
+                                float hh = Math.max(1f, box.getHeight());
+                                box.setAlpha(dismissNow
+                                        ? Math.max(0f, 1f - (float) s.x / hh)
+                                        : Math.max(0.35f, 1f - Math.max(0f, (float) s.x) / hh));
+                            }
+                        }, new Runnable() {
+                            @Override public void run() {
+                                if (dismissNow) {
+                                    SHEETS.remove(dlg);
                                     try { if (dlg.isShowing()) dlg.dismiss(); }
                                     catch (Throwable ignored) { }
+                                } else {
+                                    box.setTranslationY(0f);
+                                    box.setAlpha(1f);
                                 }
-                            }, 150);
-                        } else {
-                            box.animate().translationY(0f).alpha(1f)
-                                    .setDuration(200)
-                                    .setInterpolator(new OvershootInterpolator(1.2f)).start();
-                        }
+                            }
+                        });
                         return true;
                     }
                     default:
@@ -315,12 +358,39 @@ public final class Widgets {
         });
     }
 
+    /** 每帧把弹簧位置推给视图。 */
+    public interface SpringStep {
+        void onStep(Spring s);
+    }
+
+    /** 用线性时钟采样闭式弹簧；durationMs 取到 6.5/a 秒附近，弹簧自然落位。 */
+    public static android.animation.ValueAnimator runSpring(final Spring sp, final long durationMs,
+                                                            final SpringStep step, final Runnable end) {
+        android.animation.ValueAnimator va = android.animation.ValueAnimator.ofFloat(0f, 1f);
+        va.setDuration(durationMs);
+        va.setInterpolator(null);
+        va.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+            @Override public void onAnimationUpdate(android.animation.ValueAnimator a) {
+                double t = a.getAnimatedFraction() * (durationMs / 1000.0);
+                sp.sample(t);
+                step.onStep(sp);
+            }
+        });
+        va.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator animation) {
+                if (end != null) end.run();
+            }
+        });
+        va.start();
+        return va;
+    }
+
     private static TextView sheetTitle(Activity a, String title) {
         TextView t = new TextView(a);
         t.setText(title);
         t.setTextColor(Tokens.TEXT);
-        t.setTextSize(17);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTextSize(Tokens.T_H2);
+        t.setTypeface(Tokens.medium());
         t.setPadding(dp(a, 2), 0, 0, dp(a, 14));
         return t;
     }
@@ -355,7 +425,7 @@ public final class Widgets {
             tv.setText(labels[i]);
             tv.setTextSize(15);
             tv.setTextColor(on ? Tokens.ACCENT : Tokens.TEXT);
-            tv.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            tv.setTypeface(on ? Tokens.medium() : Typeface.DEFAULT);
             row.addView(tv, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
