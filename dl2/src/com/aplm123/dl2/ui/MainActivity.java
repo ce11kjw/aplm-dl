@@ -988,12 +988,12 @@ public final class MainActivity extends Activity {
 
         card.addView(divider(0));
         card.addView(switchRow(Icons.ALBUM, ACCENT, "启用伪装",
-                "把设备伪装成 Pixel XL：解锁 Pixel 专属功能与原画质无限备份",
+                "把本进程伪装成 Pixel XL (2016)：解锁原画质无限备份",
                 Store.K_GP_SPOOF, true));
         card.addView(divider(50));
-        card.addView(factRow("生效方式", "改本进程 Build 字段 + hasSystemFeature 判定，不改系统属性、不影响其它 App"));
+        card.addView(factRow("生效方式", "改 Build 字段 / SystemProperties + hasSystemFeature 判定；所有进程注入"));
         target.addView(card);
-        buildFooter("Google 相册", "开关改动后需要强停相册再打开；无限容量是否生效由 Google 服务端策略决定。");
+        buildFooter("Google 相册", "解锁的是 Pixel XL (2016) 权益：原画质无限备份；新 Pixel 的 AI 功能（魔法橡皮擦等）不在本伪装范围。开关改动后需要强停相册再打开，并确认 LSPosed 作用域已勾选 Google 相册。");
     }
 
     private View emptyCard() {

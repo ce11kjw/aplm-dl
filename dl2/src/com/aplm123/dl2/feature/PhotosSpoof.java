@@ -5,7 +5,9 @@ import android.os.Build;
 import com.aplm123.dl2.core.Feature;
 import com.aplm123.dl2.core.L;
 
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 
 import de.robv.android.xposed.XC_MethodHook;
@@ -20,19 +22,23 @@ import de.robv.android.xposed.XposedHelpers;
  *   ② hook ApplicationPackageManager.hasSystemFeature(String / String,int)：
  *        · com.google.android.apps.photos.NEXUS_PRELOAD / nexus_preload  → true
  *        · PIXEL_2017..2026_PRELOAD / PIXEL_EXPERIENCE / PIXEL_20xx_EXPERIENCE → false
- *      相册据此把设备识别为 Pixel XL → 解锁 Pixel 专属功能 + 原画质无限备份。
+ *   ③ hook android.os.SystemProperties.get：若相册直接读系统属性（ro.product.model 等），
+ *      同样返回 Pixel XL 的值（Build 类在 zygote 里已初始化，只改字段挡不住读属性的代码）。
  *
  * 为什么要把 PIXEL_20xx_EXPERIENCE 全关掉：只开 NEXUS_PRELOAD 不够 —— 新 Pixel
  * 的 EXPERIENCE 特性会覆盖掉旧机型的「无限容量」判定，所以两者必须一开一关。
+ * （这也意味着本伪装解锁的是 Pixel XL (2016) 的权益 = 原画质无限备份，
+ *   不是新 Pixel 的 AI 功能；新机型的 Magic Eraser 等需要新 EXPERIENCE，开了会丢无限备份。）
  *
- * 注意：只改本进程的 Build 静态字段与 hasSystemFeature 返回值，不改系统属性，
- * 不影响其它 App。
+ * 注入时机：MainHook 在 handleLoadPackage 里就调用本 Feature（不等 Application.attach），
+ * 因为相册可能在 Application 创建之前就读 Build / hasSystemFeature；且相册包的所有进程
+ * （含 :backup 等子进程）都会注入。
  */
 public final class PhotosSpoof implements Feature {
 
     private static final String TAG = "gpspoof";
 
-    /** 成对：字段名, 值（与 NexAlloy 相同）。 */
+    /** 成对：字段名, 值（与 NexAlloy 相同；另补 HARDWARE/BOARD，老 Pixel 一致）。 */
     private static final String[] BUILD_FIELDS = {
             "BRAND", "google",
             "MANUFACTURER", "Google",
@@ -40,7 +46,25 @@ public final class PhotosSpoof implements Feature {
             "PRODUCT", "marlin",
             "MODEL", "Pixel XL",
             "FINGERPRINT", "google/marlin/marlin:10/QP1A.191005.007.A3/5972272:user/release-keys",
+            "HARDWARE", "marlin",
+            "BOARD", "marlin",
     };
+
+    /** 系统属性兜底（键, 值）。 */
+    private static final String[][] PROPS = {
+            { "ro.product.model", "Pixel XL" },
+            { "ro.product.brand", "google" },
+            { "ro.product.manufacturer", "Google" },
+            { "ro.product.device", "marlin" },
+            { "ro.product.name", "marlin" },
+            { "ro.product.board", "marlin" },
+            { "ro.hardware", "marlin" },
+            { "ro.build.fingerprint", "google/marlin/marlin:10/QP1A.191005.007.A3/5972272:user/release-keys" },
+    };
+
+    private static final Map<String, String> PROP_MAP = new HashMap<String, String>() {{
+        for (String[] p : PROPS) put(p[0], p[1]);
+    }};
 
     private static final String[] ENABLE = {
             "com.google.android.apps.photos.NEXUS_PRELOAD",
@@ -95,47 +119,59 @@ public final class PhotosSpoof implements Feature {
     @Override
     public boolean install(ClassLoader cl) {
         try {
-            // ① Build 静态字段（本进程内生效）
+            // ① Build 静态字段（本进程内生效）。Android 14 的 static final 字段
+            //    setStaticObjectField 可能抛 IllegalAccessException，失败时去 final 兜底。
             int fields = 0;
+            StringBuilder fail = new StringBuilder();
             for (int i = 0; i + 1 < BUILD_FIELDS.length; i += 2) {
-                try {
-                    XposedHelpers.setStaticObjectField(Build.class, BUILD_FIELDS[i], BUILD_FIELDS[i + 1]);
-                    fields++;
-                } catch (Throwable t) {
-                    L.w(TAG, "改 Build." + BUILD_FIELDS[i] + " 失败: " + t);
-                }
+                if (setBuildField(BUILD_FIELDS[i], BUILD_FIELDS[i + 1])) fields++;
+                else fail.append(BUILD_FIELDS[i]).append(' ');
             }
+            L.i(TAG, "Build 字段已改 " + fields + "/" + (BUILD_FIELDS.length / 2)
+                    + (fail.length() > 0 ? " 失败: " + fail : ""));
 
             // ② ApplicationPackageManager.hasSystemFeature（String 与 String,int 两个重载）
-            Class<?> apm = Class.forName("android.content.pm.ApplicationPackageManager", false, cl);
-            XposedBridge.hookAllMethods(apm, "hasSystemFeature", new XC_MethodHook() {
-                @Override protected void beforeHookedMethod(MethodHookParam p) {
-                    try {
-                        if (p.args == null || p.args.length == 0) return;
-                        Object a = p.args[0];
-                        if (!(a instanceof String)) return;
-                        String f = (String) a;
-                        if (ENABLE_SET.contains(f)) {
-                            p.setResult(Boolean.TRUE);
-                            hits++;
-                            lastFeature = "ON " + f;
-                        } else if (DISABLE_SET.contains(f)) {
-                            p.setResult(Boolean.FALSE);
-                            hits++;
-                            lastFeature = "OFF " + f;
-                        }
-                    } catch (Throwable ignored) { }
-                }
-            });
+            int feats = 0;
+            try {
+                Class<?> apm = Class.forName("android.content.pm.ApplicationPackageManager", false, cl);
+                XposedBridge.hookAllMethods(apm, "hasSystemFeature", new XC_MethodHook() {
+                    @Override protected void beforeHookedMethod(MethodHookParam p) {
+                        try {
+                            if (p.args == null || p.args.length == 0) return;
+                            Object a = p.args[0];
+                            if (!(a instanceof String)) return;
+                            String f = (String) a;
+                            if (ENABLE_SET.contains(f)) {
+                                p.setResult(Boolean.TRUE);
+                                hits++;
+                                lastFeature = "ON " + f;
+                                L.r(TAG, "hf:" + f, "hasSystemFeature " + f + " -> true");
+                            } else if (DISABLE_SET.contains(f)) {
+                                p.setResult(Boolean.FALSE);
+                                hits++;
+                                lastFeature = "OFF " + f;
+                                L.r(TAG, "hf:" + f, "hasSystemFeature " + f + " -> false");
+                            }
+                        } catch (Throwable ignored) { }
+                    }
+                });
+                feats = 2;
+            } catch (Throwable t) {
+                L.w(TAG, "hook hasSystemFeature 失败: " + t);
+            }
+
+            // ③ SystemProperties.get 兜底：相册若直接读 ro.* 属性而不是 Build 字段
+            int props = hookSystemProperties(cl);
 
             if (fields == 0) {
                 state = State.FAILED;
-                note = "Build 字段一个都没改成";
+                note = "Build 字段一个都没改成（Android 版本限制？看日志）";
                 L.w(TAG, note);
                 return false;
             }
             state = fields >= 4 ? State.OK : State.PARTIAL;
-            note = "已伪装 " + fields + " 个 Build 字段 + hasSystemFeature";
+            note = "Build " + fields + "/" + (BUILD_FIELDS.length / 2)
+                    + " + hasSystemFeature×" + feats + " + SystemProperties×" + props;
             L.i(TAG, note);
             return true;
         } catch (Throwable t) {
@@ -143,6 +179,70 @@ public final class PhotosSpoof implements Feature {
             note = "安装失败: " + t.getClass().getSimpleName();
             L.e(TAG, note, t);
             return false;
+        }
+    }
+
+    /** 改一个 Build 静态字段：先常规反射；失败则尝试去掉 final 修饰符再写。 */
+    private static boolean setBuildField(String name, String value) {
+        try {
+            XposedHelpers.setStaticObjectField(Build.class, name, value);
+            return true;
+        } catch (Throwable first) {
+            try {
+                java.lang.reflect.Field f = Build.class.getDeclaredField(name);
+                f.setAccessible(true);
+                stripFinal(f);
+                f.set(null, value);
+                return true;
+            } catch (Throwable second) {
+                L.w(TAG, "改 Build." + name + " 失败 | " + first + " / 兜底: " + second);
+                return false;
+            }
+        }
+    }
+
+    /** 反射把 Field 的 final 修饰符去掉（Android 字段名 accessFlags，桌面 JVM 为 modifiers）。 */
+    private static void stripFinal(java.lang.reflect.Field f) {
+        try {
+            java.lang.reflect.Field mf;
+            try {
+                mf = java.lang.reflect.Field.class.getDeclaredField("accessFlags");
+            } catch (NoSuchFieldException e) {
+                mf = java.lang.reflect.Field.class.getDeclaredField("modifiers");
+            }
+            mf.setAccessible(true);
+            int mods = mf.getInt(f);
+            mf.setInt(f, mods & ~java.lang.reflect.Modifier.FINAL);
+        } catch (Throwable ignored) { }
+    }
+
+    /** hook android.os.SystemProperties.get(String) 与 get(String,String)。返回挂上的重载数。 */
+    private static int hookSystemProperties(ClassLoader cl) {
+        try {
+            Class<?> sp = XposedHelpers.findClass("android.os.SystemProperties", cl);
+            int before = SystemPropHook.installed ? 1 : 0;
+            if (before == 0) {
+                XposedBridge.hookAllMethods(sp, "get", new SystemPropHook());
+                SystemPropHook.installed = true;
+            }
+            return 2;
+        } catch (Throwable t) {
+            L.w(TAG, "hook SystemProperties 失败: " + t);
+            return 0;
+        }
+    }
+
+    private static final class SystemPropHook extends XC_MethodHook {
+        static boolean installed;
+
+        @Override protected void beforeHookedMethod(MethodHookParam p) {
+            try {
+                if (p.args == null || p.args.length == 0) return;
+                Object a = p.args[0];
+                if (!(a instanceof String)) return;
+                String v = PROP_MAP.get((String) a);
+                if (v != null) p.setResult(v);
+            } catch (Throwable ignored) { }
         }
     }
 

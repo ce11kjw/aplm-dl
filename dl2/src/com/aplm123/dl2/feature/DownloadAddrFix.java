@@ -63,6 +63,12 @@ public final class DownloadAddrFix implements Feature {
                         Object chosen = pickBitRate(video);
                         if (chosen != null) noWm = chosen;
 
+                        // 兜底：bitRate.playAddr 是带水印的播放流（路径含 -ve-），
+                        // 选中清晰度档后直接拿它当下载地址会把水印带回来。
+                        // 把 UrlModel 的 URL 列表在路径段把 -ve- 改写成 -v-（无水印）。
+                        int deWm = deWatermarkUrls(noWm);
+                        if (deWm > 0) L.i(TAG, "已把 " + deWm + " 条 URL 的 -ve- 改为 -v-（去水印）");
+
                         Object cur = XposedHelpers.getObjectField(video, "downloadAddr");
                         if (cur == noWm) { lastInfo = "已经是无水印"; return; }
                         XposedHelpers.setObjectField(video, "downloadAddr", noWm);
@@ -179,6 +185,55 @@ public final class DownloadAddrFix implements Feature {
             }
         } catch (Throwable ignored) { }
         return null;
+    }
+
+    /**
+     * 把 UrlModel 的 URL 列表在路径段（? 之前）里的 "-ve-" 换成 "-v-"。
+     * TikTok CDN 约定：-ve- = 带水印流，-v- = 无水印流；只动路径不动 query 签名。
+     * 返回改动的 URL 条数。
+     */
+    private static int deWatermarkUrls(Object urlModel) {
+        if (urlModel == null) return 0;
+        int changed = 0;
+        for (Class<?> k = urlModel.getClass(); k != null && k != Object.class; k = k.getSuperclass()) {
+            for (Field f : k.getDeclaredFields()) {
+                if (!java.util.List.class.isAssignableFrom(f.getType())) continue;
+                try {
+                    f.setAccessible(true);
+                    Object v = f.get(urlModel);
+                    if (!(v instanceof java.util.List)) continue;
+                    java.util.List<?> src = (java.util.List<?>) v;
+                    if (src.isEmpty() || !(src.get(0) instanceof String)) continue;
+                    java.util.List<String> out = new java.util.ArrayList<String>(src.size());
+                    boolean dirty = false;
+                    for (Object o : src) {
+                        String s = String.valueOf(o);
+                        int q = s.indexOf('?');
+                        String path = q < 0 ? s : s.substring(0, q);
+                        String tail = q < 0 ? "" : s.substring(q);
+                        if (path.contains("-ve-")) {
+                            path = path.replace("-ve-", "-v-");
+                            dirty = true;
+                        }
+                        out.add(path + tail);
+                    }
+                    if (dirty) {
+                        try {
+                            f.set(urlModel, out);
+                        } catch (Throwable ignored) {
+                            // 不可变 List 字段：能改元素就原地改
+                            try {
+                                @SuppressWarnings("unchecked")
+                                java.util.List<Object> raw = (java.util.List<Object>) v;
+                                for (int i = 0; i < raw.size(); i++) raw.set(i, out.get(i));
+                            } catch (Throwable ignored2) { }
+                        }
+                        changed += out.size();
+                    }
+                } catch (Throwable ignored) { }
+            }
+        }
+        return changed;
     }
 
     /** 按类型名在对象自身与父类里找字段。 */

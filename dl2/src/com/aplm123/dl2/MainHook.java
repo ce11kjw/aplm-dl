@@ -66,11 +66,26 @@ public final class MainHook implements IXposedHookLoadPackage, IXposedHookZygote
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lp) {
         try {
             if (lp == null || !supported(lp.packageName)) return;
-            if (lp.processName != null && !lp.processName.equals(lp.packageName)) {
+            boolean photos = Hosts.isPhotos(lp.packageName);
+            boolean sub = lp.processName != null && !lp.processName.equals(lp.packageName);
+            // 相册的备份/同步跑在子进程（:backup 等）里，伪装必须覆盖所有进程；
+            // TikTok / X 仍只在主进程注入，避免子进程重复注册 Feature。
+            if (sub && !photos) {
                 L.i(TAG, "skip sub-process " + lp.processName);
                 return;
             }
-            L.i(TAG, "attaching to " + lp.packageName);
+            L.i(TAG, "attaching to " + lp.packageName + (sub ? " (" + lp.processName + ")" : ""));
+            if (photos) {
+                // ★ 不等 Application.attach：相册可能在 Application 创建之前就读 Build /
+                //   hasSystemFeature，越早装越稳。PhotosSpoof 不依赖 Context。
+                try {
+                    Store.init(null);
+                    registerPhotosFeatures();
+                    FeatureManager.installAll(lp.classLoader);
+                } catch (Throwable t) {
+                    L.e(TAG, "相册早期伪装安装失败", t);
+                }
+            }
             XposedHelpers.findAndHookMethod(Application.class, "attach",
                     Context.class, new XC_MethodHook() {
                         @Override protected void afterHookedMethod(MethodHookParam p) {
@@ -102,10 +117,9 @@ public final class MainHook implements IXposedHookLoadPackage, IXposedHookZygote
             return;
         }
 
-        // ★ Google 相册族：只装机型伪装，不碰下面 TikTok 那一堆 Feature
+        // ★ Google 相册族：伪装已在 handleLoadPackage 里提前装好（FeatureManager 有
+        //   installed 幂等保护，这里不会再装一遍），这里只补 ready 日志。
         if (Hosts.isPhotos(ctx.getPackageName())) {
-            registerPhotosFeatures();
-            FeatureManager.installAll(cl);
             L.i(TAG, "ready photos " + ctx.getPackageName());
             return;
         }
