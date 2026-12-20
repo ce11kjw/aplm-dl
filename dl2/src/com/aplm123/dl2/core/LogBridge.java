@@ -35,7 +35,8 @@ public final class LogBridge {
     /** 模块自己的包名：宿主回信时显式指向它，避免被别的 App 收到。 */
     public static final String MODULE_PKG = "com.aplm123.dl2";
 
-    private static final int LINES = 400;
+    /** 与 L.KEEP_LINES 统一：宿主回信给 App 的也是最新 500 行。 */
+    private static final int LINES = L.KEEP_LINES;
     /** 同一进程 1 秒内只回一次：广播是导出的，防别家 App 反复拉日志（读文件+回信）。 */
     private static volatile long lastReplyAt;
     private static final int MAX_CHARS = 120_000;   // 广播 extras 走 Binder，别撑爆

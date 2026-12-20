@@ -43,14 +43,21 @@ public final class LogProvider extends ContentProvider {
     public static final String K_TOKEN = "t";
     public static final String K_TEXT = "x";
 
-    /** 与 L 里的上限保持一致：超过就先截断，避免日志把私有目录撑爆。 */
-    private static final long MAX_BYTES = 1_500_000L;
+    /** 追加写入次数计数：每 32 次或文件超 64KB 就裁到最新 500 行。 */
+    private static int writes;
 
     public static File file(Context ctx) {
         return new File(ctx.getFilesDir(), "aplm-dl2.log");
     }
 
-    @Override public boolean onCreate() { return true; }
+    @Override public boolean onCreate() {
+        // 启动时先把历史遗留的超长文件裁到最新 500 行（只做一次）
+        try {
+            Context ctx = getContext();
+            if (ctx != null) L.trimToLastLines(file(ctx), L.KEEP_LINES);
+        } catch (Throwable ignored) { }
+        return true;
+    }
 
     @Override public Bundle call(String method, String arg, Bundle extras) {
         if (!M_APPEND.equals(method) || extras == null) return null;
@@ -67,13 +74,19 @@ public final class LogProvider extends ContentProvider {
         File f = file(ctx);
         FileOutputStream fo = null;
         try {
-            if (f.length() > MAX_BYTES) f.delete();
             fo = new FileOutputStream(f, true);
             fo.write(text.getBytes("UTF-8"));
+            fo.flush();
         } catch (Throwable ignored) {
         } finally {
             if (fo != null) try { fo.close(); } catch (Throwable ignored) { }
         }
+        // 永久只保留最新 500 行：定期裁切，绝不整文件删除
+        try {
+            if ((++writes & 31) == 0 || f.length() > 64 * 1024) {
+                L.trimToLastLines(f, L.KEEP_LINES);
+            }
+        } catch (Throwable ignored) { }
     }
 
     // ── ContentProvider 抽象方法：日志只走 call，其余一律不支持 ──

@@ -41,6 +41,9 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class L {
 
+    /** 日志永久只保留最新 500 行（App 副本与宿主副本一致）。 */
+    public static final int KEEP_LINES = 500;
+
     private static final String PREFIX = "aplm-dl2/";
     private static final String LOG_TAG = "aplm-dl2";
     private static final Map<String, Boolean> VERBOSE = new ConcurrentHashMap<>();
@@ -161,8 +164,8 @@ public final class L {
     }
 
     /**
-     * 读末 n 行。给 App 日志页和跨进程广播用。
-     * 从文件尾部 seek，不整文件读 —— 日志到 1.5MB 时整读会卡顿。
+     * 读末 n 行。给 App 日志页和跨进程广播用（n 统一用 {@link #KEEP_LINES}=500）。
+     * 从文件尾部 seek，不整文件读 —— 文件再大也不会整读卡顿。
      */
     public static String tail(int n) {
         java.io.RandomAccessFile raf = null;
@@ -308,6 +311,9 @@ public final class L {
      * 落盘原始片段（不加时间戳）—— 堆栈续行用它。
      * 走同一个 1.5MB 上限检查，日志文件不会被堆栈写爆。
      */
+    private static final java.util.concurrent.atomic.AtomicInteger WRITES =
+            new java.util.concurrent.atomic.AtomicInteger();
+
     private static void toFileRaw(String s) {
         if (s == null || s.length() == 0 || s.contains("[探]")) return;
         // ① 推给模块 App（它写自己私有目录，App 侧直接可读）
@@ -316,10 +322,88 @@ public final class L {
         //    adb / 文件管理器也能直接看
         try {
             java.io.File f = pickFile();
-            if (f.length() > 1500000L) f.delete();
             java.io.FileOutputStream fo = new java.io.FileOutputStream(f, true);
             fo.write(s.getBytes("UTF-8"));
             fo.close();
+            // 定期裁到最新 500 行（而不是超 1.5MB 整文件删掉 —— 那样日志会全丢）
+            if ((WRITES.incrementAndGet() & 31) == 0 || f.length() > 64 * 1024) {
+                trimToLastLines(f, KEEP_LINES);
+            }
         } catch (Throwable ignored) { }
+    }
+
+    /**
+     * 把文件裁到只保留最新 keep 行（永久存储，不删除整文件）。
+     * 从尾部往前数 keep 个换行定位切点，再写临时文件原子替换；
+     * 失败时退化为原地覆写。任何异常都吞掉，绝不影响主流程。
+     */
+    public static synchronized void trimToLastLines(java.io.File f, int keep) {
+        if (f == null || keep <= 0 || !f.exists()) return;
+        java.io.RandomAccessFile raf = null;
+        try {
+            long len = f.length();
+            if (len <= 0) return;
+            raf = new java.io.RandomAccessFile(f, "r");
+            boolean endsNl = false;
+            raf.seek(len - 1);
+            endsNl = raf.read() == '\n';
+            long pos = endsNl ? len - 2 : len - 1;
+            int nl = 0;
+            long cut = 0;
+            byte[] buf = new byte[8192];
+            outer:
+            while (pos >= 0) {
+                int chunk = (int) Math.min(buf.length, pos + 1);
+                long start = pos - chunk + 1;
+                raf.seek(start);
+                raf.readFully(buf, 0, chunk);
+                for (int i = chunk - 1; i >= 0; i--) {
+                    if (buf[i] == '\n') {
+                        nl++;
+                        if (nl >= keep) {
+                            cut = start + i + 1;
+                            break outer;
+                        }
+                    }
+                }
+                pos = start - 1;
+            }
+            if (cut <= 0) return;          // 行数不超过 keep，无需裁
+            long remain = len - cut;
+            if (remain > 4L * 1024 * 1024) remain = 4L * 1024 * 1024;
+            byte[] keepBytes = new byte[(int) remain];
+            raf.seek(cut);
+            int read = 0;
+            while (read < remain) {
+                int r = raf.read(keepBytes, read, (int) (remain - read));
+                if (r <= 0) break;
+                read += r;
+            }
+            raf.close();
+            raf = null;
+            java.io.File tmp = new java.io.File(f.getAbsolutePath() + ".trim");
+            java.io.FileOutputStream fo = new java.io.FileOutputStream(tmp, false);
+            try {
+                fo.write(keepBytes, 0, read);
+                fo.flush();
+            } finally {
+                try { fo.close(); } catch (Throwable ignored) { }
+            }
+            if (!tmp.renameTo(f)) {
+                // 某些文件系统不支持 rename 覆盖：原地覆写
+                java.io.FileOutputStream fo2 = new java.io.FileOutputStream(f, false);
+                try {
+                    fo2.write(keepBytes, 0, read);
+                    fo2.flush();
+                } finally {
+                    try { fo2.close(); } catch (Throwable ignored) { }
+                }
+                //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (raf != null) try { raf.close(); } catch (Throwable ignored) { }
+        }
     }
 }

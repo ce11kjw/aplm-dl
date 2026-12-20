@@ -220,9 +220,13 @@ public final class MainActivity extends Activity {
         outer.addView(scroll, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        // 悬浮底栏：左右留边 + 底部避开系统导航条
         FrameLayout.LayoutParams nlp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         nlp.gravity = Gravity.BOTTOM;
+        nlp.leftMargin = dp(14);
+        nlp.rightMargin = dp(14);
+        nlp.bottomMargin = navBarHeight() + dp(8);
         outer.addView(bottomNav(), nlp);
 
         com.aplm123.dl2.core.LogBridge.installApp(getApplicationContext(),
@@ -231,7 +235,7 @@ public final class MainActivity extends Activity {
                         if (pkg == null || !pkg.equals(logPkg)) return;
                         if (text == null || text.trim().length() == 0) return;
                         bridgeGot = true;
-                        final String body = tail(text, 400);
+                        final String body = tail(text, com.aplm123.dl2.core.L.KEEP_LINES);
                         runOnUiThread(new Runnable() {
                             @Override public void run() {
                                 if (logView != null) setLog(body);
@@ -721,24 +725,21 @@ public final class MainActivity extends Activity {
 
     // ─────────── 底部导航（贴底玻璃栏）───────────
 
+    /** 悬浮玻璃底栏：左右留边、圆角 26、上亮下暗渐变 + 1px 描边 + 投影，内容从下面滚过去。 */
     private View bottomNav() {
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setBackgroundColor(NAV_BG);
-        wrap.setElevation(dp(Tokens.S3));
-
-        // 顶部细线：中间亮、两端透明
-        View hair = new View(this);
-        GradientDrawable hg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{ Tokens.withAlpha(LINE, 0), Tokens.withAlpha(LINE, 0xee),
-                        Tokens.withAlpha(LINE, 0) });
-        hair.setBackground(hg);
-        wrap.addView(hair, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Widgets.hair(this)));
+        int top = dark ? 0xff141a23 : 0xffffffff;
+        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{ top, NAV_BG });
+        bg.setCornerRadius(dp(26));
+        bg.setStroke(Widgets.hair(this), CARD_STROKE);
+        wrap.setBackground(bg);
+        wrap.setElevation(dp(16));
 
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setPadding(0, 0, 0, navBarHeight());
+        bar.setPadding(dp(4), dp(2), dp(4), dp(2));
 
         for (int i = 0; i < tabs.size(); i++) {
             final int idx = i;
@@ -788,7 +789,7 @@ public final class MainActivity extends Activity {
         navInd.setVisibility(View.INVISIBLE);
         FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(dp(52), dp(30));
         ilp.gravity = Gravity.TOP | Gravity.START;
-        ilp.topMargin = dp(7);
+        ilp.topMargin = dp(10);
 
         navHost = new FrameLayout(this);
         navHost.addView(navInd, ilp);
@@ -1971,7 +1972,7 @@ public final class MainActivity extends Activity {
         final long seq = ++bridgeSeq;
         bridgeGot = false;
 
-        String local = com.aplm123.dl2.core.L.tail(400);
+        String local = com.aplm123.dl2.core.L.tail(com.aplm123.dl2.core.L.KEEP_LINES);
         if (local != null && local.trim().length() > 0) {
             setLog(local);
         } else {
@@ -1988,7 +1989,7 @@ public final class MainActivity extends Activity {
     }
 
     private String readLog(String pkg) {
-        String local = com.aplm123.dl2.core.L.tail(400);
+        String local = com.aplm123.dl2.core.L.tail(com.aplm123.dl2.core.L.KEEP_LINES);
         if (local != null && local.trim().length() > 0) return local;
         return "还没有日志。\n\n"
                 + "日志是宿主跑起来之后才有的，先确认两件事：\n"
