@@ -62,22 +62,38 @@ public final class DownloadAddrFix implements Feature {
                         Object video = XposedHelpers.callMethod(aweme, "getVideo");
                         if (video == null) { lastInfo = "video 为 null"; return; }
                         Object noWm = XposedHelpers.getObjectField(video, "downloadNoWatermarkAddr");
+                        boolean fallbackPlay = false;
                         if (noWm == null) {
-                            skipped++;
-                            lastInfo = "无水印地址为空";
-                            L.w(TAG, lastInfo);
-                            return;
+                            // 48.1.4 原生下载（X.17OS.LIZ / LIZIZ）：downloadNoWatermarkAddr 为空时
+                            // 原生逻辑会退回 getPlayAddrH264()（带水印播放流）。这里同步回退，
+                            // 再由下面的 deWatermarkUrls 把 URL 路径里的 -ve- 改写成 -v-。
+                            noWm = firstNonNull(
+                                    callQuiet(video, "getPlayAddrH264"),
+                                    callQuiet(video, "getPlayAddr"),
+                                    callQuiet(video, "getPlayAddrBytevc1"));
+                            if (noWm == null) {
+                                skipped++;
+                                lastInfo = "无水印地址为空且无 playAddr";
+                                L.w(TAG, lastInfo);
+                                return;
+                            }
+                            fallbackPlay = true;
+                            L.i(TAG, "downloadNoWatermarkAddr 为空 → 回退 playAddr");
                         }
                         // 清晰度（设置里选了 720p / 最低时）：从 video.bitRate 里挑一档，
                         // 用它的 playAddr 当下载地址。最高档保持原来的无水印地址不动。
                         Object chosen = pickBitRate(video);
                         if (chosen != null) noWm = chosen;
 
-                        // 兜底：bitRate.playAddr 是带水印的播放流（路径含 -ve-），
-                        // 选中清晰度档后直接拿它当下载地址会把水印带回来。
+                        // 兜底：bitRate.playAddr / playAddrH264 是带水印的播放流（路径含 -ve-），
+                        // 直接拿它当下载地址会把水印带回来。
                         // 把 UrlModel 的 URL 列表在路径段把 -ve- 改写成 -v-（无水印）。
                         int deWm = deWatermarkUrls(noWm);
-                        if (deWm > 0) L.i(TAG, "已把 " + deWm + " 条 URL 的 -ve- 改为 -v-（去水印）");
+                        if (deWm > 0) {
+                            L.i(TAG, "已把 " + deWm + " 条 URL 的 -ve- 改为 -v-（去水印）");
+                        } else if (fallbackPlay) {
+                            L.w(TAG, "回退 playAddr 后没有 -ve- 可改写（可能已是无水印或 URL 格式变了）");
+                        }
 
                         Object cur = XposedHelpers.getObjectField(video, "downloadAddr");
                         boolean same = cur == noWm;
@@ -105,7 +121,7 @@ public final class DownloadAddrFix implements Feature {
                                 L.i(TAG, "noWm 首条=" + kind + " len=" + u0.length());
                             }
                         } catch (Throwable ignored) { }
-                        lastInfo = "已替换 downloadAddr";
+                        lastInfo = fallbackPlay ? "已替换（playAddr 回退去水印）" : "已替换 downloadAddr";
                         L.i(TAG, lastInfo);
                     } catch (Throwable t) {
                         L.e(TAG, "修正失败", t);
@@ -228,6 +244,19 @@ public final class DownloadAddrFix implements Feature {
                 return best;
             }
         } catch (Throwable ignored) { }
+        return null;
+    }
+
+    private static Object callQuiet(Object target, String method) {
+        try {
+            return XposedHelpers.callMethod(target, method);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static Object firstNonNull(Object... vs) {
+        for (Object v : vs) if (v != null) return v;
         return null;
     }
 
