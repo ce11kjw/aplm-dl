@@ -5,6 +5,12 @@ import com.aplm123.dl2.core.L;
 import com.aplm123.dl2.core.Store;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
 
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
@@ -25,6 +31,10 @@ public final class DownloadAddrFix implements Feature {
     private static final String TAG = "addrdl";
     private static final String PROTO = "com.ss.android.ugc.trill.download.protocol.download.AwemeVideoDownloadAbilityProtocol";
     private static final String AWEME = "com.ss.android.ugc.aweme.feed.model.Aweme";
+
+    /** 每个协议实例 → 去水印后的 URL 列表（给 LJFF() 返回值兜底用）。 */
+    private static final Map<Object, List<String>> URLS =
+            Collections.synchronizedMap(new WeakHashMap<Object, List<String>>());
 
     private volatile State state = State.IDLE;
     private volatile String note = "未安装";
@@ -70,15 +80,20 @@ public final class DownloadAddrFix implements Feature {
                         if (deWm > 0) L.i(TAG, "已把 " + deWm + " 条 URL 的 -ve- 改为 -v-（去水印）");
 
                         Object cur = XposedHelpers.getObjectField(video, "downloadAddr");
-                        if (cur == noWm) { lastInfo = "已经是无水印"; return; }
-                        XposedHelpers.setObjectField(video, "downloadAddr", noWm);
-                        // 关键：下载器实际用的是协议对象里的 URL List（来自 playAddr），
-                        // 所以直接把这个 List 换成无水印 URL。
+                        boolean same = cur == noWm;
+                        if (!same) XposedHelpers.setObjectField(video, "downloadAddr", noWm);
+
+                        // 关键：下载器实际用的是协议对象里的 URL List（来自构造时的 playAddr，
+                        // 不是 video.downloadAddr），所以把实例字段 + 所有 List getter 的
+                        // 返回值都换成无水印 URL。两路都做：final 字段可能改不动、或方法名变。
                         try {
                             Object ul = XposedHelpers.callMethod(noWm, "getUrlList");
                             if (ul instanceof java.util.List && !((java.util.List) ul).isEmpty()) {
-                                int n = replaceUrlLists(p.thisObject, (java.util.List) ul);
-                                if (n > 0) L.i(TAG, "替换协议 URL 列表 " + n + " 处");
+                                List<String> urls = new ArrayList<String>();
+                                for (Object o : (java.util.List) ul) urls.add(String.valueOf(o));
+                                URLS.put(p.thisObject, urls);
+                                int n = replaceUrlLists(p.thisObject, urls);
+                                L.i(TAG, "协议 URL 列表替换 " + n + " 处 | 无水印首条 " + brief(urls.get(0)));
                             }
                         } catch (Throwable ignored) { }
                         fixed++;
@@ -97,8 +112,31 @@ public final class DownloadAddrFix implements Feature {
                     }
                 }
             });
+            // 兜底主路：协议类里所有「无参返回 List」的方法（48.x 是 LJFF()）→ 返回去水印 URL 列表。
+            // 不依赖字段名 / final 可写性，也不依赖 CDN 域名特征。
+            int getters = 0;
+            for (Class<?> k = proto; k != null && k != Object.class; k = k.getSuperclass()) {
+                for (final Method m : k.getDeclaredMethods()) {
+                    if (m.getParameterCount() != 0) continue;
+                    if (!java.util.List.class.isAssignableFrom(m.getReturnType())) continue;
+                    if (m.getName().equals("getUrlList")) continue;
+                    try {
+                        XposedBridge.hookMethod(m, new XC_MethodHook() {
+                            @Override protected void afterHookedMethod(MethodHookParam p) {
+                                try {
+                                    List<String> u = URLS.get(p.thisObject);
+                                    if (u != null && !u.isEmpty()) p.setResult(new ArrayList<String>(u));
+                                } catch (Throwable ignored) { }
+                            }
+                        });
+                        getters++;
+                    } catch (Throwable ignored) { }
+                }
+            }
+            L.i(TAG, "已挂 " + getters + " 个 List getter（LJFF 等）");
+
             state = State.OK;
-            note = "已挂 AwemeVideoDownloadAbilityProtocol";
+            note = "已挂 AwemeVideoDownloadAbilityProtocol + getter×" + getters;
             L.i(TAG, note);
             return true;
         } catch (Throwable t) {
@@ -125,16 +163,22 @@ public final class DownloadAddrFix implements Feature {
                     Object e0 = l.get(0);
                     if (!(e0 instanceof String)) { dbg.append(f.getName()).append("=非Str "); continue; }
                     String s0 = (String) e0;
-                    boolean hit = s0.contains("tiktokcdn");
-                    // 记录 CDN 路径特征：v=无水印 / ve=带水印 / photomode=图集
+                    // 不再只认 tiktokcdn：新版下载流常见 v16-webapp-prime.us.tiktok.com /
+                    // tiktokv.com / muscdn 等域名，旧判断会整条漏掉（最高档因此仍带水印）。
+                    boolean hit = looksLikeMediaUrl(s0);
                     String tag = "?";
                     if (s0.contains("-ve-")) tag = "ve(带水印)";
                     else if (s0.contains("-v-")) tag = "v(无水印)";
                     else if (s0.contains("photomode")) tag = "photomode";
-                    dbg.append(f.getName()).append(hit ? ("=CDN[" + tag + "] ") : "=其他 ");
+                    dbg.append(f.getName()).append(hit ? ("=URL[" + tag + "|" + host(s0) + "] ") : "=其他 ");
                     if (!hit) continue;
-                    f.set(proto, new java.util.ArrayList(urlList));
-                    n++;
+                    try {
+                        f.set(proto, new ArrayList<String>(urlList));
+                        n++;
+                    } catch (Throwable ignoreSet) {
+                        // final 字段改不动：还有 LJFF() 返回值 hook 兜底
+                        dbg.append("(final改不动) ");
+                    }
                 } catch (Throwable ignored) { }
             }
         }
@@ -185,6 +229,31 @@ public final class DownloadAddrFix implements Feature {
             }
         } catch (Throwable ignored) { }
         return null;
+    }
+
+    /** 是否像视频 CDN 地址（不依赖具体域名后缀，只排除明显非视频的地址）。 */
+    private static boolean looksLikeMediaUrl(String s) {
+        if (s == null) return false;
+        String l = s.toLowerCase();
+        if (!l.startsWith("http://") && !l.startsWith("https://")) return false;
+        if (l.contains(".jpg") || l.contains(".jpeg") || l.contains(".png") || l.contains(".webp")) return false;
+        return l.contains("tiktok") || l.contains("muscdn") || l.contains("byteoversea")
+                || l.contains("video/tos") || l.contains("aweme/v1/play");
+    }
+
+    private static String host(String s) {
+        try {
+            int a = s.indexOf("://");
+            int b = s.indexOf('/', a + 3);
+            return b < 0 ? s.substring(a + 3) : s.substring(a + 3, b);
+        } catch (Throwable t) { return "?"; }
+    }
+
+    /** 日志用：host + 长度，不打全 URL。 */
+    private static String brief(String u) {
+        if (u == null) return "null";
+        String tag = u.contains("-ve-") ? "带水印" : (u.contains("-v-") ? "无水印" : "未知");
+        return host(u) + " " + tag + " len=" + u.length();
     }
 
     /**
