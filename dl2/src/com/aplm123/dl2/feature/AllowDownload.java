@@ -151,12 +151,13 @@ public final class AllowDownload implements Feature {
             //   其它一律 false
             // ⇒ 把 getDownloadGeneral 置空后，创建这关过了，但 enable() 变成 false
             //   （日志已见 "0Hi4.LIZJ 加入 key=save"，但 UI 不画）。所以这里强制 true。
-            // ★ 类名每版重排：47.9.3 = X.0HnX，48.1.4 = X.0M0i，48.2.4 = X.0Qub，48.3.2 = X.0wlE
-            //   （key() 返回 "save"、enable() 里同样是 getDownloadGeneral().getShowType()!=2 那套判断）。
+            // ★ 类名每版重排：47.9.3 = X.0HnX，48.1.4 = X.0M0i，48.2.4 = X.0Qub，48.3.2 = X.0wlE，
+            //   48.3.3 = X.1DbO（key() 返回 "save"、enable() 里同样是 getDownloadGeneral().getShowType() 判断）。
             //   48.2.4/48.3.2 里也有一个同名小类 X.0M0i（无 enable()），靠双条件自动跳过。
             Class<?> saveAction = null;
             String saveClsName = null;
-            for (String cn : new String[]{ "X.0wlE", "X.0Qub", "X.0M0i", "X.0HnX" }) {
+            // 新版本名追加在末尾：旧版先命中旧候选，避免 X.1DbO 在旧版是别的类造成误匹配
+            for (String cn : new String[]{ "X.0wlE", "X.0Qub", "X.0M0i", "X.0HnX", "X.1DbO" }) {
                 try {
                     Class<?> c = XposedHelpers.findClass(cn, cl);
                     boolean hasEnable = false;

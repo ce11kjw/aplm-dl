@@ -115,7 +115,7 @@ com.x.featureswitches.FeatureSwitchesRepositoryImpl access_flags=0x11   → fina
 | TikTok `AwemeStatus` / `Aweme` / `AwemeACLShare` / `Comment` / `PhotoModeImageInfo` / `Video` / `ConvertHelper` / `Watermark*` 等 | 均为 class，目标方法有体（48.1.4 同） | ✅ 有效 |
 | `Aweme#getAwemeId`（AwemeTracker 探针） | 两版均不存在 | ✅ 3.1.6 改为 `getAid` |
 | `WaterMarkComposer` / `WaterMarkComposerV2` | 48.x 均不存在（47.7.3 才有） | ✅ 3.1.6 补 `WaterMarkBuilder`（旧候选保留） |
-| `X.0wlE/0Qub/0M0i/0HnX`（saveAction `enable()`） | 47.9.3→`0HnX`，48.1.4→`0M0i`，48.2.4→`0Qub`，48.3.2→`0wlE`（各版本唯一有 `enable()`） | ✅ 双条件匹配安全：其余三个同名类在各版本里分别是枚举 / lambda(`invoke`) / 其他业务类，均无 `enable()` |
+| `X.0wlE/0Qub/0M0i/0HnX/1DbO`（saveAction `enable()`） | 47.9.3→`0HnX`，48.1.4→`0M0i`，48.2.4→`0Qub`，48.3.2→`0wlE`，48.3.3→`1DbO`（各版本唯一有 `enable()`） | ✅ 双条件匹配安全：其余同名类在各版本里分别是枚举 / lambda(`invoke`) / 其他业务类，均无 `enable()`；`1DbO` 追加在末尾，旧版先命中旧候选 |
 
 **审计命令**（把五套 dex 目录都跑一遍）：
 
