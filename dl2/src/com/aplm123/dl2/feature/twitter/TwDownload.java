@@ -61,9 +61,9 @@ public final class TwDownload implements Feature {
     private static final String CLS_DL = "com.x.media.download.d";
     private static final String CLS_STATUS = "com.x.media.download.e";
     /** 视频页下载入口：12.52 在 r0#i(t3, r1)，≤12.51 在 k0#g(u3, s1) */
-    private static final String[] CLS_VIDEO_TABS = { "com.x.video.tab.r0", "com.x.video.tab.k0" };
+    private static final String[] CLS_VIDEO_TABS = { "com.x.video.tab.s0", "com.x.video.tab.r0", "com.x.video.tab.k0" };
     /** 付费墙触发器：12.50 在 upsell.w#a(s,String)，12.51/12.52 换到 upsell.y#a(s,String) */
-    private static final String[] CLS_UPSELL_TRIGGERS = { "com.x.premium.upsell.w", "com.x.premium.upsell.y" };
+    private static final String[] CLS_UPSELL_TRIGGERS = { "com.x.premium.upsell.x", "com.x.premium.upsell.y", "com.x.premium.upsell.w" };
     /** 订阅判定的实现类：f() 返回是否 Premium。12.52 改名 b0，≤12.51 叫 a0。 */
     private static final String[] CLS_SUBS_IMPLS = { "com.x.subscriptions.b0", "com.x.subscriptions.a0" };
     private static final String CLS_UPSELL_R = "com.x.premium.upsell.r";
@@ -291,7 +291,7 @@ public final class TwDownload implements Feature {
         }
 
         // ②-b 网络层兜底：X 走通用下载 com.x.network.y#a(12.52) / com.x.network.x#a(≤12.51)
-        for (String nc : new String[]{ "com.x.network.y", "com.x.network.x" }) {
+        for (String nc : new String[]{ "com.x.network.w", "com.x.network.y", "com.x.network.x" }) {
             try {
                 Class<?> net = XposedHelpers.findClass(nc, cl);
                 int nh = 0;
@@ -365,34 +365,37 @@ public final class TwDownload implements Feature {
         //    reason 是 upsell.r（a.b(r) → "video_download"）就是下载动作。
         //    ★ 类名每版重排：12.50 = upsell.w，12.51/12.52 = upsell.y（签名均为 a(s, String) -> void）。
         //    按「方法名 a + 首参类型 com.x.premium.upsell.s」匹配，避免挂到同名的其他重载。
-        final Class<?> rCls = findClassOrNull(CLS_UPSELL_R, cl);
-        if (rCls == null) {
-            L.w(TAG, "upsell.r 找不到，付费墙兜底跳过");
-        } else {
-            for (String uc : CLS_UPSELL_TRIGGERS) {
-                try {
-                    Class<?> uCls = XposedHelpers.findClass(uc, cl);
-                    int uh = 0;
-                    for (java.lang.reflect.Method m : uCls.getDeclaredMethods()) {
-                        if (!"a".equals(m.getName()) || m.getParameterTypes().length != 2) continue;
-                        if (!"com.x.premium.upsell.s".equals(m.getParameterTypes()[0].getName())) continue;
-                        XposedBridge.hookMethod(m, new XC_MethodHook() {
-                            @Override protected void beforeHookedMethod(MethodHookParam p) {
-                                try {
-                                    if (p.args.length == 0 || p.args[0] == null) return;
-                                    if (!rCls.isInstance(p.args[0])) return;
-                                    upsellHit.incrementAndGet();
-                                    L.i(TAG, "命中下载付费墙（任意入口），改用本地下载");
-                                    downloadAsync(null, lastPostId);
-                                } catch (Throwable ignored) { }
-                            }
-                        });
-                        uh++;
-                    }
-                    if (uh > 0) L.i(TAG, "付费墙兜底已装 " + uc + "（" + uh + " 个重载）");
-                } catch (Throwable t) {
-                    L.w(TAG, "付费墙兜底没装上 " + uc + ": " + t);
+        for (String uc : CLS_UPSELL_TRIGGERS) {
+            try {
+                Class<?> uCls = XposedHelpers.findClass(uc, cl);
+                int uh = 0;
+                for (java.lang.reflect.Method m : uCls.getDeclaredMethods()) {
+                    Class<?>[] pt = m.getParameterTypes();
+                    if (!"a".equals(m.getName()) || pt.length != 2) continue;
+                    if (!pt[0].getName().startsWith("com.x.premium.upsell.")) continue;
+                    if (pt[1] != String.class) continue;
+                    XposedBridge.hookMethod(m, new XC_MethodHook() {
+                        @Override protected void beforeHookedMethod(MethodHookParam p) {
+                            try {
+                                if (p.args.length == 0 || p.args[0] == null) return;
+                                Object reason = p.args[0];
+                                String rs = String.valueOf(reason);
+                                // 12.53: upsell.u = VideoDownload（旧版是 upsell.r）；离线视频是 OfflineVideos，不能误拦
+                                boolean hit = "VideoDownload".equals(rs) || "video_download".equals(rs);
+                                if (!hit && "com.x.premium.upsell.r".equals(reason.getClass().getName())
+                                        && !"OfflineVideos".equals(rs)) hit = true;
+                                if (!hit) return;
+                                upsellHit.incrementAndGet();
+                                L.i(TAG, "命中下载付费墙（任意入口），改用本地下载");
+                                downloadAsync(null, lastPostId);
+                            } catch (Throwable ignored) { }
+                        }
+                    });
+                    uh++;
                 }
+                if (uh > 0) L.i(TAG, "付费墙兜底已装 " + uc + "（" + uh + " 个重载）");
+            } catch (Throwable t) {
+                L.w(TAG, "付费墙兜底没装上 " + uc + ": " + t);
             }
         }
 
@@ -432,7 +435,7 @@ public final class TwDownload implements Feature {
         //      ★ 12.51.0 起这个实现类从 h0 改名叫 i0（仍带 a(String[]) -> boolean），
         //        所以两个都试，谁有这个方法就挂谁。
         boolean subsHooked = false;
-        for (String cn : new String[]{ "com.x.subscriptions.i0", "com.x.subscriptions.h0" }) {
+        for (String cn : new String[]{ "com.x.subscriptions.j0", "com.x.subscriptions.i0", "com.x.subscriptions.h0" }) {
             try {
                 Class<?> sc = XposedHelpers.findClass(cn, cl);
                 boolean has = false;
@@ -509,7 +512,7 @@ public final class TwDownload implements Feature {
         //      b) 兜底 hook 模型 h()（isDownloadable getter）强制 true
         //      c) 特性开关 getString("subscriptions_video_download_placement") 强制 "list"
         boolean visHooked = false;
-        for (String sn : new String[]{ "com.x.models.v4", "com.x.models.w4" }) {
+        for (String sn : new String[]{ "com.x.models.x4", "com.x.models.v4", "com.x.models.w4" }) {
             try {
                 Class<?> ser = XposedHelpers.findClass(sn, cl);
                 boolean has = false;
@@ -545,13 +548,19 @@ public final class TwDownload implements Feature {
         }
         if (!visHooked) L.w(TAG, "下载可见性没装上（v4/w4 都不认识）");
 
-        // ⑧-b 兜底：模型 h()（isDownloadable）强制 true（不走反序列化的模型也能显示）
-        for (String mc : new String[]{ "com.x.models.x4", "com.x.models.y4" }) {
+        // ⑧-b 兜底：模型 isDownloadable getter 强制 true（不走反序列化的模型也能显示）
+        String[][] dlGetters = {
+                { "com.x.models.x4", "h" },   // 12.51/12.52 视频模型
+                { "com.x.models.y4", "h" },   // 12.50 视频模型
+                { "com.x.models.z4", "g" },   // 12.53 视频模型（MediaContentVideo）
+                { "com.x.models.s4", "g" },   // 12.53 GIF 模型
+        };
+        for (String[] mc : dlGetters) {
             try {
-                Class<?> model = XposedHelpers.findClass(mc, cl);
+                Class<?> model = XposedHelpers.findClass(mc[0], cl);
                 int mh = 0;
                 for (java.lang.reflect.Method m : model.getDeclaredMethods()) {
-                    if (!"h".equals(m.getName()) || m.getParameterTypes().length != 0) continue;
+                    if (!mc[1].equals(m.getName()) || m.getParameterTypes().length != 0) continue;
                     if (m.getReturnType() != boolean.class) continue;
                     XposedBridge.hookMethod(m, new XC_MethodHook() {
                         @Override protected void afterHookedMethod(MethodHookParam p) {
@@ -566,7 +575,7 @@ public final class TwDownload implements Feature {
                     });
                     mh++;
                 }
-                if (mh > 0) L.i(TAG, "isDownloadable 兜底已装 " + mc + "#h");
+                if (mh > 0) L.i(TAG, "isDownloadable 兜底已装 " + mc[0] + "#" + mc[1]);
             } catch (Throwable ignored) { }
         }
 

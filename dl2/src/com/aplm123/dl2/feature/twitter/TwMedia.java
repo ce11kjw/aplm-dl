@@ -91,6 +91,7 @@ public final class TwMedia {
         // 12.51：com.x.promoted.o0#s(immutableList) -> d3
         // 12.50：com.google.firebase.crashlytics.internal.model.u1#D(list) -> d3
         String[][] cands = {
+                { "com.android.billingclient.ktx.a", "J" },               // 12.53
                 { "com.x.main.largescreen.r", "u" },                      // 12.52
                 { "com.x.promoted.o0", "s" },                             // 12.51
                 { "com.google.firebase.crashlytics.internal.model.u1", "D" }, // 12.50
@@ -139,7 +140,7 @@ public final class TwMedia {
         List<Pick> mp4s = new ArrayList<>();
         for (Object v : variants) {
             if (v == null) continue;
-            String url = str(v, "url", "getUrl", "getUrlStr", "c");
+            String url = str(v, "url", "getUrl", "getUrlStr", "a", "c");
             if (url == null) continue;
             if (!url.contains(CDN)) continue;
             if (url.contains(".m3u8")) continue;          // HLS 清单，跳过
@@ -151,7 +152,7 @@ public final class TwMedia {
         if (best == null) {
             // 没有 .mp4 结尾时，退一步：任何非 m3u8 的 CDN 直链
             for (Object v : variants) {
-                String url = str(v, "url", "getUrl");
+                String url = str(v, "url", "getUrl", "a");
                 if (url != null && url.contains(CDN) && !url.contains(".m3u8")) {
                     return new Pick(url, num(v, "bitrate", "getBitrate"));
                 }

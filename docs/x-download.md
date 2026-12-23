@@ -109,3 +109,22 @@ X 每版都换最后一级类名/字段名，包路径不变。升级后先看 `
 1. 找「持有 `com.x.media.download.f` 字段、且有 `(media, s1)` 双参方法」的 presenter（视频页入口）；
 2. 找「引用 `com.x.premium.upsell.r`」的地方（付费墙原因）；
 3. 找「多参方法里含 `com.x.models.s1`」的（详情页取条目）。
+
+## 9. 真实 X 12.53.0-prod.01 对齐（4.3.6）
+
+> 注：4.3.4 当时下载的「12.53」经 manifest 核对其实是 312520001 / 12.52.0-prod.01；
+> 真正的 12.53 是 `versionCode=312530001`。
+
+- 入口：`com.x.video.tab.s0#i(com.x.models.media.u3, com.x.models.s1)`。
+- 分享面板：`com.x.urt.items.post.media.v#c(immutableList.a, float, float, Function1, Function1, Modifier, Composer, int)`；
+  项接口 `media.q`，复制项 `media.e`（`a()` 返回 `models.d5`），保存项 `media.h`（构造 `(models.d5)`）；
+  媒体基类 `models.d5`，视频模型 `models.z4`（字段 `j` = isDownloadable，`g()` getter，`d()` = variants `immutableList<media.d3>`）。
+- 付费墙：`com.x.premium.upsell.x#a(upsell.v, String)`；reason `upsell.u.toString()` 为 `VideoDownload`，
+  `upsell.r` 已变成 `OfflineVideos`（不能误拦）。
+- 订阅特性检查：`com.x.subscriptions.j0#a(String[]) -> boolean`。
+- 下载可见性：`com.x.models.x4`（z4 的 serializer）`deserialize` 返回 z4，回填字段 `j=true`；
+  兜底 hook `z4#g()`、`s4#g()` 返回 true。
+- 网络层：`com.x.network.w#a(network.w, String url, String mime, ...)` 静态扩展；旧版为 x/y。
+- 变体选择：`com.android.billingclient.ktx.a#J(immutableList) -> models.media.d3`；
+  `d3.a` = url、`d3.b` = bitRate、`d3.c` = contentType（TwMedia `pick()` 已加字段 `a` 兜底）。
+- Store：共享目录 `/data/local/tmp/aplm-shared` 被清掉时，`save()` 先 `mkdirs()`，失败再 `su mkdir -p + chmod 777`，避免每次下载写历史报 ENOENT。

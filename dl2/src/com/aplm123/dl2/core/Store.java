@@ -45,7 +45,7 @@ public final class Store {
      * ④ ctx.getExternalFilesDir()   → 指向宿主目录，App 写不进去
      *
      * ===== 正解 =====
-     * 固定路径 `/data/local/tmp/aplm-shared/`，**由 root 预建并 chmod 777**。
+     * 固定路径 `/data/local/tmp/aplm-shared/`，**由 root 预建并 777**。
      * 实测：`su 10321 -c cat ...` 能读通。
      *
      * 读写策略：
@@ -107,14 +107,28 @@ public final class Store {
         save();
     }
 
+    private static volatile boolean diskWarned;
+
+    /** 共享目录可能被系统清掉：落盘前确保存在，优先直接建，失败再 su 建 + 777。 */
+    private static void ensureDir(File dir) {
+        if (dir == null || dir.exists()) return;
+        dir.mkdirs();
+        if (!dir.exists()) {
+            runSu("mkdir -p '" + dir.getAbsolutePath() + "' && chmod 777 '" + dir.getAbsolutePath() + "'");
+        }
+    }
+
     private static void save() {
         if (file == null) return;
         try {
+            File dir = file.getParentFile();
+            ensureDir(dir);
             // 先写到临时文件
-            File tmp = new File(file.getParentFile(), FILE + ".tmp");
+            File tmp = new File(dir, FILE + ".tmp");
             try (FileOutputStream out = new FileOutputStream(tmp)) {
                 CACHE.store(out, null);
             }
+            diskWarned = false;
             // ★ 用 root 搬到目标位置并设权限，保证所有 uid 可读
             boolean ok = runSu("cp '" + tmp.getAbsolutePath() + "' '"
                     + file.getAbsolutePath() + "' && chmod 666 '" + file.getAbsolutePath() + "'");
@@ -126,7 +140,10 @@ public final class Store {
             try { tmp.delete(); } catch (Throwable ignored) { }
             cacheAt = System.currentTimeMillis();
         } catch (Throwable t) {
-            L.e(TAG, "配置落盘失败", t);
+            if (!diskWarned) {
+                diskWarned = true;
+                L.e(TAG, "配置落盘失败", t);
+            }
         }
     }
 

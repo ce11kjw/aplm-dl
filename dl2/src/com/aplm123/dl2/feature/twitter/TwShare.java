@@ -50,7 +50,8 @@ public final class TwShare {
     private static final String TAG = "twshare";
     /** 分享面板入口：12.52 在 media.u#c，≤12.51 在 speedhold.p#c */
     private static final String[] CLS_SHEETS = {
-            "com.x.urt.items.post.media.u",
+            "com.x.urt.items.post.media.v",   // 12.53
+            "com.x.urt.items.post.media.u",   // 12.52
             "com.x.ui.immersive.chrome.speedhold.p",
     };
     private static final String CLS_ITEM_P = "com.x.urt.items.post.media.p";
@@ -108,6 +109,10 @@ public final class TwShare {
                 if (ct != null && ct.isInterface() && ct.getName().contains("Function1")) clickType = ct;
             } catch (Throwable ignored) { }
             final String sheetForLog = sheetName;
+            final boolean newLayout = "com.x.urt.items.post.media.v".equals(sheetName);
+            final String saveCls = newLayout ? "com.x.urt.items.post.media.h" : CLS_ITEM_G;
+            final String copyCls = newLayout ? "com.x.urt.items.post.media.e" : CLS_ITEM_D;
+            final String baseCls = newLayout ? "com.x.models.d5" : "com.x.models.b5";
             XposedBridge.hookMethod(target, new XC_MethodHook() {
                 @Override protected void beforeHookedMethod(MethodHookParam p) {
                     try {
@@ -130,8 +135,8 @@ public final class TwShare {
                         for (Object it : items) {
                             if (it == null) continue;
                             String cn = it.getClass().getName();
-                            if (CLS_ITEM_G.equals(cn) || CLS_ITEM_F.equals(cn)) { has = true; break; }
-                            if (CLS_ITEM_D.equals(cn) && model == null) {
+                            if (saveCls.equals(cn) || (!newLayout && CLS_ITEM_F.equals(cn))) { has = true; break; }
+                            if (copyCls.equals(cn) && model == null) {
                                 try {
                                     Method a = it.getClass().getMethod("a");
                                     model = a.invoke(it);
@@ -142,10 +147,10 @@ public final class TwShare {
 
                         // 视频 / 图片 / GIF 都插「保存」项：X 的 g 项自己会按模型类型
                         // 选文案（save_video / save_photo / save），这里只认 b5 基类。
-                        Class<?> b5 = XposedHelpers.findClass("com.x.models.b5", model.getClass().getClassLoader());
-                        if (!b5.isInstance(model)) return;
+                        Class<?> baseModel = XposedHelpers.findClass(baseCls, model.getClass().getClassLoader());
+                        if (!baseModel.isInstance(model)) return;
 
-                        Class<?> gCls = XposedHelpers.findClass(CLS_ITEM_G, model.getClass().getClassLoader());
+                        Class<?> gCls = XposedHelpers.findClass(saveCls, model.getClass().getClassLoader());
                         Object g = XposedHelpers.newInstance(gCls, model);
                         INSERTED.add(g);
 
@@ -169,7 +174,7 @@ public final class TwShare {
                     }
                 }
             });
-            L.i(TAG, "分享面板 hook 已装 " + sheetForLog + "#c");
+            L.i(TAG, "分享面板 hook 已装 " + sheetForLog + "#c" + (newLayout ? "（12.53 布局）" : ""));
         } catch (Throwable t) {
             L.w(TAG, "分享面板 hook 没装上: " + t);
         }
