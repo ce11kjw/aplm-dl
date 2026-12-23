@@ -90,7 +90,18 @@ kotlinx.collections.immutable.c g = p.a.g();     // 媒体列表
 
 产物：`Movies/aplm-dl/x_<postId>_<码率>k.mp4`。
 
-## 7. 换 X 版本时要改什么
+## 7. 分享面板「保存视频」项（4.3.5）
+
+- `TwShare` 在 `media.u#c`（旧版 `speedhold.p#c`）往列表里插一个原生的 `com.x.urt.items.post.media.g`（保存）项，图标/文案仍交给 X：
+  `b5` 是 `x4`（视频）→ `save_video`，`u4`（图片）→ `save_photo`。
+- 点击回调 `#c` 第 4 参（kotlin `Function1`）在 `glass.r0` case 20 里会把 `sheets.a` 解回 `p` 再调用。
+  4.3.5 在 before hook 里把这个回调包一层代理：只有本模块插入的 `g` 实例走
+  `TwDownload.downloadShareMedia()` → `t3.e()` variants → `TwMedia.pickBest()` → 本地下载；
+  其它项与选不出 mp4（照片等）原样回调，不碰 X 原生 `g`。
+- 诊断：日志 `twshare 分享面板已插入「保存视频」项` 后点该项应出现 `twdl 分享面板保存 → 本地下载`，
+  不再出现 Premium 离线视频付费墙。
+
+## 8. 换 X 版本时要改什么
 
 X 每版都换最后一级类名/字段名，包路径不变。升级后先看 `twdl` 的四段状态
 （`入口✓ 拦截✓ 直链✓ 条目✓`），缺哪段就按同一套方法重新定位：

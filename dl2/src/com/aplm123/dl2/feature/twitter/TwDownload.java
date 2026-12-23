@@ -683,6 +683,33 @@ public final class TwDownload implements Feature {
         downloadAsync(direct != null && direct.startsWith("http") ? new TwMedia.Pick(direct, 0) : null, lastPostId);
     }
 
+    /**
+     * 分享面板里本模块插入的「保存」项点击 → 用该媒体的 variants 走本地下载。
+     * 返回 false 表示这个媒体选不出 mp4（照片等）或失败，交回原生回调。
+     * 只由 TwShare 对 INSERTED 项调用，不碰 X 原生项。
+     */
+    public static boolean downloadShareMedia(Object media) {
+        if (media == null) return false;
+        try {
+            Object variants = invokeNoArg(media, "e");
+            if (!(variants instanceof java.util.List)) variants = invokeNoArg(media, "d");
+            TwMedia.Pick pick = TwMedia.pickBest(variants, CL);
+            if (pick == null || pick.url == null) {
+                L.i(TAG, "分享面板保存：选不出 mp4，交回原生");
+                return false;
+            }
+            String pid = lastPostId;
+            if (pid == null || pid.length() == 0 || "-".equals(pid)) pid = "share";
+            lastUrl = pick.url;
+            L.i(TAG, "分享面板保存 → 本地下载 " + pick);
+            downloadAsync(pick, pid);
+            return true;
+        } catch (Throwable t) {
+            L.w(TAG, "分享面板保存下载失败: " + t);
+            return false;
+        }
+    }
+
     /** 统一出口：给了 pick 就直接下；没有就用 postId 走公开 syndication 接口换。 */
     private static void downloadAsync(final TwMedia.Pick pick, final String postId) {
         final Context ctx = Ctx.get();

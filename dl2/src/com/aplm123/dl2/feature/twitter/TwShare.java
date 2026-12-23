@@ -3,11 +3,16 @@ package com.aplm123.dl2.feature.twitter;
 import com.aplm123.dl2.core.L;
 import com.aplm123.dl2.core.Store;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -28,9 +33,12 @@ import de.robv.android.xposed.XposedHelpers;
  * 面板按 item 的类型映射成一行行按钮，所以**不用改任何渲染代码**，
  * 只要往列表里塞一个 g 实例，就多出一行「保存视频」。
  *
- * ===== 点击后发生什么 =====
- * 走 X 自己的保存逻辑 → 落到 com.x.network.x#a 或 com.x.media.download.d#c
- * → 被 TwDownload.networkSink() 接住 → 本地下载 + 悬浮球。
+ * ===== 点击后发生什么（4.3.5）=====
+ * X 原生「保存」项点击会走原生离线保存分发，非 Premium 直接跳付费墙。
+ * 所以 hook #c 时把第 4 参点击回调（kotlin Function1）包一层代理：
+ *   点击到本模块插入的 g 实例 → g.a() 媒体模型 → TwDownload.downloadShareMedia()
+ *   → 取 t3.e() variants → TwMedia.pickBest() → 本地下载（不进 X 保存链）。
+ * 其它项（复制链接等）、照片或选不出 mp4 的项仍交回原回调；原生 g 不受影响。
  *
  * ===== 为什么用 WeakHashMap 缓存 =====
  * Compose 每次重组都会调 c()；如果每次都换一个新 list 实例，
@@ -60,6 +68,14 @@ public final class TwShare {
     private static volatile ClassLoader hostCl;
     /** 分享面板 #c 首参的 immutable list 类型（12.51/12.52 都是 immutableList.a）。 */
     private static volatile Class<?> listType;
+    /** 本模块插入的 g 项（按身份识别）；只有它们点击才走本地下载，原生项保持原样。 */
+    private static final Set<Object> INSERTED =
+            Collections.newSetFromMap(Collections.synchronizedMap(new WeakHashMap<Object, Boolean>()));
+    /** #c 第 4 个参数的点击回调类型（kotlin Function1）；把参数重包 → 点击先经过我们。 */
+    private static volatile Class<?> clickType;
+    /** 原回调 → 代理，避免 Compose 重组时反复新建 lambda 导致 UI 抖动。 */
+    private static final Map<Object, Object> CLICK_WRAP =
+            Collections.synchronizedMap(new WeakHashMap<Object, Object>());
 
     private TwShare() {}
 
@@ -87,11 +103,21 @@ public final class TwShare {
                 return;
             }
             listType = target.getParameterTypes()[0];
+            try {
+                Class<?> ct = target.getParameterTypes()[3];
+                if (ct != null && ct.isInterface() && ct.getName().contains("Function1")) clickType = ct;
+            } catch (Throwable ignored) { }
             final String sheetForLog = sheetName;
             XposedBridge.hookMethod(target, new XC_MethodHook() {
                 @Override protected void beforeHookedMethod(MethodHookParam p) {
                     try {
                         if (!Store.getBool(Store.K_TW_DOWNLOAD, true)) return;
+                        // 点击回调也过一遍：插进去的「保存」项点击时直接本地下载，不进 X 的离线保存/付费墙。
+                        if (clickType != null && p.args.length > 3 && p.args[3] != null
+                                && clickType.isInstance(p.args[3])) {
+                            Object clicked = wrapClick(p.args[3]);
+                            if (clicked != null) p.args[3] = clicked;
+                        }
                         Object raw = p.args[0];
                         if (!(raw instanceof List)) return;
 
@@ -121,6 +147,7 @@ public final class TwShare {
 
                         Class<?> gCls = XposedHelpers.findClass(CLS_ITEM_G, model.getClass().getClassLoader());
                         Object g = XposedHelpers.newInstance(gCls, model);
+                        INSERTED.add(g);
 
                         // 插在「复制链接」后面，位置和原生菜单一致
                         int pos = items.size();
@@ -191,5 +218,75 @@ public final class TwShare {
             }
             return null;
         }
+    }
+    /**
+     * 包装点击回调：点击到本模块插入的 g 项时，取它的媒体模型走 TwDownload 自己的
+     * 下载链；其它项（复制链接等）以及原生项原样回调。
+     */
+    private static Object wrapClick(final Object original) {
+        try {
+            Object cached = CLICK_WRAP.get(original);
+            if (cached != null) return cached;
+            if (Proxy.isProxyClass(original.getClass())) return null;
+            final Class<?> iface = clickType;
+            Object proxy = Proxy.newProxyInstance(
+                    iface.getClassLoader(), new Class<?>[]{iface},
+                    new InvocationHandler() {
+                        @Override public Object invoke(Object self, Method method, Object[] args) throws Throwable {
+                            if (method.getDeclaringClass() == Object.class) {
+                                if ("equals".equals(method.getName())) return self == args[0];
+                                if ("hashCode".equals(method.getName())) return System.identityHashCode(self);
+                                if ("toString".equals(method.getName())) return "TwShareClick";
+                            }
+                            if ("invoke".equals(method.getName()) && args != null && args.length == 1) {
+                                Object it = args[0];
+                                if (it != null && INSERTED.contains(it)) {
+                                    Object media = itemMedia(it);
+                                    if (media != null && TwDownload.downloadShareMedia(media)) {
+                                        return unitInstance();
+                                    }
+                                }
+                            }
+                            try {
+                                return method.invoke(original, args);
+                            } catch (java.lang.reflect.InvocationTargetException ite) {
+                                throw ite.getCause() != null ? ite.getCause() : ite;
+                            }
+                        }
+                    });
+            CLICK_WRAP.put(original, proxy);
+            return proxy;
+        } catch (Throwable t) {
+            if (logBuildFail.compareAndSet(false, true)) L.w(TAG, "点击回调包装失败: " + t);
+            return null;
+        }
+    }
+
+    /** g 项里的媒体模型：g.a()（字段名/方法名按 12.5x 反编译固定）。 */
+    private static Object itemMedia(Object it) {
+        try {
+            Method a = it.getClass().getMethod("a");
+            a.setAccessible(true);
+            return a.invoke(it);
+        } catch (Throwable ignored) { }
+        try {
+            Field f = it.getClass().getDeclaredField("a");
+            f.setAccessible(true);
+            return f.get(it);
+        } catch (Throwable ignored) { }
+        return null;
+    }
+
+    /** kotlin.Unit 单例（可能被 R8 改名，按「静态且类型是自身字段值」找）。 */
+    private static Object unitInstance() {
+        try {
+            Class<?> u = Class.forName("kotlin.Unit", false, hostCl);
+            for (Field f : u.getFields()) {
+                if (!Modifier.isStatic(f.getModifiers())) continue;
+                Object v = f.get(null);
+                if (v != null && u.isInstance(v)) return v;
+            }
+        } catch (Throwable ignored) { }
+        return null;
     }
 }
