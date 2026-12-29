@@ -27,14 +27,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # ── 每次编译都 +1 版，并把新版本号提交回仓库 ──────────────────
-      #   为什么要提交回去：versionCode/versionName 是「包能不能覆盖升级」
-      #   的唯一依据，只在 CI 里改而不落库，下次构建又会从旧值开始，等于没加。
+      # ── 每次编译都升一版，并把新版本号提交回仓库 ────────────────
+      #   版本名只保留前两位（4.3、4.4）。自动构建只加第二位，不加第三位。
+      #   要改第一位时，自己把 versionName 写进清单，提交信息加 [no-bump]。
+      #   versionCode 仍 +1：安卓靠它判断能不能覆盖安装，用户看不到这一位。
       #   [skip ci] 保证这次自增提交不会再把工作流拉起来（否则无限循环）。
       #   打 tag 的构建不自增：tag 就是要发的那一版，版本号必须是已提交值。
       - name: 版本号 +1
-        # [no-bump]：跨大版本时（2.7.x → 2.8.0）要发一个精确的 .0，
-        # 自增会把它推成 2.8.1，所以允许提交信息里显式关掉这一次自增。
+        # [no-bump]：这一次不要自动加第二位。
         if: github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/') && !contains(github.event.head_commit.message, '[skip ci]') && !contains(github.event.head_commit.message, '[no-bump]')
         run: |
           set -e
@@ -44,8 +44,7 @@ jobs:
           NEWVC=$((VC + 1))
           MAJ=$(echo "$VN" | cut -d. -f1)
           MIN=$(echo "$VN" | cut -d. -f2)
-          PAT=$(echo "$VN" | cut -d. -f3 | cut -d- -f1)
-          NEWVN="$MAJ.$MIN.$((PAT + 1))"
+          NEWVN="$MAJ.$((MIN + 1))"
           sed -i -E "s/versionCode=\"[0-9]+\"/versionCode=\"$NEWVC\"/; s/versionName=\"[^\"]+\"/versionName=\"$NEWVN\"/" "$F"
           git config user.name  'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
