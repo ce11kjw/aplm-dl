@@ -45,7 +45,7 @@ public final class Art {
         }
     }
 
-    /** 进度圆环：底轨 + 一条强调色弧。 */}
+    /** 进度圆环：底轨 + 一条强调色弧。 */
     public static final class Ring extends View {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private float drawn = 0f;
