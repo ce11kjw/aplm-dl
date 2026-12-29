@@ -10,6 +10,7 @@ import com.aplm123.dl2.core.L;
 import com.aplm123.dl2.core.LogBridge;
 import com.aplm123.dl2.core.Store;
 import com.aplm123.dl2.feature.AllowDownload;
+import com.aplm123.dl2.feature.AyuTikTok;
 import com.aplm123.dl2.feature.AwemeTracker;
 import com.aplm123.dl2.feature.CommentImages;
 import com.aplm123.dl2.feature.DownloadAddrFix;
@@ -25,6 +26,7 @@ import com.aplm123.dl2.feature.SharePanel;
 import com.aplm123.dl2.feature.SimRegion;
 import com.aplm123.dl2.feature.VideoClean;
 import com.aplm123.dl2.feature.WatermarkKiller;
+import com.aplm123.dl2.feature.twitter.AyuX;
 import com.aplm123.dl2.feature.twitter.TwDownload;
 
 import de.robv.android.xposed.IXposedHookLoadPackage;
@@ -163,6 +165,8 @@ public final class MainHook implements IXposedHookLoadPackage, IXposedHookZygote
             FeatureManager.register(new AllowDownload());
         }
 
+        FeatureManager.register(new AyuTikTok());
+
         // ── 旁路记录干净地址（只记录，不改逻辑）──
         try { NetCapture.install(cl); } catch (Throwable t) { L.e(TAG, "NetCapture 初始化失败", t); }
 
@@ -186,6 +190,7 @@ public final class MainHook implements IXposedHookLoadPackage, IXposedHookZygote
         if (Store.getBool(Store.K_TW_DOWNLOAD, true)) {
             FeatureManager.register(new TwDownload());
         }
+        FeatureManager.register(new AyuX());
     }
 
     /** Google 相册族：只有 Pixel XL 机型伪装一条。 */

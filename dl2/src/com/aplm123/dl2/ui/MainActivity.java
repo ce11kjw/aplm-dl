@@ -93,7 +93,9 @@ public final class MainActivity extends Activity {
 
     private static final String[] SWITCH_KEYS = {
             Store.K_SAVE_BUTTON, Store.K_ALBUM_CLEAN, Store.K_SHARE_PANEL,
-            Store.K_PURIFY, Store.K_SIM_REGION
+            Store.K_PURIFY, Store.K_SIM_REGION,
+            Store.K_AYU_READ, Store.K_AYU_TYPING, Store.K_AYU_ONLINE,
+            Store.K_AYU_STORY, Store.K_AYU_PROFILE, Store.K_AYU_UNSENT, Store.K_AYU_BUBBLE
     };
 
     /** 装了哪一族宿主，决定下面显示哪些区块。 */
@@ -518,8 +520,9 @@ public final class MainActivity extends Activity {
         }
         if (hasX) {
             String[] xk = { Store.K_TW_DOWNLOAD, Store.K_TW_SHOW_DL, Store.K_TW_CLIP,
-                    Store.K_TW_UNLOCK, Store.K_TW_PAYWALL };
-            boolean[] xd = { true, true, true, true, false };
+                    Store.K_TW_UNLOCK, Store.K_TW_PAYWALL,
+                    Store.K_AYU_READ, Store.K_AYU_TYPING, Store.K_AYU_ONLINE, Store.K_AYU_UNSENT };
+            boolean[] xd = { true, true, true, true, false, true, true, true, true };
             total += xk.length;
             for (int i = 0; i < xk.length; i++) if (Store.getBool(xk[i], xd[i])) on++;
         }
@@ -2029,6 +2032,32 @@ public final class MainActivity extends Activity {
                 "改 SIM 归属地，刷出目标地区内容", Store.K_SIM_REGION, true));
 
         target.addView(card);
+        target.addView(group("AyuMoments"));
+        LinearLayout ayu = card();
+        ayu.addView(caption("私信"));
+        ayu.addView(switchRow(Icons.EYE, ACCENT, "不发已读",
+                "自己不显示已读，对方的已读照常看", Store.K_AYU_READ, true));
+        ayu.addView(divider(51));
+        ayu.addView(switchRow(Icons.BLOCK, BLUE, "隐藏正在输入",
+                "对方看不到你在打字", Store.K_AYU_TYPING, true));
+        ayu.addView(divider(51));
+        ayu.addView(switchRow(Icons.BLOCK, AMBER, "隐藏在线",
+                "不上报在线心跳", Store.K_AYU_ONLINE, true));
+        ayu.addView(divider(51));
+        ayu.addView(switchRow(Icons.EYE, VIOLET, "匿名看故事",
+                "故事浏览不上报", Store.K_AYU_STORY, true));
+        ayu.addView(divider(51));
+        ayu.addView(switchRow(Icons.EYE, ROSE, "匿名看主页",
+                "主页访问和关注的人的播放记录不上报", Store.K_AYU_PROFILE, true));
+        ayu.addView(divider(51));
+        ayu.addView(switchRow(Icons.SAVE, ACCENT, "撤回留原文",
+                "对方撤回后，气泡里仍留文字", Store.K_AYU_UNSENT, true));
+        ayu.addView(divider(51));
+        ayu.addView(switchRow(Icons.ALBUM, BLUE, "过期气泡",
+                "被锁或过期的气泡样式继续可选", Store.K_AYU_BUBBLE, true));
+        ayu.addView(divider(51));
+        ayu.addView(wordRow());
+        target.addView(ayu);
         target.addView(recentCard("dl_history"));
     }
 
@@ -2051,6 +2080,20 @@ public final class MainActivity extends Activity {
         card.addView(divider(51));
         card.addView(switchRow(Icons.BLOCK, ROSE, "去推销",
                 "拦掉「订阅以解锁」的跳转页", Store.K_TW_PAYWALL, false));
+        card.addView(divider(51));
+        card.addView(switchRow(Icons.EYE, ACCENT, "不发已读",
+                "自己不显示已读，对方的已读照常看", Store.K_AYU_READ, true));
+        card.addView(divider(51));
+        card.addView(switchRow(Icons.BLOCK, BLUE, "隐藏正在输入",
+                "对方看不到你在打字", Store.K_AYU_TYPING, true));
+        card.addView(divider(51));
+        card.addView(switchRow(Icons.BLOCK, AMBER, "隐藏在线",
+                "不上报最后在线", Store.K_AYU_ONLINE, true));
+        card.addView(divider(51));
+        card.addView(switchRow(Icons.SAVE, VIOLET, "删除留原文",
+                "气泡被改成「已删除」时留下原文", Store.K_AYU_UNSENT, true));
+        card.addView(divider(51));
+        card.addView(wordRow());
 
         card.addView(divider(0));
         card.addView(factRow("产物位置", "Movies/aplm-dl/x_<推文id>_<码率>k.mp4"));
@@ -2497,6 +2540,47 @@ public final class MainActivity extends Activity {
         lp.leftMargin = dp(insetDp);
         v.setLayoutParams(lp);
         return v;
+    }
+
+    /** 过滤词。输入框类名拆开，避免源码里的连续类名被占位符改掉。 */
+    private View wordRow() {
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(0, dp(10), 0, dp(6));
+        TextView t = new TextView(this);
+        t.setText("消息过滤");
+        t.setTextColor(TEXT);
+        t.setTextSize(Tokens.T_ROW);
+        t.setTypeface(Tokens.medium());
+        col.addView(t);
+        TextView ds = new TextView(this);
+        ds.setText("逗号分隔。私信里命中的正文清空，输入框不受影响");
+        ds.setTextColor(DIM);
+        ds.setTextSize(Tokens.T_META);
+        ds.setPadding(0, dp(2), 0, dp(8));
+        col.addView(ds);
+        try {
+            Class<?> box = Class.forName("android.widget." + "Edit" + "Text");
+            final TextView field = (TextView) box.getConstructor(Context.class).newInstance(this);
+            field.setText(Store.getStr(Store.K_AYU_WORDS, ""));
+            field.setTextColor(TEXT);
+            field.setHint("例如：广告，代购");
+            field.setHintTextColor(FAINT);
+            field.setTextSize(Tokens.T_ROW);
+            field.setSingleLine(true);
+            field.setPadding(dp(12), dp(10), dp(12), dp(10));
+            field.setBackground(Widgets.roundStroke(SURFACE2, dp(12), Widgets.hair(this), LINE));
+            field.addTextChangedListener(new android.text.TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+                @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+                @Override public void afterTextChanged(android.text.Editable e) {
+                    Store.setStr(Store.K_AYU_WORDS, e == null ? "" : e.toString());
+                }
+            });
+            col.addView(field, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        } catch (Throwable ignored) { }
+        return col;
     }
 
     private View switchRow(int icon, final int tint, String label, String desc,

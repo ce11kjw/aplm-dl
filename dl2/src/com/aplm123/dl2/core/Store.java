@@ -179,4 +179,12 @@ public final class Store {
     public static final String K_TW_SHOW_DL    = "tw_show_dl";     // 强制显示 X 原生「下载视频」菜单项
     public static final String K_QUALITY      = "dl_quality";     // 下载清晰度：0 最高 / 1 720p / 2 最低
     public static final String K_GP_SPOOF     = "gp_spoof";       // Google 相册 Pixel XL 伪装
+    public static final String K_AYU_READ     = "ayu_read";       // 自己不发已读
+    public static final String K_AYU_TYPING   = "ayu_typing";     // 隐藏正在输入
+    public static final String K_AYU_ONLINE   = "ayu_online";     // 隐藏在线
+    public static final String K_AYU_STORY    = "ayu_story";      // 匿名看故事
+    public static final String K_AYU_PROFILE  = "ayu_profile";    // 匿名看主页 / 关注的人的视频
+    public static final String K_AYU_UNSENT   = "ayu_unsent";     // 撤回后留原文
+    public static final String K_AYU_BUBBLE   = "ayu_bubble";     // 过期气泡继续显示
+    public static final String K_AYU_WORDS    = "ayu_words";      // 消息过滤词，逗号分隔
 }
