@@ -21,7 +21,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.animation.DecelerateInterpolator;
-import android.view.animation.OvershootInterpolator;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -39,8 +38,8 @@ import java.util.List;
 /**
  * 墨存 4.0 控制台界面（纯代码 View，无 XML、无第三方库）。
  *
- * 视觉：近黑底 + 环境光晕 / 玻璃卡片（上亮下暗渐变 + 1px 描边）/ 翠绿渐变胶囊 /
- * 彩色图标徽章 / 大数字指标 + 胶囊 chip / 标准贴底 NavigationBar（滑动指示胶囊）。
+ * 视觉：近黑实底、1px 线、圆角 12。强调色只出现在开关、当前页和进度。
+ * 底栏贴边但不悬浮，没有光晕，也没有一行一个颜色的图标。
  */
 public final class MainActivity extends Activity {
 
@@ -359,8 +358,7 @@ public final class MainActivity extends Activity {
         label.setText("已开启功能");
         label.setTextColor(DIM);
         label.setTextSize(Tokens.T_META);
-        label.setLetterSpacing(0.08f);
-        label.setTypeface(Typeface.DEFAULT_BOLD);
+        label.setTypeface(Tokens.medium());
         col.addView(label);
 
         LinearLayout numRow = new LinearLayout(this);
@@ -481,8 +479,7 @@ public final class MainActivity extends Activity {
 
         if (active) {
             t.setTextColor(ON_ACCENT);
-            t.setBackground(Widgets.gradient(ACCENT,
-                    Tokens.mix(ACCENT, 0xff000000, 0.16f), r));
+            t.setBackground(Widgets.round(ACCENT, r));
         } else {
             t.setTextColor(DIM);
             t.setBackground(Widgets.roundStroke(PILL_BG, r, Widgets.hair(this), PILL_STROKE));
@@ -502,11 +499,7 @@ public final class MainActivity extends Activity {
     private void rebuildHostPills() {
         if (heroPills == null) return;
         heroPills.removeAllViews();
-        int n = 0;
-        if (hasTt) { heroPills.addView(hostPill("TikTok", HOST_A, ttPage)); n++; }
-        if (hasX)  { heroPills.addView(hostPill("X", HOST_X, xPage)); n++; }
-        if (hasPhotos) { heroPills.addView(hostPill("相册", HOST_G, photosPage)); n++; }
-        heroPills.setVisibility(n == 0 ? View.GONE : View.VISIBLE);
+        heroPills.setVisibility(View.GONE);
     }
 
     private void updateHeader() {
@@ -727,17 +720,12 @@ public final class MainActivity extends Activity {
 
     // ─────────── 底部导航（贴底玻璃栏）───────────
 
-    /** 悬浮玻璃底栏：左右留边、圆角 26、上亮下暗渐变 + 1px 描边 + 投影，内容从下面滚过去。 */
+    /** 贴底栏：实底、圆角 16、1px 线。不悬浮，没有渐变和投影。 */
     private View bottomNav() {
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
-        int top = dark ? 0xff141a23 : 0xffffffff;
-        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{ top, NAV_BG });
-        bg.setCornerRadius(dp(26));
-        bg.setStroke(Widgets.hair(this), CARD_STROKE);
-        wrap.setBackground(bg);
-        wrap.setElevation(dp(16));
+        wrap.setBackground(Widgets.roundStroke(NAV_BG, dp(16), Widgets.hair(this), LINE));
+        wrap.setElevation(0f);
 
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
@@ -783,11 +771,7 @@ public final class MainActivity extends Activity {
         }
 
         navInd = new View(this);
-        GradientDrawable ig = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{ withAlpha(ACCENT, 0x3a), withAlpha(ACCENT, 0x14) });
-        ig.setCornerRadius(dp(100));
-        ig.setStroke(Widgets.hair(this), withAlpha(ACCENT, 0x45));
-        navInd.setBackground(ig);
+        navInd.setBackground(Widgets.round(withAlpha(ACCENT, 0x18), dp(100)));
         navInd.setVisibility(View.INVISIBLE);
         FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(dp(52), dp(30));
         ilp.gravity = Gravity.TOP | Gravity.START;
@@ -843,16 +827,8 @@ public final class MainActivity extends Activity {
             if (t.navIcon != null) {
                 t.navIcon.setColor(on ? ACCENT : FAINT);
                 t.navIcon.animate().cancel();
-                if (on && anim && navPlaced) {
-                    t.navIcon.setScaleX(0.82f);
-                    t.navIcon.setScaleY(0.82f);
-                    t.navIcon.animate().scaleX(1f).scaleY(1f)
-                            .setDuration(240)
-                            .setInterpolator(new OvershootInterpolator(2f)).start();
-                } else {
-                    t.navIcon.setScaleX(1f);
-                    t.navIcon.setScaleY(1f);
-                }
+                t.navIcon.setScaleX(1f);
+                t.navIcon.setScaleY(1f);
             }
             if (t.navLabel != null) {
                 t.navLabel.setTextColor(on ? ACCENT : FAINT);
@@ -1119,8 +1095,7 @@ public final class MainActivity extends Activity {
         segBox.setPadding(dp(3), dp(3), dp(3), dp(3));
 
         segPill = new View(this);
-        segPill.setBackground(Widgets.gradient(ACCENT,
-                Tokens.mix(ACCENT, 0xff000000, 0.16f), dp(11)));
+        segPill.setBackground(Widgets.round(ACCENT, dp(11)));
         segBox.addView(segPill, new FrameLayout.LayoutParams(0, 0));
 
         LinearLayout segRow = new LinearLayout(this);
@@ -2925,18 +2900,13 @@ public final class MainActivity extends Activity {
 
     private void paintToggle(View track, View thumb, View box, boolean on, boolean animate, String label) {
         float r = dp(100);
-        if (on) {
-            track.setBackground(Widgets.gradient(ACCENT,
-                    Tokens.mix(ACCENT, 0xff000000, 0.16f), r));
-        } else {
-            track.setBackground(Widgets.round(TRACK_OFF, r));
-        }
+        track.setBackground(Widgets.round(on ? ACCENT : TRACK_OFF, r));
 
         GradientDrawable tg = new GradientDrawable();
         tg.setShape(GradientDrawable.OVAL);
         tg.setColor(on ? THUMB_ON : THUMB_OFF);
         thumb.setBackground(tg);
-        thumb.setElevation(on ? dp(1) : 0f);
+        thumb.setElevation(0f);
 
         // 48 - 22 - 3 - 3 = 20
         float target = on ? dp(Tokens.S5) : 0f;

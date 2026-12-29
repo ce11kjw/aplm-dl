@@ -2,12 +2,10 @@ package com.aplm123.dl2.ui;
 
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
-import android.graphics.SweepGradient;
 import android.view.View;
 
 /**
@@ -106,28 +104,11 @@ public final class Art {
             p.setStrokeWidth(m * 0.10f);
             c.drawCircle(cx, cy, r1, p);
 
-            // 内圈细弧（跟着进度一起长）
-            if (drawn > 0.01f) {
-                float r2 = m * 0.20f;
-                p.setColor(Tokens.withAlpha(Tokens.BLUE, 0x99));
-                p.setStrokeWidth(m * 0.035f);
-                RectF r2r = new RectF(cx - r2, cy - r2, cx + r2, cy + r2);
-                c.drawArc(r2r, -90f, 170f * drawn, false, p);
-            }
-
-            // 主弧：翠绿 → 星蓝 → 翠绿，从 12 点方向顺时针
             RectF rr = new RectF(cx - r1, cy - r1, cx + r1, cy + r1);
             if (drawn > 0.01f) {
-                SweepGradient sg = new SweepGradient(cx, cy,
-                        new int[]{ Tokens.ACCENT, Tokens.BLUE, Tokens.ACCENT },
-                        new float[]{ 0f, 0.5f, 1f });
-                Matrix mx = new Matrix();
-                mx.setRotate(-90f, cx, cy);
-                sg.setLocalMatrix(mx);
-                p.setShader(sg);
+                p.setColor(Tokens.ACCENT);
                 p.setStrokeWidth(m * 0.10f);
                 c.drawArc(rr, -90f, Math.min(359.9f, 360f * drawn), false, p);
-                p.setShader(null);
             }
 
             // 进度端点小圆点
