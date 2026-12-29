@@ -266,7 +266,10 @@ public final class AyuTikTok implements Feature {
                 XposedBridge.hookMethod(content, new XC_MethodHook() {
                     @Override protected void afterHookedMethod(MethodHookParam param) {
                         Object r = param.getResult();
-                        if (r instanceof String && AyuText.hit((String) r)) param.setResult("");
+                        if (!(r instanceof String)) return;
+                        if (!Store.getBool(Store.K_AYU_FILTER_DM, true)) return;
+                        String repl = AyuText.filtered((String) r);
+                        if (repl != null) param.setResult(repl);
                     }
                 });
             }

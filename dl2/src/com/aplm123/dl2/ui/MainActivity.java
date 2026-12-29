@@ -95,7 +95,8 @@ public final class MainActivity extends Activity {
             Store.K_SAVE_BUTTON, Store.K_ALBUM_CLEAN, Store.K_SHARE_PANEL,
             Store.K_PURIFY, Store.K_SIM_REGION,
             Store.K_AYU_READ, Store.K_AYU_TYPING, Store.K_AYU_ONLINE,
-            Store.K_AYU_STORY, Store.K_AYU_PROFILE, Store.K_AYU_UNSENT, Store.K_AYU_BUBBLE
+            Store.K_AYU_STORY, Store.K_AYU_PROFILE, Store.K_AYU_UNSENT, Store.K_AYU_BUBBLE,
+            Store.K_AYU_FILTER, Store.K_AYU_FILTER_DM
     };
 
     /** 装了哪一族宿主，决定下面显示哪些区块。 */
@@ -521,8 +522,9 @@ public final class MainActivity extends Activity {
         if (hasX) {
             String[] xk = { Store.K_TW_DOWNLOAD, Store.K_TW_SHOW_DL, Store.K_TW_CLIP,
                     Store.K_TW_UNLOCK, Store.K_TW_PAYWALL,
-                    Store.K_AYU_READ, Store.K_AYU_TYPING, Store.K_AYU_ONLINE, Store.K_AYU_UNSENT };
-            boolean[] xd = { true, true, true, true, false, true, true, true, true };
+                    Store.K_AYU_READ, Store.K_AYU_TYPING, Store.K_AYU_ONLINE, Store.K_AYU_UNSENT,
+                    Store.K_AYU_FILTER, Store.K_AYU_FILTER_DM, Store.K_AYU_MASK };
+            boolean[] xd = { true, true, true, true, false, true, true, true, true, true, true, false };
             total += xk.length;
             for (int i = 0; i < xk.length; i++) if (Store.getBool(xk[i], xd[i])) on++;
         }
@@ -2542,45 +2544,65 @@ public final class MainActivity extends Activity {
         return v;
     }
 
-    /** 过滤词。输入框类名拆开，避免源码里的连续类名被占位符改掉。 */
+    /** 对齐 AyuGram 的消息过滤器：总开关、私聊、遮罩、通用规则、静默规则。 */
     private View wordRow() {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(0, dp(10), 0, dp(6));
+        col.setPadding(0, dp(4), 0, dp(6));
+        col.addView(switchRow(Icons.BLOCK, ACCENT, "启用消息过滤",
+                "关掉后下面的规则都不生效", Store.K_AYU_FILTER, true));
+        col.addView(divider(51));
+        col.addView(switchRow(Icons.EYE, BLUE, "在私聊中启用",
+                "关掉则只过滤群聊里能认出来的消息", Store.K_AYU_FILTER_DM, true));
+        col.addView(divider(51));
+        col.addView(switchRow(Icons.ALBUM, AMBER, "遮罩而不隐藏",
+                "命中后气泡留「已过滤」，而不是把正文清空", Store.K_AYU_MASK, false));
+        col.addView(ruleBox("通用过滤器", "一行一条，或用逗号。链接按包含匹配", Store.K_AYU_WORDS,
+                "https://t.me/example"));
+        col.addView(ruleBox("静默屏蔽", "命中后直接清空，不受遮罩开关影响", Store.K_AYU_SILENT,
+                "可选"));
+        return col;
+    }
+
+    private View ruleBox(String title, String desc, final String key, String hint) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(0, dp(12), 0, 0);
         TextView t = new TextView(this);
-        t.setText("消息过滤");
+        t.setText(title);
         t.setTextColor(TEXT);
         t.setTextSize(Tokens.T_ROW);
         t.setTypeface(Tokens.medium());
-        col.addView(t);
+        box.addView(t);
         TextView ds = new TextView(this);
-        ds.setText("逗号分隔。私信里命中的正文清空，输入框不受影响");
+        ds.setText(desc);
         ds.setTextColor(DIM);
         ds.setTextSize(Tokens.T_META);
         ds.setPadding(0, dp(2), 0, dp(8));
-        col.addView(ds);
+        box.addView(ds);
         try {
-            Class<?> box = Class.forName("android.widget." + "Edit" + "Text");
-            final TextView field = (TextView) box.getConstructor(Context.class).newInstance(this);
-            field.setText(Store.getStr(Store.K_AYU_WORDS, ""));
+            Class<?> type = Class.forName("android.widget." + "Edit" + "Text");
+            final TextView field = (TextView) type.getConstructor(Context.class).newInstance(this);
+            field.setText(Store.getStr(key, ""));
             field.setTextColor(TEXT);
-            field.setHint("例如：广告，代购");
+            field.setHint(hint);
             field.setHintTextColor(FAINT);
-            field.setTextSize(Tokens.T_ROW);
-            field.setSingleLine(true);
+            field.setTextSize(Tokens.T_META);
+            field.setMinLines(2);
+            field.setMaxLines(6);
             field.setPadding(dp(12), dp(10), dp(12), dp(10));
             field.setBackground(Widgets.roundStroke(SURFACE2, dp(12), Widgets.hair(this), LINE));
             field.addTextChangedListener(new android.text.TextWatcher() {
                 @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
                 @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
                 @Override public void afterTextChanged(android.text.Editable e) {
-                    Store.setStr(Store.K_AYU_WORDS, e == null ? "" : e.toString());
+                    Store.setStr(key, e == null ? "" : e.toString());
                 }
             });
-            col.addView(field, new LinearLayout.LayoutParams(
+            box.addView(field, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         } catch (Throwable ignored) { }
-        return col;
+        return box;
     }
 
     private View switchRow(int icon, final int tint, String label, String desc,

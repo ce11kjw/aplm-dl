@@ -186,5 +186,9 @@ public final class Store {
     public static final String K_AYU_PROFILE  = "ayu_profile";    // 匿名看主页 / 关注的人的视频
     public static final String K_AYU_UNSENT   = "ayu_unsent";     // 撤回后留原文
     public static final String K_AYU_BUBBLE   = "ayu_bubble";     // 过期气泡继续显示
-    public static final String K_AYU_WORDS    = "ayu_words";      // 消息过滤词，逗号分隔
+    public static final String K_AYU_FILTER   = "ayu_filter";     // 消息过滤总开关
+    public static final String K_AYU_FILTER_DM = "ayu_filter_dm"; // 私聊也过滤
+    public static final String K_AYU_MASK    = "ayu_mask";        // 遮罩，不直接藏
+    public static final String K_AYU_WORDS    = "ayu_words";      // 通用规则，一行一条
+    public static final String K_AYU_SILENT   = "ayu_silent";     // 静默规则，命中直接藏
 }
