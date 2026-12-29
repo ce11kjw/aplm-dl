@@ -198,7 +198,7 @@ public final class SharePanel implements Feature {
                             new String[]{"原画（无水印）", "省流（低码率）"}, new UiKit.Pick() {
                         @Override public void onPick(int which) {
                             boolean ok = ShareExtras.saveVideo(v.getContext(), aweme, which == 1);
-                            toast(v.getContext(), ok ? "已开始下载，进度见通知栏" : "没找到视频地址");
+                            toast(v.getContext(), ok ? "已开始下载，进度见右下角圆环" : "没找到视频地址");
                         }
                     });
                     return true;
@@ -309,7 +309,7 @@ public final class SharePanel implements Feature {
     private static void startVideo(Context ctx, Object aweme) {
         boolean ok = ShareExtras.saveVideo(ctx, aweme);
         // 进度改走通知栏，别再用"正在下载…"这种没有下文的提示
-        toast(ctx, ok ? "已开始下载，进度见通知栏" : "没找到视频地址");
+        toast(ctx, ok ? "已开始下载，进度见右下角圆环" : "没找到视频地址");
         L.i(TAG, "下载视频 " + (ok ? "已触发" : "失败"));
     }
 

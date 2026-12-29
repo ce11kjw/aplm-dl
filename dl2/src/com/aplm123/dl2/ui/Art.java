@@ -10,8 +10,8 @@ import android.view.View;
 
 /**
  * 纯 Canvas 的装饰件，无图片资源。
- *   Aura：整页背景 —— 近黑底 + 单团环境光晕（右上翠绿，one light per screen）
- *   Ring：Hero 卡片右侧的渐变圆环，当视觉锚点
+ *   Aura：整页背景。近黑底，右上留一团很淡的光，不当装饰雾。
+ *   Ring：首页右侧的单色进度环。
  */
 public final class Art {
 
@@ -45,7 +45,7 @@ public final class Art {
         }
     }
 
-    /** 进度圆环：底轨 + 按开启比例绘制的翠绿→星蓝主弧 + 内圈细弧。 */
+    /** 进度圆环：底轨 + 一条强调色弧。 */}
     public static final class Ring extends View {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private float drawn = 0f;

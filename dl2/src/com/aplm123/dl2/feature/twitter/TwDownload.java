@@ -7,6 +7,7 @@ import com.aplm123.dl2.core.Ctx;
 import com.aplm123.dl2.core.Feature;
 import com.aplm123.dl2.core.L;
 import com.aplm123.dl2.core.Store;
+import com.aplm123.dl2.feature.DownloadProgress;
 
 import java.util.Collections;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -176,7 +177,7 @@ public final class TwDownload implements Feature {
         }
 
         // ⓪-b 下载悬浮球（圆圈边框 = 环形进度，点开看详情，长按取消）
-        try { TwBall.install(cl); } catch (Throwable t) { L.w(TAG, "悬浮球没装上: " + t); }
+        try { DownloadProgress.install(cl); } catch (Throwable t) { L.w(TAG, "下载圆环没装上: " + t); }
         // 有些推文服务端不给下载权限，菜单里根本没「下载」项；用浮标补一个看得见的入口
         try { TwFab.touch(cl); } catch (Throwable t) { L.w(TAG, "浮标没装上: " + t); }
         // 分享面板里补一行「保存视频」（列表里插一个 g 项，走 X 自己的保存分发）
@@ -743,18 +744,21 @@ public final class TwDownload implements Feature {
                         return;
                     }
                     final String name = TwSave.fileName(postId, p.bitrate);
-                    TwBall.begin(name);
+                    DownloadProgress.setOnCancel(new Runnable() {
+                        @Override public void run() { TwSave.cancel(); }
+                    });
+                    DownloadProgress.begin(name);
                     TwSave.resetCancel();
                     TwSave.download(ctx, p.url, name, "https://x.com/", new TwSave.Cb() {
-                        @Override public void onStart(long total) { TwBall.update(0, total); }
-                        @Override public void onProgress(long done, long total) { TwBall.update(done, total); }
+                        @Override public void onStart(long total) { DownloadProgress.update(0, total); }
+                        @Override public void onProgress(long done, long total) { DownloadProgress.update(done, total); }
                         @Override public void onDone(String where) {
                             TwHistory.add(name);
-                            TwBall.done("已保存到相册");
+                            DownloadProgress.done("已保存到相册");
                         }
                         @Override public void onError(Throwable t) {
                             String m = String.valueOf(t.getMessage());
-                            TwBall.fail("已取消".equals(m) ? "已取消" : "下载失败");
+                            DownloadProgress.fail("已取消".equals(m) ? "已取消" : "下载失败");
                         }
                     });
                 } finally {

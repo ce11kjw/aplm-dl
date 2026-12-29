@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>墨存 5.0 界面稿</title>
+<title>墨存 界面稿</title>
 <style>
   :root {
     --bg: #05070b;
@@ -45,8 +45,8 @@
   .screen::-webkit-scrollbar { width: 0; }
   .hero {
     margin: 4px 0 18px; padding: 18px 18px 16px;
-    background: linear-gradient(180deg, var(--card-top), var(--card-bot));
-    border: 1px solid var(--stroke); border-radius: 22px;
+    background: var(--surface);
+    border: 1px solid var(--line); border-radius: 12px;
   }
   .kicker { font-size: 12px; color: var(--faint); letter-spacing: .08em; }
   .hero-row { display: flex; align-items: flex-end; justify-content: space-between; margin-top: 6px; }
@@ -121,7 +121,7 @@
   }
   nav {
     position: absolute; left: 0; right: 0; bottom: 0; height: 72px;
-    background: var(--nav); display: flex; padding: 6px 6px 10px; border-top: 1px solid rgba(255,255,255,.04);
+    background: var(--nav); display: flex; padding: 6px 6px 10px; border-top: 1px solid var(--line);
   }
   nav button {
     flex: 1; border: 0; background: transparent; color: var(--faint);
@@ -260,13 +260,14 @@ gpspoof: NEXUS_PRELOAD → true</pre>
     </nav>
   </div>
   <aside class="note">
-    <h2>5.0 审查后留下的</h2>
+    <h2>这一轮对过代码后改的</h2>
     <ol>
-      <li>底栏五个字都留着。只藏文字时，四个目的地认不出。</li>
-      <li>选中项用短胶囊托住图标，不再靠整条滑动指示。</li>
-      <li>页头不再套一层玻璃卡片，避免和下面的功能卡叠成两张。</li>
-      <li>版本状态改成胶囊，不把绿色直接当正文。</li>
-      <li>首页不再放和底栏重复的宿主胶囊。</li>
+      <li>首页数字把 TikTok 和 X 共用的开关只算一次。</li>
+      <li>底栏铺满底边，不再浮一块圆角卡片。</li>
+      <li>标志、相册、地区不再用双色渐变。</li>
+      <li>主按钮是实色。按下去不再回弹。</li>
+      <li>地区卡上的按钮只恢复美国，不再顺手改别的开关。</li>
+      <li>页脚不再写「不联网」。检查更新和 WebDAV 会联网。</li>
     </ol>
   </aside>
   <script>

@@ -186,6 +186,9 @@ public final class ShareExtras {
                     int n;
                     long written = 0;   // 不能叫 done —— 下面 ContentValues done 会撞名
                     while ((n = in.read(buf)) > 0) {
+                        if (DownloadProgress.cancelled()) {
+                            throw new java.io.IOException("已取消");
+                        }
                         os.write(buf, 0, n);
                         written += n;
                         DownloadProgress.update(ctx, name, written, total);
@@ -203,7 +206,9 @@ public final class ShareExtras {
                     HistoryLog.add(hAuthor, hDesc);
                 } catch (Throwable t) {
                     L.e(TAG, "保存视频失败", t);
-                    DownloadProgress.fail(ctx, name, String.valueOf(t.getMessage()));
+                    if (!DownloadProgress.cancelled() && !"已取消".equals(t.getMessage())) {
+                        DownloadProgress.fail(ctx, name, String.valueOf(t.getMessage()));
+                    }
                     try {
                         if (uri != null) {
                             Context app = CtxHolder.get();

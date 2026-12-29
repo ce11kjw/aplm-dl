@@ -14,6 +14,8 @@ import com.aplm123.dl2.feature.AyuTikTok;
 import com.aplm123.dl2.feature.AwemeTracker;
 import com.aplm123.dl2.feature.CommentImages;
 import com.aplm123.dl2.feature.DownloadAddrFix;
+import com.aplm123.dl2.feature.DownloadProgress;
+import com.aplm123.dl2.feature.HostSaveRing;
 import com.aplm123.dl2.feature.ExtraAssets;
 import com.aplm123.dl2.feature.ImageWmSwap;
 import com.aplm123.dl2.feature.NetCapture;
@@ -127,6 +129,12 @@ public final class MainHook implements IXposedHookLoadPackage, IXposedHookZygote
         }
 
         ShareExtras.setContext(ctx);   // 分享面板下载音乐需要它
+        try { DownloadProgress.install(cl); } catch (Throwable t) {
+            L.w(TAG, "下载圆环没装上", t);
+        }
+        try { HostSaveRing.install(cl); } catch (Throwable t) {
+            L.w(TAG, "原生保存圆环没装上", t);
+        }
 
         // ── 地区伪装：必须最早，否则刷不出内容，其它功能没法测 ──
         if (Store.getBool(Store.K_SIM_REGION, true)) {

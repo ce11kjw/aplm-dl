@@ -18,7 +18,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.animation.DecelerateInterpolator;
-import android.view.animation.OvershootInterpolator;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -26,8 +25,8 @@ import android.widget.TextView;
 import java.util.WeakHashMap;
 
 /**
- * 通用小件：玻璃卡片 / 渐变胶囊 / 水波纹 / 底部弹层 / 按压反馈 / 入场动效。
- * 弹层从底部滑入（240ms decelerate），暗色玻璃底、顶部圆角 28。
+ * 通用小件：实底圆角 / 水波纹 / 底部弹层 / 按压反馈 / 入场动效。
+ * 弹层从底部滑入（240ms decelerate），实色底、顶部圆角 28。
  */
 public final class Widgets {
 
@@ -136,8 +135,8 @@ public final class Widgets {
                     case MotionEvent.ACTION_CANCEL:
                         view.animate().cancel();
                         view.animate().scaleX(1f).scaleY(1f)
-                                .setDuration(190)
-                                .setInterpolator(new OvershootInterpolator(1.8f)).start();
+                                .setDuration(160)
+                                .setInterpolator(new DecelerateInterpolator(1.6f)).start();
                         break;
                     default:
                         break;
@@ -188,8 +187,8 @@ public final class Widgets {
         box.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(a, 20);
         box.setPadding(pad, dp(a, 6), pad, dp(a, 22));
-        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{ Tokens.SURFACE, Tokens.mix(Tokens.SURFACE, Tokens.BG, 0.55f) });
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Tokens.SURFACE);
         float r = dp(a, Tokens.R_SHEET);
         bg.setCornerRadii(new float[]{ r, r, r, r, 0, 0, 0, 0 });
         bg.setStroke(hair(a), Tokens.CARD_STROKE);
@@ -515,7 +514,7 @@ public final class Widgets {
         return holder[0];
     }
 
-    /** 胶囊按钮：primary = 强调色渐变实底 + 深色字；否则玻璃胶囊 + 描边。最小高度 46dp。 */
+    /** 胶囊按钮：primary = 强调色实底 + 深色字；否则浅底 + 描边。最小高度 46dp。 */
     public static TextView pill(Activity a, String text, boolean primary) {
         TextView b = new TextView(a);
         b.setText(text);
@@ -527,9 +526,7 @@ public final class Widgets {
         b.setPadding(dp(a, 16), dp(a, 11), dp(a, 16), dp(a, 11));
         float r = dp(a, 100);
         if (primary) {
-            int top = Tokens.ACCENT;
-            int bot = Tokens.mix(Tokens.ACCENT, 0xff000000, 0.16f);
-            b.setBackground(rippleWrap(gradient(top, bot, r), r,
+            b.setBackground(rippleWrap(round(Tokens.ACCENT, r), r,
                     Tokens.withAlpha(Tokens.ON_ACCENT, 0x40)));
         } else {
             b.setBackground(rippleWrap(roundStroke(Tokens.PILL_BG, r, hair(a), Tokens.PILL_STROKE),

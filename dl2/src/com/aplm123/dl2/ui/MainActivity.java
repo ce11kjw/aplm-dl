@@ -127,7 +127,6 @@ public final class MainActivity extends Activity {
     /** Hero 指标区。 */
     private TextView heroBig, heroTotal, heroChip;
     private Art.Ring heroRing;
-    private Flow heroPills;
     private int heroShown = -1;
     private android.animation.ValueAnimator heroAnim;
     private LinearLayout heroCardWrap;
@@ -191,7 +190,7 @@ public final class MainActivity extends Activity {
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         int px = dp(18);
-        root.setPadding(px, statusBarHeight() + dp(Tokens.S3), px, navBarHeight() + dp(66) + dp(28));
+        root.setPadding(px, statusBarHeight() + dp(Tokens.S3), px, navBarHeight() + dp(72));
         scroll.addView(root, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -221,13 +220,10 @@ public final class MainActivity extends Activity {
         outer.addView(scroll, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // 悬浮底栏：左右留边 + 底部避开系统导航条
+        // 贴底栏：铺满宽度，系统导航条留在栏内，不悬浮
         FrameLayout.LayoutParams nlp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         nlp.gravity = Gravity.BOTTOM;
-        nlp.leftMargin = dp(14);
-        nlp.rightMargin = dp(14);
-        nlp.bottomMargin = navBarHeight() + dp(8);
         outer.addView(bottomNav(), nlp);
 
         com.aplm123.dl2.core.LogBridge.installApp(getApplicationContext(),
@@ -287,10 +283,7 @@ public final class MainActivity extends Activity {
         bar.setPadding(0, dp(2), 0, dp(Tokens.S4));
 
         FrameLayout logo = new FrameLayout(this);
-        GradientDrawable lg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{ ACCENT, BLUE });
-        lg.setCornerRadius(dp(Tokens.S3));
-        logo.setBackground(lg);
+        logo.setBackground(Widgets.round(ACCENT, dp(Tokens.S3)));
         Icons.IconView mark = new Icons.IconView(this, Icons.BRAND, ON_ACCENT);
         logo.addView(mark, new FrameLayout.LayoutParams(dp(Tokens.S5), dp(Tokens.S5), Gravity.CENTER));
         LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(dp(38), dp(38));
@@ -404,9 +397,6 @@ public final class MainActivity extends Activity {
 
         card.addView(stage);
 
-        heroPills = new Flow(this, dp(Tokens.S2), dp(Tokens.S2));
-        heroPills.setVisibility(View.GONE);
-
         // 快捷胶囊：复制诊断 / 刷新日志 / 检查更新
         LinearLayout quick = new LinearLayout(this);
         quick.setOrientation(LinearLayout.HORIZONTAL);
@@ -451,76 +441,20 @@ public final class MainActivity extends Activity {
     }
 
 
-    /** 宿主状态胶囊：状态点 + 名称 + 版本；当前所在页高亮为渐变实底。 */
-    private TextView hostPill(final String label, final String pkg, final LinearLayout page) {
-        String ver = hostVersion(pkg);
-        boolean installed = ver != null && ver.length() > 0;
-        boolean ok = installed && Compat.adapted(pkg, ver);
-        int idx = -1;
-        for (int i = 0; i < tabs.size(); i++) {
-            if (tabs.get(i).page == page) { idx = i; break; }
-        }
-        final int fi = idx;
-        boolean active = fi >= 0 && fi == currentTab;
-
-        TextView t = new TextView(this);
-        float r = dp(100);
-        t.setTextSize(Tokens.T_META);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setPadding(dp(11), dp(6), dp(Tokens.S3), dp(6));
-        t.setGravity(Gravity.CENTER);
-
-        String s = "● " + label + (installed ? " " + ver : " 未安装");
-        SpannableString sp = new SpannableString(s);
-        int dotColor = !installed ? FAINT : (ok ? OK : BAD);
-        sp.setSpan(new ForegroundColorSpan(active ? ON_ACCENT : dotColor), 0, 1,
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        t.setText(sp);
-
-        if (active) {
-            t.setTextColor(ON_ACCENT);
-            t.setBackground(Widgets.round(ACCENT, r));
-        } else {
-            t.setTextColor(DIM);
-            t.setBackground(Widgets.roundStroke(PILL_BG, r, Widgets.hair(this), PILL_STROKE));
-        }
-        t.setLayoutParams(new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        if (fi >= 0) {
-            t.setClickable(true);
-            t.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { showPage(fi); }
-            });
-            Widgets.press(t, 0.95f);
-        }
-        return t;
-    }
-
-    private void rebuildHostPills() {
-        if (heroPills == null) return;
-        heroPills.removeAllViews();
-        heroPills.setVisibility(View.GONE);
-    }
-
     private void updateHeader() {
         if (heroBig == null) return;
+        // 同一个开关键只计一次。TikTok 和 X 共用已读、输入、在线、过滤，不能各加一遍。
+        java.util.LinkedHashMap<String, Boolean> tt = tiktokKeys();
+        java.util.LinkedHashMap<String, Boolean> x = xKeys();
+        java.util.LinkedHashMap<String, Boolean> keys =
+                new java.util.LinkedHashMap<String, Boolean>();
+        keys.putAll(tt);
+        keys.putAll(x);
+        if (hasPhotos) keys.put(Store.K_GP_SPOOF, Boolean.TRUE);
         int on = 0, total = 0;
-        if (hasTt) {
-            total += SWITCH_KEYS.length;
-            for (String k : SWITCH_KEYS) if (Store.getBool(k, true)) on++;
-        }
-        if (hasX) {
-            String[] xk = { Store.K_TW_DOWNLOAD, Store.K_TW_SHOW_DL, Store.K_TW_CLIP,
-                    Store.K_TW_UNLOCK, Store.K_TW_PAYWALL,
-                    Store.K_AYU_READ, Store.K_AYU_TYPING, Store.K_AYU_ONLINE, Store.K_AYU_UNSENT,
-                    Store.K_AYU_FILTER, Store.K_AYU_VIDEO, Store.K_AYU_LIVE };
-            boolean[] xd = { true, true, true, true, false, true, true, true, true, true, true, true };
-            total += xk.length;
-            for (int i = 0; i < xk.length; i++) if (Store.getBool(xk[i], xd[i])) on++;
-        }
-        if (hasPhotos) {
-            total += PHOTOS_KEYS.length;
-            for (String k : PHOTOS_KEYS) if (Store.getBool(k, true)) on++;
+        for (java.util.Map.Entry<String, Boolean> e : keys.entrySet()) {
+            total++;
+            if (Store.getBool(e.getKey(), e.getValue().booleanValue())) on++;
         }
         boolean animate = heroShown >= 0;
         if (heroRing != null) {
@@ -543,7 +477,35 @@ public final class MainActivity extends Activity {
             heroChip.setBackground(Widgets.round(withAlpha(c, 0x1c), dp(100)));
         }
         heroShown = on;
-        rebuildHostPills();
+    }
+
+    /** TikTok 设置页计入的开关。默认全开。 */
+    private java.util.LinkedHashMap<String, Boolean> tiktokKeys() {
+        java.util.LinkedHashMap<String, Boolean> keys =
+                new java.util.LinkedHashMap<String, Boolean>();
+        if (!hasTt) return keys;
+        for (String k : SWITCH_KEYS) keys.put(k, Boolean.TRUE);
+        return keys;
+    }
+
+    /** X 设置页计入的开关。「去推销」默认关。 */
+    private java.util.LinkedHashMap<String, Boolean> xKeys() {
+        java.util.LinkedHashMap<String, Boolean> keys =
+                new java.util.LinkedHashMap<String, Boolean>();
+        if (!hasX) return keys;
+        keys.put(Store.K_TW_DOWNLOAD, Boolean.TRUE);
+        keys.put(Store.K_TW_SHOW_DL, Boolean.TRUE);
+        keys.put(Store.K_TW_CLIP, Boolean.TRUE);
+        keys.put(Store.K_TW_UNLOCK, Boolean.TRUE);
+        keys.put(Store.K_TW_PAYWALL, Boolean.FALSE);
+        keys.put(Store.K_AYU_READ, Boolean.TRUE);
+        keys.put(Store.K_AYU_TYPING, Boolean.TRUE);
+        keys.put(Store.K_AYU_ONLINE, Boolean.TRUE);
+        keys.put(Store.K_AYU_UNSENT, Boolean.TRUE);
+        keys.put(Store.K_AYU_FILTER, Boolean.TRUE);
+        keys.put(Store.K_AYU_VIDEO, Boolean.TRUE);
+        keys.put(Store.K_AYU_LIVE, Boolean.TRUE);
+        return keys;
     }
 
     /** 大数字滚动：闭式弹簧 ω22 / ζ0.84（取自 Stringers 数字滚轮），有超调但不跳字。 */
@@ -591,57 +553,6 @@ public final class MainActivity extends Activity {
             this.page = page;
             this.label = label;
             this.icon = icon;
-        }
-    }
-
-    /** 简易流式布局：宿主胶囊放不下就自动换行，不裁切。 */
-    private static final class Flow extends ViewGroup {
-        private final int gapX, gapY;
-
-        Flow(Context c, int gapXpx, int gapYpx) {
-            super(c);
-            gapX = gapXpx;
-            gapY = gapYpx;
-        }
-
-        @Override protected void onMeasure(int ws, int hs) {
-            int width = MeasureSpec.getSize(ws);
-            int maxW = Math.max(1, width - getPaddingLeft() - getPaddingRight());
-            int x = 0, y = 0, rowH = 0;
-            for (int i = 0; i < getChildCount(); i++) {
-                View ch = getChildAt(i);
-                if (ch.getVisibility() == GONE) continue;
-                ch.measure(MeasureSpec.makeMeasureSpec(maxW, MeasureSpec.AT_MOST),
-                        MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
-                int cw = ch.getMeasuredWidth(), chh = ch.getMeasuredHeight();
-                if (x > 0 && x + cw > maxW) {
-                    x = 0;
-                    y += rowH + gapY;
-                    rowH = 0;
-                }
-                x += cw + gapX;
-                rowH = Math.max(rowH, chh);
-            }
-            int height = y + rowH + getPaddingTop() + getPaddingBottom();
-            setMeasuredDimension(resolveSize(width, ws), resolveSize(height, hs));
-        }
-
-        @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
-            int maxW = Math.max(1, (r - l) - getPaddingLeft() - getPaddingRight());
-            int x = 0, y = getPaddingTop(), rowH = 0;
-            for (int i = 0; i < getChildCount(); i++) {
-                View ch = getChildAt(i);
-                if (ch.getVisibility() == GONE) continue;
-                int cw = ch.getMeasuredWidth(), chh = ch.getMeasuredHeight();
-                if (x > 0 && x + cw > maxW) {
-                    x = 0;
-                    y += rowH + gapY;
-                    rowH = 0;
-                }
-                ch.layout(getPaddingLeft() + x, y, getPaddingLeft() + x + cw, y + chh);
-                x += cw + gapX;
-                rowH = Math.max(rowH, chh);
-            }
         }
     }
 
@@ -718,14 +629,18 @@ public final class MainActivity extends Activity {
         showPage(n);
     }
 
-    // ─────────── 底部导航（贴底玻璃栏）───────────
+    // ─────────── 底部导航（贴底实栏）───────────
 
-    /** 贴底栏：实底、圆角 16、1px 线。不悬浮，没有渐变和投影。 */
+    /** 贴底栏：实色铺满，顶上 1px 线。没有圆角卡片，没有投影。 */
     private View bottomNav() {
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setBackground(Widgets.roundStroke(NAV_BG, dp(16), Widgets.hair(this), LINE));
-        wrap.setElevation(0f);
+        wrap.setBackgroundColor(NAV_BG);
+        wrap.setPadding(0, 0, 0, navBarHeight());
+        View hair = new View(this);
+        hair.setBackgroundColor(LINE);
+        wrap.addView(hair, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Widgets.hair(this))));
 
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
@@ -841,7 +756,6 @@ public final class MainActivity extends Activity {
         boolean wasPlaced = navPlaced;
         placeIndicator(which, wasPlaced && anim);
         navPlaced = true;
-        rebuildHostPills();
 
         View page = tabs.get(which).page;
         setHeroCollapsed(page == logPage || page == setPage, wasPlaced && anim);
@@ -939,11 +853,7 @@ public final class MainActivity extends Activity {
         dev.setPadding(0, 0, 0, dp(Tokens.S3));
 
         FrameLayout ib = new FrameLayout(this);
-        GradientDrawable bgd = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{ withAlpha(ACCENT, 0x33), withAlpha(BLUE, 0x1c) });
-        bgd.setCornerRadius(dp(15));
-        bgd.setStroke(Widgets.hair(this), withAlpha(ACCENT, 0x40));
-        ib.setBackground(bgd);
+        ib.setBackground(Widgets.roundStroke(SURFACE2, dp(12), Widgets.hair(this), LINE));
         ib.addView(new Icons.IconView(this, Icons.ALBUM, ACCENT),
                 new FrameLayout.LayoutParams(dp(Tokens.S6), dp(Tokens.S6), Gravity.CENTER));
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(48), dp(48));
@@ -2323,11 +2233,8 @@ public final class MainActivity extends Activity {
         int bs = dp(54);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(bs, bs);
         blp.rightMargin = dp(14);
-        GradientDrawable rbg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{ withAlpha(ACCENT, 0x30), withAlpha(BLUE, 0x16) });
-        rbg.setCornerRadius(dp(17));
-        rbg.setStroke(Widgets.hair(this) + 1, withAlpha(ACCENT, 0x55));
-        regionBadge.setBackground(rbg);
+        regionBadge.setBackground(Widgets.roundStroke(SURFACE2, dp(12),
+                Widgets.hair(this), LINE));
         regionBadge.setTextColor(ACCENT);
         row.addView(regionBadge, blp);
 
@@ -2355,9 +2262,9 @@ public final class MainActivity extends Activity {
         pick.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { openRegionSheet(); }
         });
-        TextView reset = Widgets.pill(this, "恢复默认", false);
+        TextView reset = Widgets.pill(this, "恢复美国", false);
         reset.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { resetAll(); }
+            @Override public void onClick(View v) { resetRegion(); }
         });
         bar.addView(pick, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -2396,8 +2303,8 @@ public final class MainActivity extends Activity {
             sheet.setOrientation(LinearLayout.VERTICAL);
             int p = dp(Tokens.S5);
             sheet.setPadding(p, dp(10), p, dp(Tokens.S4));
-            GradientDrawable sg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[]{ SURFACE, Tokens.mix(SURFACE, BG, 0.55f) });
+            GradientDrawable sg = new GradientDrawable();
+            sg.setColor(SURFACE);
             float rr = dp(Tokens.R_SHEET);
             sg.setCornerRadii(new float[]{ rr, rr, rr, rr, 0, 0, 0, 0 });
             sg.setStroke(Widgets.hair(this), CARD_STROKE);
@@ -2566,7 +2473,7 @@ public final class MainActivity extends Activity {
         target.addView(tip);
 
         TextView foot = new TextView(this);
-        foot.setText("墨存 · 仅自用 · 不联网");
+        foot.setText("墨存 · 仅自用");
         foot.setTextColor(FAINT);
         foot.setTextSize(Tokens.T_CAP);
         foot.setLetterSpacing(0.06f);
@@ -2577,21 +2484,11 @@ public final class MainActivity extends Activity {
 
     // ─────────── 行为 ───────────
 
-    private void resetAll() {
-        Store.setBool(Store.K_SAVE_BUTTON, true);
-        Store.setBool(Store.K_ALBUM_CLEAN, true);
-        Store.setBool(Store.K_SHARE_PANEL, true);
-        Store.setBool(Store.K_PURIFY, true);
-        Store.setBool(Store.K_SIM_REGION, true);
-        Store.setBool(Store.K_VIDEO_CLEAN, false);
-        Store.setBool(Store.K_SAVE_OVERRIDE, false);
+    /** 只恢复地区。这个按钮在地区卡里，不能顺手把别的开关拨回去。 */
+    private void resetRegion() {
         Store.setStr(Store.K_REGION_CODE, "US");
-        for (Runnable r : painters) {
-            try { r.run(); } catch (Throwable ignored) { }
-        }
-        updateHeader();
         updateRegion();
-        Toast.makeText(this, "已恢复默认", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, "已恢复美国，重启 TikTok 生效", Toast.LENGTH_SHORT).show();
     }
 
     /** 轻触感反馈：切 tab、拨开关、点胶囊。跟随系统「触感反馈」开关。 */
@@ -2727,7 +2624,7 @@ public final class MainActivity extends Activity {
         return v;
     }
 
-    /** 对齐 AyuGram 的消息过滤器：总开关、私聊、遮罩、通用规则、静默规则。 */
+    /** 关键词：总开关、视频、直播、通用规则、静默规则。私信不过滤。 */
     private View wordRow(boolean tiktok) {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
