@@ -28,8 +28,7 @@ jobs:
       - uses: actions/checkout@v4
 
       # ── 每次编译都升一版，并把新版本号提交回仓库 ────────────────
-      #   版本名只保留前两位（4.3、4.4）。自动构建只加第二位，不加第三位。
-      #   要改第一位时，自己把 versionName 写进清单，提交信息加 [no-bump]。
+      #   版本名只保留前两位。第二位 0–9，到 9 再加就进第一位：4.9 的下一版是 5.0。
       #   versionCode 仍 +1：安卓靠它判断能不能覆盖安装，用户看不到这一位。
       #   [skip ci] 保证这次自增提交不会再把工作流拉起来（否则无限循环）。
       #   打 tag 的构建不自增：tag 就是要发的那一版，版本号必须是已提交值。
@@ -44,7 +43,12 @@ jobs:
           NEWVC=$((VC + 1))
           MAJ=$(echo "$VN" | cut -d. -f1)
           MIN=$(echo "$VN" | cut -d. -f2)
-          NEWVN="$MAJ.$((MIN + 1))"
+          MIN=$((MIN + 1))
+          if [ "$MIN" -gt 9 ]; then
+            MAJ=$((MAJ + 1))
+            MIN=0
+          fi
+          NEWVN="$MAJ.$MIN"
           sed -i -E "s/versionCode=\"[0-9]+\"/versionCode=\"$NEWVC\"/; s/versionName=\"[^\"]+\"/versionName=\"$NEWVN\"/" "$F"
           git config user.name  'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
@@ -223,6 +227,15 @@ jobs:
           NOTE="$RUNNER_TEMP/notes.md"
           {
             echo "**墨存（com.aplm123.dl2）** —— 一个 APK 同时服务 TikTok、X 与 Google 相册。"
+            echo ""
+            echo "本版（5.0）："
+            echo ""
+            echo "- **界面按反模板重做**"
+            echo "  · 去掉背景光晕、玻璃渐变和每行一色的图标"
+            echo "  · 卡片改成实底加 1px 线，圆角 12；分组只留字"
+            echo "  · 强调色只出现在开关和当前页"
+            echo "- **版本号**"
+            echo "  · 仍是前两位。第二位超过 9 就进第一位，4.9 的下一版是 5.0"
             echo ""
             echo "本版（4.4）："
             echo ""

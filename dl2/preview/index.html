@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>墨存 4.4 界面稿</title>
+<title>墨存 5.0 界面稿</title>
 <style>
   :root {
     --bg: #05070b;
@@ -36,11 +36,7 @@
     background: var(--bg); position: relative;
     box-shadow: 0 0 0 10px #0c0e13, 0 30px 80px rgba(0,0,0,.55);
   }
-  .glow {
-    position: absolute; right: -80px; top: -90px; width: 260px; height: 260px;
-    background: radial-gradient(circle, rgba(52,227,160,.16), transparent 68%);
-    pointer-events: none;
-  }
+  .glow { display: none; }
   .status {
     height: 44px; display: flex; align-items: flex-end; justify-content: space-between;
     padding: 0 22px 6px; font-size: 12px; font-weight: 600;
@@ -83,13 +79,14 @@
   .group b { width: 3px; height: 12px; border-radius: 2px; background: var(--accent); display: block; }
   .group span { font-size: 12px; color: var(--faint); letter-spacing: .12em; }
   .card {
-    background: linear-gradient(180deg, var(--card-top), var(--card-bot));
-    border: 1px solid var(--stroke); border-radius: 22px; padding: 4px 0; margin-bottom: 14px;
+    background: var(--surface); border: 1px solid var(--line);
+    border-radius: 12px; padding: 4px 0; margin-bottom: 14px;
   }
   .row { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 10px 14px; }
   .badge {
-    width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; flex: none;
-    font-size: 14px; font-weight: 700;
+    width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; flex: none;
+    font-size: 13px; font-weight: 650; background: var(--surface2) !important; color: var(--dim) !important;
+    border: 1px solid var(--line);
   }
   .meta { flex: 1; min-width: 0; }
   .meta strong { display: block; font-size: 15px; font-weight: 560; }
@@ -263,7 +260,7 @@ gpspoof: NEXUS_PRELOAD → true</pre>
     </nav>
   </div>
   <aside class="note">
-    <h2>这一稿相对 4.3.12</h2>
+    <h2>5.0 审查后留下的</h2>
     <ol>
       <li>底栏五个字都留着。只藏文字时，四个目的地认不出。</li>
       <li>选中项用短胶囊托住图标，不再靠整条滑动指示。</li>

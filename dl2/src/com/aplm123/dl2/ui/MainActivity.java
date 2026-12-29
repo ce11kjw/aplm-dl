@@ -183,8 +183,6 @@ public final class MainActivity extends Activity {
 
         FrameLayout outer = new FrameLayout(this);
         outer.setBackgroundColor(BG);
-        outer.addView(new Art.Aura(this), new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         scroll = new SwipeScroll(this);
         scroll.setFillViewport(true);
@@ -346,7 +344,7 @@ public final class MainActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(18), dp(18), dp(18), dp(Tokens.S4));
-        card.setBackground(Widgets.glass(this));
+        card.setBackground(flatCard());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = dp(14);
@@ -1183,7 +1181,7 @@ public final class MainActivity extends Activity {
         // ② 终端卡：独立的一张卡片（不再卡中卡）
         LinearLayout term = new LinearLayout(this);
         term.setOrientation(LinearLayout.VERTICAL);
-        term.setBackground(Widgets.glass(this));
+        term.setBackground(flatCard());
         term.setPadding(dp(14), dp(Tokens.S3), dp(14), dp(10));
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1650,28 +1648,15 @@ public final class MainActivity extends Activity {
         });
     }
 
-    /** 分组：短色条 + 字，和卡片拉开。 */
+    /** 分组：一行字，不加色条，也不拉字距。 */
     private View group(String s) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(2), dp(18), dp(2), dp(8));
-        View tick = new View(this);
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(ACCENT);
-        g.setCornerRadius(dp(2));
-        tick.setBackground(g);
-        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(dp(3), dp(12));
-        tp.rightMargin = dp(8);
-        row.addView(tick, tp);
         TextView t = new TextView(this);
         t.setText(s);
         t.setTextColor(DIM);
-        t.setTextSize(Tokens.T_CAP);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setLetterSpacing(0.06f);
-        row.addView(t);
-        return row;
+        t.setTextSize(Tokens.T_META);
+        t.setTypeface(Tokens.medium());
+        t.setPadding(dp(2), dp(18), dp(2), dp(8));
+        return t;
     }
 
     /** 设置项：彩色徽章 + 标题 + 说明 + 右箭头；l 为 null 时是只读行。 */
@@ -2678,12 +2663,16 @@ public final class MainActivity extends Activity {
 
     // ─────────── 组件 ───────────
 
-    /** 玻璃卡片：渐变底 + 1px 描边 + 圆角 22。 */
+    /** 平面卡片：实底 + 1px 线，圆角 12。不用玻璃渐变。 */
+    private android.graphics.drawable.Drawable flatCard() {
+        return Widgets.roundStroke(SURFACE, dp(12), Widgets.hair(this), LINE);
+    }
+
     private LinearLayout card() {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
         c.setPadding(dp(Tokens.S4), dp(Tokens.S4), dp(Tokens.S4), dp(Tokens.S4));
-        c.setBackground(Widgets.glass(this));
+        c.setBackground(flatCard());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = dp(Tokens.S4);
@@ -2741,12 +2730,12 @@ public final class MainActivity extends Activity {
         return b;
     }
 
-    /** 彩色圆角徽章：图标放在淡化底色的圆角方里。 */
+    /** 图标格一律中性。强调色只留给开关和当前页。 */
     private View badge(int icon, int tint) {
         FrameLayout b = new FrameLayout(this);
-        b.setBackground(Widgets.roundStroke(withAlpha(tint, Tokens.dark ? 0x22 : 0x1e), dp(Tokens.S3),
-                Widgets.hair(this), withAlpha(tint, Tokens.dark ? 0x3a : 0x4c)));
-        Icons.IconView iv = new Icons.IconView(this, icon, tint);
+        b.setBackground(Widgets.roundStroke(SURFACE2, dp(10),
+                Widgets.hair(this), LINE));
+        Icons.IconView iv = new Icons.IconView(this, icon, DIM);
         b.addView(iv, new FrameLayout.LayoutParams(dp(19), dp(19), Gravity.CENTER));
         return b;
     }
@@ -2814,7 +2803,7 @@ public final class MainActivity extends Activity {
             field.setMinLines(2);
             field.setMaxLines(6);
             field.setPadding(dp(12), dp(10), dp(12), dp(10));
-            field.setBackground(Widgets.roundStroke(SURFACE2, dp(16), Widgets.hair(this), LINE));
+            field.setBackground(Widgets.roundStroke(BG, dp(10), Widgets.hair(this), LINE));
             field.addTextChangedListener(new android.text.TextWatcher() {
                 @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
                 @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
@@ -2872,12 +2861,11 @@ public final class MainActivity extends Activity {
         final Runnable paint = new Runnable() {
             @Override public void run() {
                 boolean on = Store.getBool(key, def);
-                b.setBackground(Widgets.roundStroke(
-                        withAlpha(tint, on ? 0x24 : 0x10), dp(Tokens.S3), Widgets.hair(MainActivity.this),
-                        withAlpha(tint, on ? 0x3e : 0x22)));
-                bic.setColor(on ? tint : FAINT);
-                t.setTextColor(on ? TEXT : DIM);
-                ds.setTextColor(on ? DIM : FAINT);
+                b.setBackground(Widgets.roundStroke(SURFACE2, dp(10),
+                        Widgets.hair(MainActivity.this), LINE));
+                bic.setColor(on ? ACCENT : FAINT);
+                t.setTextColor(TEXT);
+                ds.setTextColor(DIM);
             }
         };
         paint.run();
