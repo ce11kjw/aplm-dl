@@ -97,7 +97,7 @@ public final class MainActivity extends Activity {
             Store.K_PURIFY, Store.K_SIM_REGION,
             Store.K_AYU_READ, Store.K_AYU_TYPING, Store.K_AYU_ONLINE,
             Store.K_AYU_STORY, Store.K_AYU_PROFILE, Store.K_AYU_UNSENT, Store.K_AYU_BUBBLE,
-            Store.K_AYU_FILTER, Store.K_AYU_FILTER_DM
+            Store.K_AYU_FILTER, Store.K_AYU_VIDEO, Store.K_AYU_LIVE
     };
 
     /** 装了哪一族宿主，决定下面显示哪些区块。 */
@@ -118,7 +118,7 @@ public final class MainActivity extends Activity {
 
     private ScrollView scroll;
     private TextView logView;
-    private TextView logSegTt, logSegX;
+    private TextView logSegTt, logSegX, logSegGp;
     private TextView updateVal;
     private boolean updating;
     private String logPkg;
@@ -524,8 +524,8 @@ public final class MainActivity extends Activity {
             String[] xk = { Store.K_TW_DOWNLOAD, Store.K_TW_SHOW_DL, Store.K_TW_CLIP,
                     Store.K_TW_UNLOCK, Store.K_TW_PAYWALL,
                     Store.K_AYU_READ, Store.K_AYU_TYPING, Store.K_AYU_ONLINE, Store.K_AYU_UNSENT,
-                    Store.K_AYU_FILTER, Store.K_AYU_FILTER_DM, Store.K_AYU_MASK };
-            boolean[] xd = { true, true, true, true, false, true, true, true, true, true, true, false };
+                    Store.K_AYU_FILTER, Store.K_AYU_VIDEO, Store.K_AYU_LIVE };
+            boolean[] xd = { true, true, true, true, false, true, true, true, true, true, true, true };
             total += xk.length;
             for (int i = 0; i < xk.length; i++) if (Store.getBool(xk[i], xd[i])) on++;
         }
@@ -939,6 +939,7 @@ public final class MainActivity extends Activity {
 
     private void fillTt() {
         target = ttPage;
+        target.addView(hostStatus("TikTok", HOST_A));
         buildTtFeatures();
         buildRegion();
         buildFooter("TikTok", "SIM 相关属性只在进程启动时读一次。");
@@ -946,6 +947,7 @@ public final class MainActivity extends Activity {
 
     private void fillX() {
         target = xPage;
+        target.addView(hostStatus("X", HOST_X));
         buildXFeatures();
         buildFooter("X", "X 的开关在下次打开 X 时生效。");
     }
@@ -953,6 +955,7 @@ public final class MainActivity extends Activity {
     /** Google 相册页：机型伪装。 */
     private void fillPhotos() {
         target = photosPage;
+        target.addView(hostStatus("Google 相册", HOST_G));
         target.addView(group("伪装"));
         LinearLayout card = card();
         card.addView(caption("Pixel XL 伪装"));
@@ -998,6 +1001,12 @@ public final class MainActivity extends Activity {
                 Store.K_GP_SPOOF, true));
         card.addView(divider(50));
         card.addView(factRow("生效方式", "改 Build 字段 / SystemProperties + hasSystemFeature 判定；所有进程注入"));
+        card.addView(divider(50));
+        card.addView(actionRow(Icons.LOG, BLUE, "相册日志",
+                "看伪装有没有挂上。强停相册再打开后点这里",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { openHostLog(HOST_G); }
+                }));
         target.addView(card);
         buildFooter("Google 相册", "解锁的是 Pixel XL (2016) 权益：原画质无限备份；新 Pixel 的 AI 功能（魔法橡皮擦等）不在本伪装范围。开关改动后需要强停相册再打开，并确认 LSPosed 作用域已勾选 Google 相册。");
     }
@@ -1053,7 +1062,7 @@ public final class MainActivity extends Activity {
 
     private void fillLog() {
         target = logPage;
-        logPkg = hasTt ? HOST_A : (hasX ? HOST_X : HOST_A);
+        logPkg = hasTt ? HOST_A : (hasX ? HOST_X : HOST_G);
 
         target.addView(group("诊断"));
 
@@ -1134,6 +1143,14 @@ public final class MainActivity extends Activity {
             });
             segRow.addView(logSegX);
             attachSegDrag(logSegX);
+        }
+        if (hasPhotos) {
+            logSegGp = segItem("相册");
+            logSegGp.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { selectLogPkg(HOST_G); }
+            });
+            segRow.addView(logSegGp);
+            attachSegDrag(logSegGp);
         }
         segBox.addView(segRow, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -1250,6 +1267,7 @@ public final class MainActivity extends Activity {
     private void updateSeg() {
         paintSeg(logSegTt, HOST_A);
         paintSeg(logSegX, HOST_X);
+        paintSeg(logSegGp, HOST_G);
         placeSegPill(true);
     }
 
@@ -1263,7 +1281,48 @@ public final class MainActivity extends Activity {
     private TextView currentSegItem() {
         if (HOST_A.equals(logPkg) && logSegTt != null) return logSegTt;
         if (HOST_X.equals(logPkg) && logSegX != null) return logSegX;
-        return logSegTt != null ? logSegTt : logSegX;
+        if (HOST_G.equals(logPkg) && logSegGp != null) return logSegGp;
+        if (logSegTt != null) return logSegTt;
+        if (logSegX != null) return logSegX;
+        return logSegGp;
+    }
+
+    private String nearestLogPkg(float x) {
+        TextView[] vs = { logSegTt, logSegX, logSegGp };
+        String[] ps = { HOST_A, HOST_X, HOST_G };
+        String best = logPkg;
+        float bestD = Float.MAX_VALUE;
+        for (int i = 0; i < vs.length; i++) {
+            if (vs[i] == null) continue;
+            float mid = vs[i].getLeft() + vs[i].getWidth() / 2f;
+            float d = Math.abs(mid - x);
+            if (d < bestD) {
+                bestD = d;
+                best = ps[i];
+            }
+        }
+        return best;
+    }
+
+    /** 这一页顶部一行：装没装、版本对不对，旁边进这个宿主的日志。 */
+    private View hostStatus(final String name, final String pkg) {
+        String ver = hostVersion(pkg);
+        boolean installed = ver != null && ver.length() > 0;
+        boolean ok = installed && Compat.adapted(pkg, ver);
+        String state = !installed ? "未安装" : (ok ? ver + " · 已适配" : ver + " · 这版还没对过");
+        return actionRow(ok || !installed ? Icons.INFO : Icons.BLOCK,
+                !installed ? FAINT : (ok ? OK : BAD),
+                name, state, new View.OnClickListener() {
+                    @Override public void onClick(View v) { openHostLog(pkg); }
+                });
+    }
+
+    private void openHostLog(String pkg) {
+        int idx = tabs.indexOf(logTab);
+        logPkg = pkg;
+        if (idx >= 0) showPage(idx);
+        updateSeg();
+        refreshLog();
     }
 
     /** 指示块滑到当前选中项：闭式弹簧 ω20 / ζ0.74（Stringers 分段胶囊参数）。 */
@@ -1311,8 +1370,7 @@ public final class MainActivity extends Activity {
             boolean moved;
 
             @Override public boolean onTouch(View v, MotionEvent e) {
-                if (segBox == null || segPill == null
-                        || logSegTt == null || logSegX == null) return false;
+                if (segBox == null || segPill == null || currentSegItem() == null) return false;
                 int boxW = segBox.getWidth() - segBox.getPaddingLeft() - segBox.getPaddingRight();
                 int hi = Math.max(0, boxW - segPill.getWidth());
                 switch (e.getActionMasked()) {
@@ -1343,8 +1401,7 @@ public final class MainActivity extends Activity {
                         long dt = Math.max(1, android.os.SystemClock.uptimeMillis() - downT);
                         float vx = (segPill.getTranslationX() - startX) / (dt / 1000f);
                         float projected = segPill.getTranslationX() + vx * 0.075f;
-                        float mid = (logSegTt.getLeft() + logSegX.getLeft()) / 2f;
-                        String targetPkg = projected > mid ? HOST_X : HOST_A;
+                        String targetPkg = nearestLogPkg(projected);
                         String before = logPkg;
                         logPkg = targetPkg;
                         if (!targetPkg.equals(before)) {
@@ -1455,10 +1512,10 @@ public final class MainActivity extends Activity {
     private View davCard() {
         LinearLayout card = card();
         card.addView(caption("备份与恢复"));
-        card.addView(davField("地址", "https://example.com/dav/", Store.K_DAV_URL, false));
-        card.addView(davField("用户名", "可空", Store.K_DAV_USER, false));
-        card.addView(davField("密码", "可空，会一起备份", Store.K_DAV_PASS, true));
-        card.addView(actionRow(Icons.DL, ACCENT, "备份", "上传当前全部设置",
+        card.addView(davField("地址", "填你自己的 WebDAV 目录", Store.K_DAV_URL, false));
+        card.addView(davField("用户名", "填你自己的账号，没有就留空", Store.K_DAV_USER, false));
+        card.addView(davField("密码", "填你自己的密码。不写进备份", Store.K_DAV_PASS, true));
+        card.addView(actionRow(Icons.DL, ACCENT, "备份", "上传开关和规则，不含这三项",
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { davRun(true); }
                 }));
@@ -2148,9 +2205,11 @@ public final class MainActivity extends Activity {
         ayu.addView(divider(51));
         ayu.addView(switchRow(Icons.ALBUM, BLUE, "过期气泡",
                 "被锁或过期的气泡样式继续可选", Store.K_AYU_BUBBLE, true));
-        ayu.addView(divider(51));
-        ayu.addView(wordRow());
         target.addView(ayu);
+        target.addView(group("关键词"));
+        LinearLayout words = card();
+        words.addView(wordRow(true));
+        target.addView(words);
         target.addView(recentCard("dl_history"));
     }
 
@@ -2173,7 +2232,8 @@ public final class MainActivity extends Activity {
         card.addView(divider(51));
         card.addView(switchRow(Icons.BLOCK, ROSE, "去推销",
                 "拦掉「订阅以解锁」的跳转页", Store.K_TW_PAYWALL, false));
-        card.addView(divider(51));
+        card.addView(divider(0));
+        card.addView(caption("私信"));
         card.addView(switchRow(Icons.EYE, ACCENT, "不发已读",
                 "自己不显示已读，对方的已读照常看", Store.K_AYU_READ, true));
         card.addView(divider(51));
@@ -2185,10 +2245,12 @@ public final class MainActivity extends Activity {
         card.addView(divider(51));
         card.addView(switchRow(Icons.SAVE, VIOLET, "删除留原文",
                 "气泡被改成「已删除」时留下原文", Store.K_AYU_UNSENT, true));
-        card.addView(divider(51));
-        card.addView(wordRow());
-
-        card.addView(divider(0));
+        target.addView(card);
+        target.addView(group("关键词"));
+        LinearLayout words = card();
+        words.addView(wordRow(false));
+        target.addView(words);
+        card = card();
         card.addView(factRow("产物位置", "Movies/aplm-dl/x_<推文id>_<码率>k.mp4"));
         target.addView(card);
         target.addView(recentCard("x_history"));
@@ -2636,21 +2698,25 @@ public final class MainActivity extends Activity {
     }
 
     /** 对齐 AyuGram 的消息过滤器：总开关、私聊、遮罩、通用规则、静默规则。 */
-    private View wordRow() {
+    private View wordRow(boolean tiktok) {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(0, dp(4), 0, dp(6));
-        col.addView(switchRow(Icons.BLOCK, ACCENT, "启用消息过滤",
-                "关掉后下面的规则都不生效", Store.K_AYU_FILTER, true));
+        col.addView(switchRow(Icons.BLOCK, ACCENT, "启用关键词过滤",
+                tiktok ? "按标题和文案，从信息流拿掉视频、直播。私信不过滤"
+                        : "按正文收起时间线上的帖子和视频。私信不过滤",
+                Store.K_AYU_FILTER, true));
         col.addView(divider(51));
-        col.addView(switchRow(Icons.EYE, BLUE, "在私聊中启用",
-                "关掉则只过滤群聊里能认出来的消息", Store.K_AYU_FILTER_DM, true));
+        col.addView(switchRow(Icons.PLAY, BLUE, "过滤视频",
+                tiktok ? "普通视频命中就拿掉" : "关掉后，看不出是直播的帖子不再收起",
+                Store.K_AYU_VIDEO, true));
         col.addView(divider(51));
-        col.addView(switchRow(Icons.ALBUM, AMBER, "遮罩而不隐藏",
-                "命中后气泡留「已过滤」，而不是把正文清空", Store.K_AYU_MASK, false));
-        col.addView(ruleBox("通用过滤器", "一行一条，或用逗号。链接按包含匹配", Store.K_AYU_WORDS,
-                "https://t.me/example"));
-        col.addView(ruleBox("静默屏蔽", "命中后直接清空，不受遮罩开关影响", Store.K_AYU_SILENT,
+        col.addView(switchRow(Icons.EYE, AMBER, "过滤直播",
+                tiktok ? "直播间标题或文案命中就拿掉" : "格子类名或正文像直播时才走这一档",
+                Store.K_AYU_LIVE, true));
+        col.addView(ruleBox("通用规则", "一行一条，也认逗号。包含即命中", Store.K_AYU_WORDS,
+                "广告\n代购"));
+        col.addView(ruleBox("静默规则", "同样拿掉或收起，只是不写进日志", Store.K_AYU_SILENT,
                 "可选"));
         return col;
     }

@@ -43,9 +43,10 @@ public final class AyuX implements Feature {
                 n += hook(cl, apk, "XWS-LastSeenUpdtr", Store.K_AYU_ONLINE);
                 n += hook(cl, apk, "MessageTypingEvent(conversation_id=", Store.K_AYU_TYPING);
             }
+            n += com.aplm123.dl2.feature.FeedFilter.x();
             if (n >= 2) {
                 state = State.OK;
-                note = "已挂 " + n + " 处（已读/在线/输入）+ 消息过滤";
+                note = "已挂 " + n + " 处（已读/在线/输入/关键词）";
             } else if (n > 0) {
                 state = State.PARTIAL;
                 note = "只挂上 " + n + " 处，消息过滤仍在";

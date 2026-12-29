@@ -282,9 +282,11 @@ public final class L {
             "/storage/emulated/0/Android/data/com.zhiliaoapp.musically/files/aplm-dl2.log",
             "/storage/emulated/0/Android/data/com.ss.android.ugc.trill/files/aplm-dl2.log",
             "/storage/emulated/0/Android/data/com.twitter.android/files/aplm-dl2.log",
+            "/storage/emulated/0/Android/data/com.google.android.apps.photos/files/aplm-dl2.log",
             "/data/data/com.zhiliaoapp.musically/files/aplm-dl2.log",
             "/data/data/com.ss.android.ugc.trill/files/aplm-dl2.log",
             "/data/data/com.twitter.android/files/aplm-dl2.log",
+            "/data/data/com.google.android.apps.photos/files/aplm-dl2.log",
             "/data/local/tmp/aplm-dl2.log"
         };
         for (String c : cand) {

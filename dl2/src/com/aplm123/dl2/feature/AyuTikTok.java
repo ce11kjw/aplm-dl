@@ -50,9 +50,10 @@ public final class AyuTikTok implements Feature {
             hooks += read(cl);
             hooks += unsent(cl);
             hooks += bubbles(cl);
+            hooks += FeedFilter.tiktok(cl);
             if (hooks >= 4) {
                 state = State.OK;
-                note = "已挂 " + hooks + " 处（已读/输入/浏览/撤回/气泡）";
+                note = "已挂 " + hooks + " 处（已读/输入/浏览/撤回/气泡/关键词）";
             } else if (hooks > 0) {
                 state = State.PARTIAL;
                 note = "只挂上 " + hooks + " 处，看日志 ayu";
@@ -259,17 +260,6 @@ public final class AyuTikTok implements Feature {
                         if (old.length() > 2 && (neu == null || neu.toString().trim().length() == 0)) {
                             param.setResult(null);
                         }
-                    }
-                });
-            }
-            if (content != null) {
-                XposedBridge.hookMethod(content, new XC_MethodHook() {
-                    @Override protected void afterHookedMethod(MethodHookParam param) {
-                        Object r = param.getResult();
-                        if (!(r instanceof String)) return;
-                        if (!Store.getBool(Store.K_AYU_FILTER_DM, true)) return;
-                        String repl = AyuText.filtered((String) r);
-                        if (repl != null) param.setResult(repl);
                     }
                 });
             }

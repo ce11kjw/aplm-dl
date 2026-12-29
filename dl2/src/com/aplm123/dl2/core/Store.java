@@ -107,11 +107,16 @@ public final class Store {
         save();
     }
 
-    /** 当前全部设置，含 WebDAV 账号。用于上传。 */
+    /** 当前设置。地址、账号、密码留在本机，不写进备份。 */
     public static synchronized byte[] exportBytes() throws java.io.IOException {
         refreshIfStale();
+        java.util.Properties copy = new java.util.Properties();
+        copy.putAll(CACHE);
+        copy.remove(K_DAV_URL);
+        copy.remove(K_DAV_USER);
+        copy.remove(K_DAV_PASS);
         java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
-        CACHE.store(bos, "aplm-dl");
+        copy.store(bos, "aplm-dl");
         return bos.toByteArray();
     }
 
@@ -127,8 +132,17 @@ public final class Store {
         java.util.Properties incoming = new java.util.Properties();
         incoming.load(new java.io.ByteArrayInputStream(data));
         if (incoming.isEmpty()) throw new java.io.IOException("配置是空的");
+        String url = CACHE.getProperty(K_DAV_URL, "");
+        String user = CACHE.getProperty(K_DAV_USER, "");
+        String pass = CACHE.getProperty(K_DAV_PASS, "");
+        incoming.remove(K_DAV_URL);
+        incoming.remove(K_DAV_USER);
+        incoming.remove(K_DAV_PASS);
         CACHE.clear();
         CACHE.putAll(incoming);
+        CACHE.setProperty(K_DAV_URL, url);
+        CACHE.setProperty(K_DAV_USER, user);
+        CACHE.setProperty(K_DAV_PASS, pass);
         save();
     }
 
@@ -211,11 +225,13 @@ public final class Store {
     public static final String K_AYU_PROFILE  = "ayu_profile";    // 匿名看主页 / 关注的人的视频
     public static final String K_AYU_UNSENT   = "ayu_unsent";     // 撤回后留原文
     public static final String K_AYU_BUBBLE   = "ayu_bubble";     // 过期气泡继续显示
-    public static final String K_AYU_FILTER   = "ayu_filter";     // 消息过滤总开关
-    public static final String K_AYU_FILTER_DM = "ayu_filter_dm"; // 私聊也过滤
-    public static final String K_AYU_MASK    = "ayu_mask";        // 遮罩，不直接藏
+    public static final String K_AYU_FILTER   = "ayu_filter";     // 关键词过滤总开关
+    public static final String K_AYU_FILTER_DM = "ayu_filter_dm"; // 旧：私聊。不再使用
+    public static final String K_AYU_MASK    = "ayu_mask";        // 旧：遮罩气泡。不再使用
+    public static final String K_AYU_VIDEO   = "ayu_video";       // 过滤视频
+    public static final String K_AYU_LIVE    = "ayu_live";        // 过滤直播
     public static final String K_AYU_WORDS    = "ayu_words";      // 通用规则，一行一条
-    public static final String K_AYU_SILENT   = "ayu_silent";     // 静默规则，命中直接藏
+    public static final String K_AYU_SILENT   = "ayu_silent";     // 静默规则，命中不写日志
     public static final String K_DAV_URL     = "dav_url";
     public static final String K_DAV_USER    = "dav_user";
     public static final String K_DAV_PASS    = "dav_pass";

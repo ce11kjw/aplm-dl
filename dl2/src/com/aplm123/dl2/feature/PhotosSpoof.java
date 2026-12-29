@@ -233,6 +233,11 @@ public final class PhotosSpoof implements Feature {
                             keep.add(add);
                         }
                         p.setResult(keep.toArray(new android.content.pm.FeatureInfo[keep.size()]));
+                        if (!listLogged) {
+                            listLogged = true;
+                            L.i(TAG, "特性列表已改写：NEXUS_PRELOAD 开，PIXEL 年份特性关，剩下 "
+                                    + keep.size() + " 项");
+                        }
                     } catch (Throwable ignored) { }
                 }
             });
@@ -294,6 +299,9 @@ public final class PhotosSpoof implements Feature {
         }
     }
 
+    private static volatile boolean listLogged;
+    private static volatile boolean propLogged;
+
     private static final class SystemPropHook extends XC_MethodHook {
         static boolean installed;
 
@@ -303,7 +311,12 @@ public final class PhotosSpoof implements Feature {
                 Object a = p.args[0];
                 if (!(a instanceof String)) return;
                 String v = PROP_MAP.get((String) a);
-                if (v != null) p.setResult(v);
+                if (v == null) return;
+                p.setResult(v);
+                if (!propLogged) {
+                    propLogged = true;
+                    L.i(TAG, "系统属性已改写，例如 " + a + " -> " + v);
+                }
             } catch (Throwable ignored) { }
         }
     }

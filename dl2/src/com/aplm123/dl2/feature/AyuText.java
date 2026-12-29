@@ -12,7 +12,7 @@ import java.util.WeakHashMap;
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
 
-/** 消息过滤，以及对方撤回/改成「已删除」时把原文留在气泡上。两个宿主共用。 */
+/** 关键词是否命中，以及对方撤回/改成「已删除」时把原文留在气泡上。两个宿主共用。 */
 public final class AyuText {
 
     private static final String TAG = "ayu";
@@ -21,18 +21,21 @@ public final class AyuText {
 
     private AyuText() {}
 
-    /** 命中时返回要换成的正文：静默是空串，遮罩是「已过滤」，直接藏也是空串。没命中返回 null。 */
-    public static String filtered(String text) {
-        if (!Store.getBool(Store.K_AYU_FILTER, true) || text == null) return null;
-        if (listed(Store.K_AYU_SILENT, text)) return "";
-        if (listed(Store.K_AYU_WORDS, text)) {
-            return Store.getBool(Store.K_AYU_MASK, false) ? "已过滤" : "";
+    /** 总开关开着，且视频/直播开关允许这一类时，正文命中规则。 */
+    public static boolean blocks(String text, boolean live) {
+        if (!Store.getBool(Store.K_AYU_FILTER, true) || text == null) return false;
+        if (live) {
+            if (!Store.getBool(Store.K_AYU_LIVE, true)) return false;
+        } else if (!Store.getBool(Store.K_AYU_VIDEO, true)) {
+            return false;
         }
-        return null;
+        boolean silent = listed(Store.K_AYU_SILENT, text);
+        boolean words = listed(Store.K_AYU_WORDS, text);
+        return silent || words;
     }
 
-    public static boolean hit(String text) {
-        return filtered(text) != null;
+    public static boolean silent(String text) {
+        return listed(Store.K_AYU_SILENT, text);
     }
 
     private static boolean listed(String key, String text) {
@@ -62,7 +65,7 @@ public final class AyuText {
             });
             n++;
         }
-        L.i(TAG, "消息文本钩子 " + n);
+        L.i(TAG, "撤回留字钩子 " + n);
     }
 
     private static void rewrite(XC_MethodHook.MethodHookParam param) {
@@ -71,8 +74,11 @@ public final class AyuText {
             if (isField(param.thisObject)) return;
             if (param.args == null || param.args.length == 0 || !(param.args[0] instanceof CharSequence)) return;
             TextView tv = (TextView) param.thisObject;
-            if (!inChat(tv)) return;
             String next = param.args[0].toString();
+            if (!inChat(tv)) {
+                FeedFilter.onCaption(tv, next);
+                return;
+            }
             String prev = LAST.get(tv);
             if (Store.getBool(Store.K_AYU_UNSENT, true)
                     && prev != null && prev.length() > 0 && !deleted(prev) && deleted(next)) {
@@ -80,9 +86,6 @@ public final class AyuText {
                 return;
             }
             if (next.length() > 0 && !deleted(next)) LAST.put(tv, next);
-            if (isPrivate(tv) && !Store.getBool(Store.K_AYU_FILTER_DM, true)) return;
-            String repl = filtered(next);
-            if (repl != null) param.args[0] = repl;
         } catch (Throwable ignored) { }
     }
 
@@ -107,17 +110,6 @@ public final class AyuText {
         if (low.contains("composer") || low.contains("input") || low.contains("edittext")) return false;
         return low.contains("message") || low.contains("bubble") || low.contains("dm")
                 || low.contains("chat") || low.contains("inbox") || low.contains("im.");
-    }
-
-    /** 类名里带 group 才当群。分不出来时按私聊，跟着「私聊也过滤」走。 */
-    private static boolean isPrivate(TextView tv) {
-        String blob = tv.getClass().getName();
-        android.view.ViewParent p = tv.getParent();
-        for (int i = 0; i < 5 && p != null; i++) {
-            blob = blob + " " + p.getClass().getName();
-            p = p.getParent();
-        }
-        return !blob.toLowerCase(Locale.ROOT).contains("group");
     }
 
     private static boolean deleted(String s) {
