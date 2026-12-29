@@ -409,9 +409,7 @@ public final class MainActivity extends Activity {
         card.addView(stage);
 
         heroPills = new Flow(this, dp(Tokens.S2), dp(Tokens.S2));
-        heroPills.setPadding(0, dp(14), 0, 0);
-        card.addView(heroPills, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        heroPills.setVisibility(View.GONE);
 
         // 快捷胶囊：复制诊断 / 刷新日志 / 检查更新
         LinearLayout quick = new LinearLayout(this);
@@ -861,6 +859,7 @@ public final class MainActivity extends Activity {
             if (t.navLabel != null) {
                 t.navLabel.setTextColor(on ? ACCENT : FAINT);
                 t.navLabel.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+                t.navLabel.setVisibility(on ? View.VISIBLE : View.GONE);
             }
         }
         scroll.scrollTo(0, 0);
@@ -1304,17 +1303,66 @@ public final class MainActivity extends Activity {
         return best;
     }
 
-    /** 这一页顶部一行：装没装、版本对不对，旁边进这个宿主的日志。 */
+    /** 页头横条：左色条 + 名称/版本，右边单独一颗「日志」，不做成设置行。 */
     private View hostStatus(final String name, final String pkg) {
         String ver = hostVersion(pkg);
         boolean installed = ver != null && ver.length() > 0;
         boolean ok = installed && Compat.adapted(pkg, ver);
-        String state = !installed ? "未安装" : (ok ? ver + " · 已适配" : ver + " · 这版还没对过");
-        return actionRow(ok || !installed ? Icons.INFO : Icons.BLOCK,
-                !installed ? FAINT : (ok ? OK : BAD),
-                name, state, new View.OnClickListener() {
-                    @Override public void onClick(View v) { openHostLog(pkg); }
-                });
+        int mark = !installed ? FAINT : (ok ? OK : BAD);
+        String state = !installed ? "未安装" : (ok ? ver + "  ·  已适配" : ver + "  ·  这版还没对过");
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(14), dp(12), dp(12), dp(12));
+        row.setBackground(Widgets.glass(this));
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rlp.bottomMargin = dp(4);
+        row.setLayoutParams(rlp);
+
+        View bar = new View(this);
+        GradientDrawable tick = new GradientDrawable();
+        tick.setColor(mark);
+        tick.setCornerRadius(dp(3));
+        bar.setBackground(tick);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(3), dp(28));
+        blp.rightMargin = dp(12);
+        row.addView(bar, blp);
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        TextView title = new TextView(this);
+        title.setText(name);
+        title.setTextColor(TEXT);
+        title.setTextSize(Tokens.T_LEAD);
+        title.setTypeface(Tokens.medium());
+        col.addView(title);
+        TextView sub = new TextView(this);
+        sub.setText(state);
+        sub.setTextColor(mark);
+        sub.setTextSize(Tokens.T_META);
+        sub.setPadding(0, dp(2), 0, 0);
+        col.addView(sub);
+        row.addView(col, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView go = new TextView(this);
+        go.setText("日志");
+        go.setTextColor(ACCENT);
+        go.setTextSize(Tokens.T_META);
+        go.setTypeface(Typeface.DEFAULT_BOLD);
+        go.setGravity(Gravity.CENTER);
+        go.setMinWidth(dp(48));
+        go.setMinHeight(dp(36));
+        go.setPadding(dp(12), 0, dp(12), 0);
+        go.setBackground(Widgets.round(withAlpha(ACCENT, 0x18), dp(100)));
+        go.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openHostLog(pkg); }
+        });
+        Widgets.press(go, 0.94f);
+        row.addView(go);
+        return row;
     }
 
     private void openHostLog(String pkg) {
@@ -1596,16 +1644,28 @@ public final class MainActivity extends Activity {
         });
     }
 
-    /** 分组标题（卡片外，左对齐）。 */
+    /** 分组：短色条 + 字，和卡片拉开。 */
     private View group(String s) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(2), dp(18), dp(2), dp(8));
+        View tick = new View(this);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(ACCENT);
+        g.setCornerRadius(dp(2));
+        tick.setBackground(g);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(dp(3), dp(12));
+        tp.rightMargin = dp(8);
+        row.addView(tick, tp);
         TextView t = new TextView(this);
         t.setText(s);
-        t.setTextColor(FAINT);
-        t.setTextSize(Tokens.T_META);
-        t.setTypeface(Tokens.medium());
-        t.setLetterSpacing(0.14f);
-        t.setPadding(dp(Tokens.S1), dp(14), dp(Tokens.S1), dp(Tokens.S2));
-        return t;
+        t.setTextColor(DIM);
+        t.setTextSize(Tokens.T_CAP);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setLetterSpacing(0.06f);
+        row.addView(t);
+        return row;
     }
 
     /** 设置项：彩色徽章 + 标题 + 说明 + 右箭头；l 为 null 时是只读行。 */
@@ -2620,7 +2680,7 @@ public final class MainActivity extends Activity {
         c.setBackground(Widgets.glass(this));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(Tokens.S3);
+        lp.bottomMargin = dp(Tokens.S4);
         c.setLayoutParams(lp);
         return c;
     }
@@ -2748,7 +2808,7 @@ public final class MainActivity extends Activity {
             field.setMinLines(2);
             field.setMaxLines(6);
             field.setPadding(dp(12), dp(10), dp(12), dp(10));
-            field.setBackground(Widgets.roundStroke(SURFACE2, dp(12), Widgets.hair(this), LINE));
+            field.setBackground(Widgets.roundStroke(SURFACE2, dp(16), Widgets.hair(this), LINE));
             field.addTextChangedListener(new android.text.TextWatcher() {
                 @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
                 @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
