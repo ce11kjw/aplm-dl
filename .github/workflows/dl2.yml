@@ -224,6 +224,12 @@ jobs:
           {
             echo "**墨存（com.aplm123.dl2）** —— 一个 APK 同时服务 TikTok、X 与 Google 相册。"
             echo ""
+            echo "本版（4.4）："
+            echo ""
+            echo "- **界面先出前端稿再进模块**"
+            echo "  · 底栏五个名字都保留，选中项仍用滑动胶囊"
+            echo "  · 宿主页头改成大标题加状态胶囊，不再套一层玻璃卡"
+            echo ""
             echo "本版（4.3.12）："
             echo ""
             echo "- **版式**"

@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>墨存 4.4 界面稿</title>
+<style>
+  :root {
+    --bg: #05070b;
+    --surface: #12161d;
+    --surface2: #171c26;
+    --card-top: #161b25;
+    --card-bot: #0c1017;
+    --stroke: rgba(255,255,255,.11);
+    --text: #f1f5fa;
+    --dim: #98a3b5;
+    --faint: #7c8798;
+    --line: #1e2532;
+    --accent: #34e3a0;
+    --on-accent: #03261a;
+    --ok: #34e3a0;
+    --bad: #ff5c6c;
+    --blue: #6f9bff;
+    --amber: #ffb454;
+    --violet: #b08cff;
+    --rose: #ff6f91;
+    --nav: #080b10;
+    --track: #242c39;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #020305; color: var(--text);
+    font-family: "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif; }
+  body { display: flex; align-items: center; justify-content: center; gap: 28px; }
+  .phone {
+    width: 390px; height: 844px; border-radius: 36px; overflow: hidden;
+    background: var(--bg); position: relative;
+    box-shadow: 0 0 0 10px #0c0e13, 0 30px 80px rgba(0,0,0,.55);
+  }
+  .glow {
+    position: absolute; right: -80px; top: -90px; width: 260px; height: 260px;
+    background: radial-gradient(circle, rgba(52,227,160,.16), transparent 68%);
+    pointer-events: none;
+  }
+  .status {
+    height: 44px; display: flex; align-items: flex-end; justify-content: space-between;
+    padding: 0 22px 6px; font-size: 12px; font-weight: 600;
+  }
+  .screen { position: absolute; inset: 44px 0 72px; overflow: auto; padding: 8px 16px 24px; }
+  .screen::-webkit-scrollbar { width: 0; }
+  .hero {
+    margin: 4px 0 18px; padding: 18px 18px 16px;
+    background: linear-gradient(180deg, var(--card-top), var(--card-bot));
+    border: 1px solid var(--stroke); border-radius: 22px;
+  }
+  .kicker { font-size: 12px; color: var(--faint); letter-spacing: .08em; }
+  .hero-row { display: flex; align-items: flex-end; justify-content: space-between; margin-top: 6px; }
+  .big { font-size: 40px; line-height: 1; font-weight: 560; letter-spacing: -1px; }
+  .big span { font-size: 14px; color: var(--dim); margin-left: 6px; font-weight: 500; }
+  .ring {
+    width: 54px; height: 54px; border-radius: 50%;
+    background: conic-gradient(var(--accent) 0 72%, #243041 72%);
+    display: grid; place-items: center;
+  }
+  .ring i { width: 40px; height: 40px; border-radius: 50%; background: #10141b; display: block; }
+  .quick { display: flex; gap: 8px; margin-top: 16px; }
+  .quick button {
+    flex: 1; height: 36px; border-radius: 999px; border: 1px solid var(--stroke);
+    background: rgba(255,255,255,.04); color: var(--text); font-size: 12.5px;
+  }
+  .head { display: flex; align-items: center; gap: 12px; padding: 6px 2px 14px; background: none; }
+  .head h1 { margin: 0; font-size: 22px; font-weight: 560; }
+  .chip {
+    display: inline-flex; align-items: center; height: 22px; padding: 0 8px; margin-top: 6px;
+    border-radius: 999px; font-size: 11px; font-weight: 600;
+    background: rgba(52,227,160,.14); color: var(--ok);
+  }
+  .chip.bad { background: rgba(255,92,108,.14); color: var(--bad); }
+  .log-btn {
+    margin-left: auto; height: 32px; padding: 0 12px; border: 0; border-radius: 999px;
+    background: transparent; color: var(--accent); font-size: 13px; font-weight: 650;
+  }
+  .group { display: flex; align-items: center; gap: 8px; margin: 8px 2px 8px; }
+  .group b { width: 3px; height: 12px; border-radius: 2px; background: var(--accent); display: block; }
+  .group span { font-size: 12px; color: var(--faint); letter-spacing: .12em; }
+  .card {
+    background: linear-gradient(180deg, var(--card-top), var(--card-bot));
+    border: 1px solid var(--stroke); border-radius: 22px; padding: 4px 0; margin-bottom: 14px;
+  }
+  .row { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 10px 14px; }
+  .badge {
+    width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; flex: none;
+    font-size: 14px; font-weight: 700;
+  }
+  .meta { flex: 1; min-width: 0; }
+  .meta strong { display: block; font-size: 15px; font-weight: 560; }
+  .meta em { display: block; margin-top: 2px; font-style: normal; font-size: 12px; color: var(--dim); line-height: 1.35; }
+  .sw { width: 44px; height: 26px; border-radius: 999px; background: var(--accent); position: relative; flex: none; }
+  .sw.off { background: var(--track); }
+  .sw i {
+    position: absolute; top: 3px; right: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff;
+  }
+  .sw.off i { right: auto; left: 3px; background: #8e98a9; }
+  .hair { height: 1px; margin-left: 62px; background: var(--line); }
+  textarea, input {
+    width: calc(100% - 28px); margin: 0 14px 12px; border-radius: 16px; border: 1px solid var(--stroke);
+    background: var(--surface2); color: var(--text); font: inherit; font-size: 14px; padding: 12px;
+  }
+  textarea { min-height: 84px; resize: none; }
+  label.field { display: block; margin: 12px 14px 6px; font-size: 12px; color: var(--dim); }
+  .actions { display: flex; gap: 8px; padding: 4px 14px 12px; }
+  .actions button {
+    flex: 1; height: 42px; border-radius: 14px; border: 1px solid var(--stroke);
+    background: var(--surface2); color: var(--text); font-size: 14px;
+  }
+  .actions button.primary { background: var(--accent); color: var(--on-accent); border: 0; font-weight: 650; }
+  .seg {
+    display: flex; padding: 3px; border-radius: 14px; background: var(--surface2); margin-bottom: 12px;
+  }
+  .seg button { flex: 1; height: 32px; border: 0; border-radius: 11px; background: transparent; color: var(--dim); font-size: 13px; }
+  .seg button.on { background: #121821; color: var(--text); font-weight: 650; }
+  pre {
+    margin: 0; padding: 14px; border-radius: 18px; background: #07090d; color: #b9c5d6;
+    font: 12px/1.55 ui-monospace, Consolas, monospace; white-space: pre-wrap;
+  }
+  nav {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 72px;
+    background: var(--nav); display: flex; padding: 6px 6px 10px; border-top: 1px solid rgba(255,255,255,.04);
+  }
+  nav button {
+    flex: 1; border: 0; background: transparent; color: var(--faint);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    font-size: 10px;
+  }
+  nav button.on { color: var(--accent); }
+  nav button.on .dot {
+    background: rgba(52,227,160,.16); color: var(--accent);
+  }
+  .dot {
+    width: 46px; height: 26px; border-radius: 13px; display: grid; place-items: center; font-size: 13px;
+  }
+  .note { width: 280px; color: #c5ceda; font-size: 13px; line-height: 1.55; }
+  .note h2 { margin: 0 0 8px; font-size: 15px; color: white; }
+  .note li { margin: 6px 0; }
+</style>
+</head>
+<body>
+  <div class="phone">
+    <div class="glow"></div>
+    <div class="status"><span>9:41</span><span>墨存</span></div>
+    <section class="screen" id="home">
+      <div class="hero">
+        <div class="kicker">已开启</div>
+        <div class="hero-row"><div class="big">18<span>/ 24</span></div><div class="ring"><i></i></div></div>
+        <div class="quick">
+          <button>打开 TikTok</button>
+          <button>打开 X</button>
+          <button>打开相册</button>
+        </div>
+      </div>
+      <p class="kicker" style="padding:0 4px">首页只报状态。开关在下面五个分页里，不再用胶囊重复底栏。</p>
+    </section>
+    <section class="screen" id="tt" hidden>
+      <div class="head">
+        <div>
+          <h1>TikTok</h1>
+          <div class="chip">48.3.3 · 已适配</div>
+        </div>
+        <button class="log-btn" data-go="log">日志</button>
+      </div>
+      <div class="group"><b></b><span>功能</span></div>
+      <div class="card">
+        <div class="row"><div class="badge" style="background:rgba(52,227,160,.16);color:#34e3a0">存</div><div class="meta"><strong>强制保存</strong><em>作者关掉下载时，分享面板仍显示保存</em></div><div class="sw"><i></i></div></div>
+        <div class="hair"></div>
+        <div class="row"><div class="badge" style="background:rgba(111,155,255,.16);color:#6f9bff">净</div><div class="meta"><strong>相册净化</strong><em>只保留视频，去掉封面和头像杂图</em></div><div class="sw"><i></i></div></div>
+        <div class="hair"></div>
+        <div class="row"><div class="badge" style="background:rgba(176,140,255,.16);color:#b08cff">隐</div><div class="meta"><strong>不发已读</strong><em>自己不发已读，仍能看见对方已读</em></div><div class="sw"><i></i></div></div>
+      </div>
+      <div class="group"><b></b><span>关键词</span></div>
+      <div class="card">
+        <div class="row"><div class="badge" style="background:rgba(255,111,145,.16);color:#ff6f91">视</div><div class="meta"><strong>过滤视频</strong><em>文案命中后，从信息流拿掉这条视频</em></div><div class="sw"><i></i></div></div>
+        <div class="hair"></div>
+        <div class="row"><div class="badge" style="background:rgba(255,180,84,.16);color:#ffb454">播</div><div class="meta"><strong>过滤直播</strong><em>标题命中的直播间不进信息流</em></div><div class="sw"><i></i></div></div>
+        <label class="field">通用规则 · 一行一条</label>
+        <textarea>广告
+代购</textarea>
+        <label class="field">静默规则 · 命中不写日志</label>
+        <textarea></textarea>
+      </div>
+    </section>
+    <section class="screen" id="x" hidden>
+      <div class="head">
+        <div>
+          <h1>X</h1>
+          <div class="chip">12.53.0 · 已适配</div>
+        </div>
+        <button class="log-btn" data-go="log">日志</button>
+      </div>
+      <div class="group"><b></b><span>下载</span></div>
+      <div class="card">
+        <div class="row"><div class="badge" style="background:rgba(52,227,160,.16);color:#34e3a0">下</div><div class="meta"><strong>本地下载</strong><em>分享项、浮标、进度球</em></div><div class="sw"><i></i></div></div>
+        <div class="hair"></div>
+        <div class="row"><div class="badge" style="background:rgba(255,111,145,.16);color:#ff6f91">墙</div><div class="meta"><strong>去推销</strong><em>拦掉订阅解锁页</em></div><div class="sw off"><i></i></div></div>
+      </div>
+      <div class="group"><b></b><span>关键词</span></div>
+      <div class="card">
+        <div class="row"><div class="badge" style="background:rgba(255,111,145,.16);color:#ff6f91">帖</div><div class="meta"><strong>过滤帖子</strong><em>正文命中后收起这一格，私信不动</em></div><div class="sw"><i></i></div></div>
+        <div class="hair"></div>
+        <div class="row"><div class="badge" style="background:rgba(255,180,84,.16);color:#ffb454">播</div><div class="meta"><strong>过滤直播</strong><em>带直播标记且命中规则的格子收起</em></div><div class="sw"><i></i></div></div>
+        <label class="field">通用规则</label>
+        <textarea>https://t.me/xiaoyutip_bot</textarea>
+      </div>
+    </section>
+    <section class="screen" id="gp" hidden>
+      <div class="head">
+        <div>
+          <h1>相册</h1>
+          <div class="chip">已安装</div>
+        </div>
+        <button class="log-btn" data-go="log">日志</button>
+      </div>
+      <div class="group"><b></b><span>伪装</span></div>
+      <div class="card">
+        <div class="row"><div class="badge" style="background:rgba(52,227,160,.16);color:#34e3a0">P</div><div class="meta"><strong>Pixel XL</strong><em>只开 2016 原画档，不开新年份特性</em></div><div class="sw"><i></i></div></div>
+      </div>
+    </section>
+    <section class="screen" id="log" hidden>
+      <div class="head"><div><h1>日志</h1></div></div>
+      <div class="seg">
+        <button class="on">TikTok</button><button>X</button><button>相册</button>
+      </div>
+      <pre>ayu: 已读发送已拦住
+feed: 拿掉一条直播
+gpspoof: NEXUS_PRELOAD → true</pre>
+    </section>
+    <section class="screen" id="set" hidden>
+      <div class="head"><div><h1>设置</h1></div></div>
+      <div class="group"><b></b><span>外观</span></div>
+      <div class="card">
+        <div class="row"><div class="meta"><strong>显示</strong><em>跟随系统</em></div></div>
+        <div class="hair"></div>
+        <div class="row"><div class="meta"><strong>强调色</strong><em>翡翠</em></div></div>
+      </div>
+      <div class="group"><b></b><span>WebDAV</span></div>
+      <div class="card">
+        <label class="field">地址</label>
+        <input>
+        <label class="field">用户名</label>
+        <input>
+        <label class="field">密码</label>
+        <input type="password">
+        <div class="actions">
+          <button class="primary">备份</button>
+          <button>恢复</button>
+        </div>
+      </div>
+    </section>
+    <nav>
+      <button class="on" data-tab="tt"><span class="dot">T</span>TikTok</button>
+      <button data-tab="x"><span class="dot">X</span>X</button>
+      <button data-tab="gp"><span class="dot">相</span>相册</button>
+      <button data-tab="log"><span class="dot">志</span>日志</button>
+      <button data-tab="set"><span class="dot">设</span>设置</button>
+    </nav>
+  </div>
+  <aside class="note">
+    <h2>这一稿相对 4.3.12</h2>
+    <ol>
+      <li>底栏五个字都留着。只藏文字时，四个目的地认不出。</li>
+      <li>选中项用短胶囊托住图标，不再靠整条滑动指示。</li>
+      <li>页头不再套一层玻璃卡片，避免和下面的功能卡叠成两张。</li>
+      <li>版本状态改成胶囊，不把绿色直接当正文。</li>
+      <li>首页不再放和底栏重复的宿主胶囊。</li>
+    </ol>
+  </aside>
+  <script>
+    const screens = ["home","tt","x","gp","log","set"];
+    function show(id) {
+      screens.forEach(s => {
+        const el = document.getElementById(s);
+        if (el) el.hidden = s !== id;
+      });
+      document.querySelectorAll("nav button").forEach(b => {
+        b.classList.toggle("on", b.dataset.tab === id);
+      });
+    }
+    document.querySelectorAll("nav button").forEach(b => {
+      b.addEventListener("click", () => show(b.dataset.tab));
+    });
+    document.querySelectorAll("[data-go]").forEach(b => {
+      b.addEventListener("click", () => show(b.dataset.go));
+    });
+    show("tt");
+  </script>
+</body>
+</html>

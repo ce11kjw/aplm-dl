@@ -859,7 +859,7 @@ public final class MainActivity extends Activity {
             if (t.navLabel != null) {
                 t.navLabel.setTextColor(on ? ACCENT : FAINT);
                 t.navLabel.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-                t.navLabel.setVisibility(on ? View.VISIBLE : View.GONE);
+                t.navLabel.setVisibility(View.VISIBLE);
             }
         }
         scroll.scrollTo(0, 0);
@@ -1303,47 +1303,53 @@ public final class MainActivity extends Activity {
         return best;
     }
 
-    /** 页头横条：左色条 + 名称/版本，右边单独一颗「日志」，不做成设置行。 */
+    /** 页头：大标题 + 状态胶囊 + 版本，右边一颗「日志」。不套玻璃卡。 */
     private View hostStatus(final String name, final String pkg) {
         String ver = hostVersion(pkg);
         boolean installed = ver != null && ver.length() > 0;
         boolean ok = installed && Compat.adapted(pkg, ver);
         int mark = !installed ? FAINT : (ok ? OK : BAD);
-        String state = !installed ? "未安装" : (ok ? ver + "  ·  已适配" : ver + "  ·  这版还没对过");
+        String state = !installed ? "未安装" : (ok ? "已适配" : "这版还没对过");
+        String verText = installed ? ver : "没有装这个应用";
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(14), dp(12), dp(12), dp(12));
-        row.setBackground(Widgets.glass(this));
+        row.setPadding(dp(2), dp(4), dp(2), dp(8));
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rlp.bottomMargin = dp(4);
+        rlp.bottomMargin = dp(2);
         row.setLayoutParams(rlp);
-
-        View bar = new View(this);
-        GradientDrawable tick = new GradientDrawable();
-        tick.setColor(mark);
-        tick.setCornerRadius(dp(3));
-        bar.setBackground(tick);
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(3), dp(28));
-        blp.rightMargin = dp(12);
-        row.addView(bar, blp);
 
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         TextView title = new TextView(this);
         title.setText(name);
         title.setTextColor(TEXT);
-        title.setTextSize(Tokens.T_LEAD);
+        title.setTextSize(Tokens.T_H1);
         title.setTypeface(Tokens.medium());
         col.addView(title);
-        TextView sub = new TextView(this);
-        sub.setText(state);
-        sub.setTextColor(mark);
-        sub.setTextSize(Tokens.T_META);
-        sub.setPadding(0, dp(2), 0, 0);
-        col.addView(sub);
+        LinearLayout chips = new LinearLayout(this);
+        chips.setOrientation(LinearLayout.HORIZONTAL);
+        chips.setGravity(Gravity.CENTER_VERTICAL);
+        chips.setPadding(0, dp(6), 0, 0);
+        TextView chip = new TextView(this);
+        chip.setText(state);
+        chip.setTextColor(mark);
+        chip.setTextSize(Tokens.T_CAP);
+        chip.setTypeface(Tokens.medium());
+        chip.setPadding(dp(8), dp(3), dp(8), dp(3));
+        chip.setBackground(Widgets.round(withAlpha(mark, 0x24), dp(100)));
+        chips.addView(chip);
+        if (installed) {
+            TextView sub = new TextView(this);
+            sub.setText(verText);
+            sub.setTextColor(DIM);
+            sub.setTextSize(Tokens.T_META);
+            sub.setPadding(dp(8), 0, 0, 0);
+            chips.addView(sub);
+        }
+        col.addView(chips);
         row.addView(col, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
