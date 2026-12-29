@@ -1,5 +1,7 @@
 package com.aplm123.dl2.feature;
 
+import com.aplm123.dl2.core.Ctx;
+import com.aplm123.dl2.core.DexFind;
 import com.aplm123.dl2.core.Feature;
 import com.aplm123.dl2.core.L;
 
@@ -39,6 +41,23 @@ public final class AllowDownload implements Feature {
     public static volatile int dlAclOpen;
     public static volatile int saveEnabled;
     public static volatile String lastRaw = "-";
+
+    /** 名单里的旧名，或 dex 里 key() 返回 "save" 的类。对不上就跳过。 */
+    private static Class<?> hookSave(ClassLoader cl, String cn) {
+        try {
+            Class<?> c = XposedHelpers.findClass(cn, cl);
+            if (!isSaveAction(c)) return null;
+            XposedBridge.hookAllMethods(c, "enable", new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam p) {
+                    if (!Boolean.TRUE.equals(p.getResult())) { p.setResult(Boolean.TRUE); saveEnabled++; }
+                }
+            });
+            L.i(TAG, cn + ".enable 已强制 true");
+            return c;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
 
     /** enable() 无参，且自身或父类有 Aweme 字段。同名小类（消息接收器等）会被甩掉。 */
     private static boolean isSaveAction(Class<?> c) {
@@ -186,21 +205,24 @@ public final class AllowDownload implements Feature {
             String saveClsName = null;
             int saveHooked = 0;
             for (String cn : saveNames) {
-                try {
-                    Class<?> c = XposedHelpers.findClass(cn, cl);
-                    if (!isSaveAction(c)) continue;
-                    XposedBridge.hookAllMethods(c, "enable", new XC_MethodHook() {
-                        @Override protected void afterHookedMethod(MethodHookParam p) {
-                            if (!Boolean.TRUE.equals(p.getResult())) { p.setResult(Boolean.TRUE); saveEnabled++; }
-                        }
-                    });
-                    saveHooked++;
-                    if (saveAction == null) { saveAction = c; saveClsName = cn; }
-                    L.i(TAG, cn + ".enable 已强制 true");
-                } catch (Throwable ignored) { }
+                Class<?> hooked = hookSave(cl, cn);
+                if (hooked == null) continue;
+                saveHooked++;
+                if (saveAction == null) { saveAction = hooked; saveClsName = cn; }
             }
             if (saveHooked == 0) {
-                L.w(TAG, "saveAction 没找到（47.9.3–48.3.3 的候选都不认识）");
+                for (String apk : DexFind.hostApks(Ctx.get())) {
+                    for (DexFind.Hit h : DexFind.methods(apk, "save", "key", 16)) {
+                        Class<?> hooked = hookSave(cl, h.className);
+                        if (hooked == null) continue;
+                        saveHooked++;
+                        if (saveAction == null) { saveAction = hooked; saveClsName = h.className; }
+                    }
+                    if (saveHooked > 0) break;
+                }
+            }
+            if (saveHooked == 0) {
+                L.w(TAG, "saveAction 没找到（名单和 key()=\"save\" 都没有）");
             }
 
             // ==== 点击链路探针（轻量、常驻）====

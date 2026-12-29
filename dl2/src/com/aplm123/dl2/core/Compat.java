@@ -27,6 +27,7 @@ public final class Compat {
 
     /** TikTok 实机验证过的宿主版本。新增版本请连同 versionCode 一起记在类注释里。 */
     private static final String[] SUPPORTED = {
+            "48.4.2",
             "48.3.3",
             "48.3.2",
             "48.2.4",
@@ -44,6 +45,10 @@ public final class Compat {
      * （versionCode 312500001）。
      */
     private static final String[] SUPPORTED_X = {
+            "12.54.3-prod.01",
+            "12.54.2-prod.01",
+            "12.54.1-prod.01",
+            "12.54.0-prod.01",
             "12.53.0-prod.01",
             "12.52.0-prod.01",
             "12.51.0-prod.01",
@@ -113,6 +118,9 @@ public final class Compat {
         String v = version.trim();
         // Google 相册：伪装只改 Build 字段与 hasSystemFeature，不依赖混淆名 → 全版本可用
         if (isPhotos(pkg)) return true;
+        // 最新这一档不靠写死类名：安装时按字符串找回钩子。补丁号变了也算这一档。
+        if (isX(pkg) && v.startsWith("12.54.")) return true;
+        if (!isX(pkg) && v.startsWith("48.4.")) return true;
         String[] list = isX(pkg) ? SUPPORTED_X : SUPPORTED;
         for (String s : list) {
             if (s.equalsIgnoreCase(v)) return true;

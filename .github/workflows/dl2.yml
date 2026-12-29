@@ -228,6 +228,13 @@ jobs:
           {
             echo "**墨存（com.aplm123.dl2）** —— 一个 APK 同时服务 TikTok、X 与 Google 相册。"
             echo ""
+            echo "本版（5.3）："
+            echo ""
+            echo "- **跟到当前最新档**"
+            echo "  · TikTok 48.4（含 48.4.2）算已适配。保存按钮先试旧类名，找不到就在安装包里找 key() 返回 save 的类"
+            echo "  · X 12.54（含 12.54.0–12.54.3）算已适配。下载入口和付费墙额外挂上 dex 里带 video_download 的类"
+            echo "  · 相册仍是全版本。水印仍挂在 WaterMarkServiceImpl 上，不改成模块自己下载"
+            echo ""
             echo "本版（5.2）："
             echo ""
             echo "- **下载进度改成圆环**"

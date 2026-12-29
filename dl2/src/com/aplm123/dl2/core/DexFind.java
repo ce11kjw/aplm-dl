@@ -1,5 +1,8 @@
 package com.aplm123.dl2.core;
 
+import android.content.Context;
+import android.content.pm.ApplicationInfo;
+
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -28,8 +31,31 @@ public final class DexFind {
 
     private DexFind() {}
 
+    /** 基座包和分包。TikTok / X 的类经常在 split 里。 */
+    public static List<String> hostApks(Context ctx) {
+        List<String> out = new ArrayList<String>();
+        if (ctx == null) return out;
+        try {
+            ApplicationInfo ai = ctx.getApplicationInfo();
+            if (ai == null) return out;
+            if (ai.sourceDir != null) out.add(ai.sourceDir);
+            if (ai.splitSourceDirs != null) {
+                for (String s : ai.splitSourceDirs) {
+                    if (s != null) out.add(s);
+                }
+            }
+        } catch (Throwable ignored) { }
+        return out;
+    }
+
     public static List<Hit> methods(String apk, String literal) {
+        return methods(apk, literal, null, 8);
+    }
+
+    /** methodName 非空时只收这个方法名。limit 是最多几条。 */
+    public static List<Hit> methods(String apk, String literal, String methodName, int limit) {
         if (apk == null || literal == null || literal.length() == 0) return Collections.emptyList();
+        if (limit < 1) limit = 1;
         List<Hit> out = new ArrayList<Hit>();
         ZipFile zip = null;
         try {
@@ -41,8 +67,8 @@ public final class DexFind {
                 if (name == null || !name.endsWith(".dex") || name.contains("/")) continue;
                 byte[] dex = read(zip.getInputStream(e));
                 if (indexOf(dex, literal.getBytes("UTF-8")) < 0) continue;
-                scan(dex, literal, out);
-                if (out.size() >= 8) break;
+                scan(dex, literal, out, methodName, limit);
+                if (out.size() >= limit) break;
             }
         } catch (Throwable t) {
             L.w("dex", "扫描失败 " + literal, t);
@@ -64,7 +90,7 @@ public final class DexFind {
         }
     }
 
-    private static void scan(byte[] b, String literal, List<Hit> out) {
+    private static void scan(byte[] b, String literal, List<Hit> out, String methodName, int limit) {
         if (b.length < 112 || b[0] != 'd') return;
         int stringIds = u32(b, 56);
         int stringOff = u32(b, 60);
@@ -101,7 +127,7 @@ public final class DexFind {
         }
         int classIds = u32(b, 96);
         int classOff = u32(b, 100);
-        for (int i = 0; i < classIds && out.size() < 8; i++) {
+        for (int i = 0; i < classIds && out.size() < limit; i++) {
             int data = u32(b, classOff + i * 32 + 24);
             if (data == 0) continue;
             String cls = dot(types[u32(b, classOff + i * 32)]);
@@ -127,8 +153,10 @@ public final class DexFind {
                     p = uleb(b, p)[1];
                     int[] c = uleb(b, p); p = c[1];
                     if (midx >= methodIds) continue;
-                    if (usesString(b, c[0], target) && out.size() < 8) {
-                        out.add(new Hit(cls, strings[mName[midx]], paramCount[mProto[midx]]));
+                    if (usesString(b, c[0], target) && out.size() < limit) {
+                        String mn = strings[mName[midx]];
+                        if (methodName != null && !methodName.equals(mn)) continue;
+                        out.add(new Hit(cls, mn, paramCount[mProto[midx]]));
                     }
                 }
             }

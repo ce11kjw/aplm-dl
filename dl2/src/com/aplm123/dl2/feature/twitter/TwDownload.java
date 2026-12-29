@@ -4,6 +4,7 @@ import android.content.Context;
 import android.net.Uri;
 
 import com.aplm123.dl2.core.Ctx;
+import com.aplm123.dl2.core.DexFind;
 import com.aplm123.dl2.core.Feature;
 import com.aplm123.dl2.core.L;
 import com.aplm123.dl2.core.Store;
@@ -123,7 +124,19 @@ public final class TwDownload implements Feature {
         //      if (!this.l.a.f()) { 弹 video_download 付费墙; return; }     ← 就是这里跳转
         //      D = u1.D(u3.d())  →  d.c(D.a, D.c, e) 或 network.x.a(...)
         //    我们在这个方法「之前」接管：拿到 u3 就拿到了 variants 列表，直接下，然后吞掉原方法。
-        for (String vc : CLS_VIDEO_TABS) {
+        //    12.54 起类名不再写死：dex 里出现 video_download 的 video.tab / upsell 类一并试。
+        java.util.LinkedHashSet<String> videoTabs = new java.util.LinkedHashSet<String>();
+        for (String vc0 : CLS_VIDEO_TABS) videoTabs.add(vc0);
+        java.util.LinkedHashSet<String> upsells = new java.util.LinkedHashSet<String>();
+        for (String uc0 : CLS_UPSELL_TRIGGERS) upsells.add(uc0);
+        for (String apk : DexFind.hostApks(Ctx.get())) {
+            for (DexFind.Hit h : DexFind.methods(apk, "video_download", null, 32)) {
+                if (h.className == null) continue;
+                if (h.className.startsWith("com.x.video.tab.")) videoTabs.add(h.className);
+                if (h.className.startsWith("com.x.premium.upsell.")) upsells.add(h.className);
+            }
+        }
+        for (String vc : videoTabs) {
             if (entryHooked) break;
             try {
                 Class<?> vt = XposedHelpers.findClass(vc, cl);
@@ -336,7 +349,7 @@ public final class TwDownload implements Feature {
         //        k0Var2.p(longValue) -> com.x.models.s1，然后 p.a.g() 取媒体列表
         //    这里不拦任何东西，只把「当前这条推文的最高码率直链」记到 lastUrl，
         //    供支付墙兜底（⑤）与 syndication 兜底使用。
-        for (String vc : CLS_VIDEO_TABS) {
+        for (String vc : videoTabs) {
             try {
                 Class<?> vt = XposedHelpers.findClass(vc, cl);
                 int hooked = 0;
@@ -366,7 +379,7 @@ public final class TwDownload implements Feature {
         //    reason 是 upsell.r（a.b(r) → "video_download"）就是下载动作。
         //    ★ 类名每版重排：12.50 = upsell.w，12.51/12.52 = upsell.y（签名均为 a(s, String) -> void）。
         //    按「方法名 a + 首参类型 com.x.premium.upsell.s」匹配，避免挂到同名的其他重载。
-        for (String uc : CLS_UPSELL_TRIGGERS) {
+        for (String uc : upsells) {
             try {
                 Class<?> uCls = XposedHelpers.findClass(uc, cl);
                 int uh = 0;
