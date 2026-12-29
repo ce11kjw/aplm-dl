@@ -22,11 +22,12 @@ import de.robv.android.xposed.XposedHelpers;
  *   classes.dex / classes26.dex:
  *     Lcom/ss/android/ugc/aweme/watermark/WaterMarkServiceImpl;
  *
- * \u21d2 \u7ed3\u8bba\uff1a**\u6c34\u5370\u662f\u672c\u5730\u5408\u6210\u7684**\uff0c\u5165\u53e3\u5c31\u5728 X.xxxWaterMarkComposer.createWatermark\u3002
+ * 48.3.3：合成器是 X.1SSX / X.1SSY，由 WaterMarkServiceImpl.waterMark 异步调起。
+ * addInterMark 与 addEndMark 都为 false 时直接抛异常，不能靠清标志跳过。
  *
- * ===== \u65b9\u6848 =====
- * \u4e0d\u52a8 TikTok \u7684\u4e0b\u8f7d\u6d41\u7a0b\uff08\u8fdb\u5ea6/\u547d\u540d/\u5165\u5e93\u5168\u7167\u65e7\uff09\uff0c
- * \u53ea\u662f\u5728**\u5408\u6210\u6c34\u5370\u90a3\u4e00\u6b65\u76f4\u63a5\u8df3\u8fc7** \u2014\u2014 \u8fd4\u56de\u539f\u5f15\u7528/\u539f\u8def\u5f84\u3002
+ * 下载选址、进度、命名、入库保持原逻辑。
+ * 只替换合成这一步：把已下载的 inputPath 复制到 outPath，再 onSuccess。
+ * 源地址由 DownloadAddrFix 换成 downloadNoWatermarkAddr。
  */
 public final class WatermarkKiller implements Feature {
 
@@ -62,26 +63,16 @@ public final class WatermarkKiller implements Feature {
                         if (!mn.contains("watermark")) continue;
                         m.setAccessible(true);
 
-                        // ★ 放行 waterMark()：不再自己复制文件。
-                        //   水印是客户端合成的（47.9.3 反编译 X/1Xez.smali 证实：
-                        //   images[] 与 getEntities() 都空则宿主跳过合成）。
-                        //   交给 WmParamClean 清空参数，保留 TikTok 完整输出流程。
-                        if ("waterMark".equals(m.getName()) && m.getParameterCount() == 1) {
+                        // 视频合成入口。清掉 addInterMark/addEndMark 会让宿主直接抛异常，
+                        // 下载中断。这里跳过合成，把已下好的文件抄到 outPath。
+                        if (isVideoCompose(m)) {
                             XposedBridge.hookMethod(m, new XC_MethodHook() {
                                 @Override protected void beforeHookedMethod(MethodHookParam p) {
-                                    try {
-                                        Object b = p.args[0];
-                                        if (b == null) return;
-                                        L.i(TAG, "== waterMark 观测（放行，交给 WmParamClean）==");
-                                        L.i(TAG, "inputPath=" + getStr(b, "inputPath"));
-                                        L.i(TAG, "outPath=" + getStr(b, "outPath"));
-                                    } catch (Throwable t) {
-                                        L.e(TAG, "观测失败", t);
-                                    }
+                                    bypassCompose(p);
                                 }
                             });
                             n++;
-                            found.append("waterMark[放行] ");
+                            found.append(m.getName()).append("[直出] ");
                             continue;
                         }
 
@@ -180,8 +171,8 @@ public final class WatermarkKiller implements Feature {
                 state = State.NOT_FOUND;
                 note = "没找到水印相关方法";
             } else {
-                state = State.PARTIAL;   // 先只观测，确认命中后再改行为
-                note = "WaterMarkBuilder 已挂 " + n + " 处（观测中）: " + found.toString().trim();
+                state = State.OK;
+                note = "视频合成改为直出，已挂 " + n + " 处: " + found.toString().trim();
             }
             L.i(TAG, note);
             return n > 0;
@@ -194,7 +185,70 @@ public final class WatermarkKiller implements Feature {
         }
     }
 
-    /** \u6cbf\u7ee7\u627f\u94fe\u53d6\u5b57\u6bb5\uff08getObjectField \u53ea\u67e5\u5f53\u524d\u7c7b\uff0c\u7236\u7c7b\u4f1a\u5931\u8d25\uff09\u3002 */
+    private static boolean isVideoCompose(Method m) {
+        if (m.getParameterCount() != 1) return false;
+        String n = m.getName();
+        if (!"waterMark".equals(n) && !"watermarkForTikTokNow".equals(n)) return false;
+        return m.getParameterTypes()[0].getName().endsWith("WaterMarkBuilder");
+    }
+
+    /**
+     * 跳过 VE 合成。输入文件不存在时不拦截，交给原逻辑。
+     */
+    private static void bypassCompose(XC_MethodHook.MethodHookParam p) {
+        try {
+            if (p.args == null || p.args.length < 1 || p.args[0] == null) return;
+            final Object b = p.args[0];
+            final String in = getStr(b, "inputPath");
+            final String out = getStr(b, "outPath");
+            if (in == null || out == null || in.length() == 0 || out.length() == 0) return;
+            final File fin = new File(in);
+            if (!fin.isFile() || fin.length() == 0L) {
+                L.w(TAG, "输入文件未就绪，仍走原合成");
+                return;
+            }
+            final Object listener;
+            try {
+                listener = XposedHelpers.getObjectField(b, "listener");
+            } catch (Throwable t) {
+                L.w(TAG, "没有 listener，仍走原合成");
+                return;
+            }
+            p.setResult(null);
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    try {
+                        File fout = new File(out);
+                        if (!fin.getAbsolutePath().equals(fout.getAbsolutePath())) {
+                            File parent = fout.getParentFile();
+                            if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
+                                throw new IllegalStateException("无法创建 " + parent);
+                            }
+                            copyFile(fin, fout);
+                        }
+                        hits++;
+                        lastSig = "直出 " + fin.length();
+                        L.i(TAG, "跳过水印合成，直出 " + fin.length() + "B");
+                        if (listener != null) {
+                            try { XposedHelpers.callMethod(listener, "onStart"); } catch (Throwable ignored) { }
+                            XposedHelpers.callMethod(listener, "onSuccess", out);
+                        }
+                    } catch (Throwable t) {
+                        skipped++;
+                        L.e(TAG, "直出失败", t);
+                        if (listener != null) {
+                            try { XposedHelpers.callMethod(listener, "onError", Integer.valueOf(-1)); }
+                            catch (Throwable ignored) { }
+                        }
+                    }
+                }
+            }, "wmkill-copy").start();
+        } catch (Throwable t) {
+            L.e(TAG, "拦截合成失败，回退原逻辑", t);
+        }
+    }
+
+    /** 沿继承链取字段（getObjectField 只查当前类，父类会失败）。 */
     private static String getStr(Object o, String name) {
         try {
             Class<?> c = o.getClass();

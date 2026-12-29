@@ -40,6 +40,25 @@ public final class AllowDownload implements Feature {
     public static volatile int saveEnabled;
     public static volatile String lastRaw = "-";
 
+    /** enable() 无参，且自身或父类有 Aweme 字段。同名小类（消息接收器等）会被甩掉。 */
+    private static boolean isSaveAction(Class<?> c) {
+        boolean hasEnable = false;
+        for (java.lang.reflect.Method m : c.getDeclaredMethods()) {
+            if ("enable".equals(m.getName()) && m.getParameterTypes().length == 0
+                    && (m.getReturnType() == boolean.class || m.getReturnType() == Boolean.class)) {
+                hasEnable = true;
+                break;
+            }
+        }
+        if (!hasEnable) return false;
+        for (Class<?> k = c; k != null && k != Object.class; k = k.getSuperclass()) {
+            for (java.lang.reflect.Field f : k.getDeclaredFields()) {
+                if ("com.ss.android.ugc.aweme.feed.model.Aweme".equals(f.getType().getName())) return true;
+            }
+        }
+        return false;
+    }
+
     @Override public String id() { return "allow_download"; }
     @Override public String title() { return "强制显示保存按钮"; }
     @Override public State state() { return state; }
@@ -154,43 +173,34 @@ public final class AllowDownload implements Feature {
             // ★ 类名每版重排：47.9.3 = X.0HnX，48.1.4 = X.0M0i，48.2.4 = X.0Qub，48.3.2 = X.0wlE，
             //   48.3.3 = X.1DbO（key() 返回 "save"、enable() 里同样是 getDownloadGeneral().getShowType() 判断）。
             //   48.2.4/48.3.2 里也有一个同名小类 X.0M0i（无 enable()），靠双条件自动跳过。
+            // 本地包实测 key()=="save" 且自身或父类持有 Aweme 的类（每版两个：视频保存 + 同面板另一项）。
+            // 旧名放前面：新版本里这些名字往往是别的类，靠下面的双条件跳过。
+            String[] saveNames = {
+                    "X.0HnX", "X.14b8",
+                    "X.0M0i", "X.17PZ",
+                    "X.0Qub", "X.1Msy",
+                    "X.0wlE", "X.0wlF",
+                    "X.1DbO", "X.1DbY"
+            };
             Class<?> saveAction = null;
             String saveClsName = null;
-            // 新版本名追加在末尾：旧版先命中旧候选，避免 X.1DbO 在旧版是别的类造成误匹配
-            for (String cn : new String[]{ "X.0wlE", "X.0Qub", "X.0M0i", "X.0HnX", "X.1DbO" }) {
+            int saveHooked = 0;
+            for (String cn : saveNames) {
                 try {
                     Class<?> c = XposedHelpers.findClass(cn, cl);
-                    boolean hasEnable = false;
-                    boolean hasAweme = false;
-                    for (java.lang.reflect.Method m : c.getDeclaredMethods()) {
-                        if ("enable".equals(m.getName()) && m.getParameterTypes().length == 0) {
-                            hasEnable = true;
-                            break;
-                        }
-                    }
-                    for (java.lang.reflect.Field f : c.getDeclaredFields()) {
-                        if ("com.ss.android.ugc.aweme.feed.model.Aweme".equals(f.getType().getName())) {
-                            hasAweme = true;
-                            break;
-                        }
-                    }
-                    // 双条件防同名误匹配：旧版里 X.0wlE 这类名字可能是无关类（如消息接收器）
-                    if (hasEnable && hasAweme) { saveAction = c; saveClsName = cn; break; }
-                } catch (Throwable ignored) { }
-            }
-            if (saveAction == null) {
-                L.w(TAG, "saveAction 没找到（0wlE / 0Qub / 0M0i / 0HnX 都不认识）");
-            } else {
-                try {
-                    XposedBridge.hookAllMethods(saveAction, "enable", new XC_MethodHook() {
+                    if (!isSaveAction(c)) continue;
+                    XposedBridge.hookAllMethods(c, "enable", new XC_MethodHook() {
                         @Override protected void afterHookedMethod(MethodHookParam p) {
                             if (!Boolean.TRUE.equals(p.getResult())) { p.setResult(Boolean.TRUE); saveEnabled++; }
                         }
                     });
-                    L.i(TAG, saveClsName + ".enable 已强制 true");
-                } catch (Throwable t) {
-                    L.w(TAG, "saveAction.enable 挂载失败", t);
-                }
+                    saveHooked++;
+                    if (saveAction == null) { saveAction = c; saveClsName = cn; }
+                    L.i(TAG, cn + ".enable 已强制 true");
+                } catch (Throwable ignored) { }
+            }
+            if (saveHooked == 0) {
+                L.w(TAG, "saveAction 没找到（47.9.3–48.3.3 的候选都不认识）");
             }
 
             // ==== 点击链路探针（轻量、常驻）====
@@ -216,7 +226,7 @@ public final class AllowDownload implements Feature {
             }
 
             state = State.OK;
-            note = "downloadStatus=0 + allowDownload=true + 禁下载=false + ACL已放开";
+            note = "downloadStatus=0 + ACL showType=2 + save×" + saveHooked;
             L.i(TAG, note);
             return true;
         } catch (Throwable t) {

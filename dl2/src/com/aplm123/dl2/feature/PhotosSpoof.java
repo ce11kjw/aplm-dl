@@ -15,20 +15,18 @@ import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
 
 /**
- * Google 相册 · Pixel XL 伪装。
+ * Google 相册 · Pixel XL 伪装。只作用于相册进程，个人自用。
+ * 不碰 Play Integrity，不解锁新 Pixel 的付费/商用 AI 功能（那些要开 PIXEL_20xx_EXPERIENCE，
+ * 一开就会丢掉 2016 Pixel 的原画备份判定）。
  *
- * 思路与 NexAlloy 的 SpoofFeaturesPatch 一致，改成运行时 hook：
- *   ① 把 android.os.Build 的机型字段改成 Pixel XL（marlin）
- *   ② hook ApplicationPackageManager.hasSystemFeature(String / String,int)：
- *        · com.google.android.apps.photos.NEXUS_PRELOAD / nexus_preload  → true
- *        · PIXEL_2017..2026_PRELOAD / PIXEL_EXPERIENCE / PIXEL_20xx_EXPERIENCE → false
- *   ③ hook android.os.SystemProperties.get：若相册直接读系统属性（ro.product.model 等），
- *      同样返回 Pixel XL 的值（Build 类在 zygote 里已初始化，只改字段挡不住读属性的代码）。
+ * 对照开源 PixelGuise / Pixelify 的挂点，不搬他们的代码：
+ *   ① Build 字段写成 Pixel XL（marlin）
+ *   ② hasSystemFeature：NEXUS_PRELOAD → true；凡是 PIXEL_*EXPERIENCE / PIXEL_*PRELOAD → false
+ *   ③ getSystemAvailableFeatures 同样滤掉这些特性，并补上 NEXUS_PRELOAD
+ *   ④ SystemProperties.get 兜底 ro.product.*（含 system/vendor 分区键）
  *
- * 为什么要把 PIXEL_20xx_EXPERIENCE 全关掉：只开 NEXUS_PRELOAD 不够 —— 新 Pixel
- * 的 EXPERIENCE 特性会覆盖掉旧机型的「无限容量」判定，所以两者必须一开一关。
- * （这也意味着本伪装解锁的是 Pixel XL (2016) 的权益 = 原画质无限备份，
- *   不是新 Pixel 的 AI 功能；新机型的 Magic Eraser 等需要新 EXPERIENCE，开了会丢无限备份。）
+ * 真正的实现类是 android.app.ApplicationPackageManager。
+ * 以前挂的 android.content.pm.ApplicationPackageManager 不存在，特征钩子一直没装上。
  *
  * 注入时机：MainHook 在 handleLoadPackage 里就调用本 Feature（不等 Application.attach），
  * 因为相册可能在 Application 创建之前就读 Build / hasSystemFeature；且相册包的所有进程
@@ -60,6 +58,17 @@ public final class PhotosSpoof implements Feature {
             { "ro.product.board", "marlin" },
             { "ro.hardware", "marlin" },
             { "ro.build.fingerprint", "google/marlin/marlin:10/QP1A.191005.007.A3/5972272:user/release-keys" },
+            { "ro.product.system.model", "Pixel XL" },
+            { "ro.product.vendor.model", "Pixel XL" },
+            { "ro.product.odm.model", "Pixel XL" },
+            { "ro.product.product.model", "Pixel XL" },
+            { "ro.product.system_ext.model", "Pixel XL" },
+            { "ro.product.system.device", "marlin" },
+            { "ro.product.vendor.device", "marlin" },
+            { "ro.product.system.brand", "google" },
+            { "ro.product.vendor.brand", "google" },
+            { "ro.product.system.manufacturer", "Google" },
+            { "ro.product.system.name", "marlin" },
     };
 
     private static final Map<String, String> PROP_MAP = new HashMap<String, String>() {{
@@ -130,46 +139,19 @@ public final class PhotosSpoof implements Feature {
             L.i(TAG, "Build 字段已改 " + fields + "/" + (BUILD_FIELDS.length / 2)
                     + (fail.length() > 0 ? " 失败: " + fail : ""));
 
-            // ② ApplicationPackageManager.hasSystemFeature（String 与 String,int 两个重载）
-            int feats = 0;
-            try {
-                Class<?> apm = Class.forName("android.content.pm.ApplicationPackageManager", false, cl);
-                XposedBridge.hookAllMethods(apm, "hasSystemFeature", new XC_MethodHook() {
-                    @Override protected void beforeHookedMethod(MethodHookParam p) {
-                        try {
-                            if (p.args == null || p.args.length == 0) return;
-                            Object a = p.args[0];
-                            if (!(a instanceof String)) return;
-                            String f = (String) a;
-                            if (ENABLE_SET.contains(f)) {
-                                p.setResult(Boolean.TRUE);
-                                hits++;
-                                lastFeature = "ON " + f;
-                                L.r(TAG, "hf:" + f, "hasSystemFeature " + f + " -> true");
-                            } else if (DISABLE_SET.contains(f)) {
-                                p.setResult(Boolean.FALSE);
-                                hits++;
-                                lastFeature = "OFF " + f;
-                                L.r(TAG, "hf:" + f, "hasSystemFeature " + f + " -> false");
-                            }
-                        } catch (Throwable ignored) { }
-                    }
-                });
-                feats = 2;
-            } catch (Throwable t) {
-                L.w(TAG, "hook hasSystemFeature 失败: " + t);
-            }
+            // ② 真正的实现类在 android.app，不在 android.content.pm。
+            int feats = hookFeatures(cl);
 
             // ③ SystemProperties.get 兜底：相册若直接读 ro.* 属性而不是 Build 字段
             int props = hookSystemProperties(cl);
 
-            if (fields == 0) {
+            if (fields == 0 && feats == 0 && props == 0) {
                 state = State.FAILED;
-                note = "Build 字段一个都没改成（Android 版本限制？看日志）";
+                note = "Build / 特性 / 属性都没挂上";
                 L.w(TAG, note);
                 return false;
             }
-            state = fields >= 4 ? State.OK : State.PARTIAL;
+            state = (fields >= 4 && feats > 0) ? State.OK : State.PARTIAL;
             note = "Build " + fields + "/" + (BUILD_FIELDS.length / 2)
                     + " + hasSystemFeature×" + feats + " + SystemProperties×" + props;
             L.i(TAG, note);
@@ -180,6 +162,86 @@ public final class PhotosSpoof implements Feature {
             L.e(TAG, note, t);
             return false;
         }
+    }
+
+    private static final String[] PM_CLASSES = {
+            "android.app.ApplicationPackageManager",
+            "android.content.pm.ApplicationPackageManager",
+    };
+
+    /** null = 不干预。PIXEL_* 用前缀，避免年份表每年漏一档。 */
+    private static Boolean overrideFeature(String f) {
+        if (f == null || f.length() == 0) return null;
+        if (ENABLE_SET.contains(f)) return Boolean.TRUE;
+        if (DISABLE_SET.contains(f)) return Boolean.FALSE;
+        String u = f.toUpperCase(java.util.Locale.US);
+        if (u.contains("PIXEL") && (u.contains("EXPERIENCE") || u.contains("PRELOAD"))) return Boolean.FALSE;
+        return null;
+    }
+
+    private static int hookFeatures(ClassLoader cl) {
+        Class<?> apm = null;
+        for (String cn : PM_CLASSES) {
+            try {
+                apm = Class.forName(cn, false, cl);
+                break;
+            } catch (Throwable ignored) { }
+        }
+        if (apm == null) {
+            L.w(TAG, "找不到 ApplicationPackageManager");
+            return 0;
+        }
+        int n = 0;
+        try {
+            XposedBridge.hookAllMethods(apm, "hasSystemFeature", new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam p) {
+                    try {
+                        if (p.args == null || p.args.length == 0 || !(p.args[0] instanceof String)) return;
+                        Boolean v = overrideFeature((String) p.args[0]);
+                        if (v == null) return;
+                        p.setResult(v);
+                        hits++;
+                        lastFeature = (v ? "ON " : "OFF ") + p.args[0];
+                        L.r(TAG, "hf:" + p.args[0], "hasSystemFeature " + p.args[0] + " -> " + v);
+                    } catch (Throwable ignored) { }
+                }
+            });
+            n += 2;
+        } catch (Throwable t) {
+            L.w(TAG, "hook hasSystemFeature 失败: " + t);
+        }
+        try {
+            XposedBridge.hookAllMethods(apm, "getSystemAvailableFeatures", new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam p) {
+                    try {
+                        Object r = p.getResult();
+                        if (!(r instanceof android.content.pm.FeatureInfo[])) return;
+                        android.content.pm.FeatureInfo[] arr = (android.content.pm.FeatureInfo[]) r;
+                        java.util.ArrayList<android.content.pm.FeatureInfo> keep =
+                                new java.util.ArrayList<android.content.pm.FeatureInfo>();
+                        boolean hasNexus = false;
+                        for (android.content.pm.FeatureInfo fi : arr) {
+                            if (fi == null || fi.name == null) { keep.add(fi); continue; }
+                            Boolean v = overrideFeature(fi.name);
+                            if (Boolean.TRUE.equals(v)) hasNexus = true;
+                            if (Boolean.FALSE.equals(v)) continue;
+                            keep.add(fi);
+                        }
+                        if (!hasNexus) {
+                            android.content.pm.FeatureInfo add = new android.content.pm.FeatureInfo();
+                            add.name = "com.google.android.apps.photos.NEXUS_PRELOAD";
+                            keep.add(add);
+                        }
+                        p.setResult(keep.toArray(new android.content.pm.FeatureInfo[keep.size()]));
+                    } catch (Throwable ignored) { }
+                }
+            });
+            n++;
+        } catch (Throwable t) {
+            L.w(TAG, "hook getSystemAvailableFeatures 失败: " + t);
+        }
+        L.i(TAG, "特性钩子挂在 " + apm.getName() + " ×" + n);
+        return n;
     }
 
     /** 改一个 Build 静态字段：先常规反射；失败则尝试去掉 final 修饰符再写。 */
