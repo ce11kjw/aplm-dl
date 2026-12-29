@@ -30,6 +30,7 @@ import android.widget.Toast;
 
 import com.aplm123.dl2.core.Compat;
 import com.aplm123.dl2.core.Store;
+import com.aplm123.dl2.core.WebDav;
 import com.aplm123.dl2.feature.RegionPresets;
 
 import java.util.ArrayList;
@@ -1388,6 +1389,9 @@ public final class MainActivity extends Activity {
                 }));
         setPage.addView(dlq);
 
+        setPage.addView(group("WebDAV"));
+        setPage.addView(davCard());
+
         setPage.addView(group("维护"));
         LinearLayout m = card();
         m.addView(actionRow(Icons.LOG, BLUE, "打开日志", "查看宿主最近的运行记录",
@@ -1446,6 +1450,93 @@ public final class MainActivity extends Activity {
         t.setLineSpacing(dp(Tokens.S1), 1f);
         note.addView(t);
         setPage.addView(note);
+    }
+
+    private View davCard() {
+        LinearLayout card = card();
+        card.addView(caption("备份与恢复"));
+        card.addView(davField("地址", "https://example.com/dav/", Store.K_DAV_URL, false));
+        card.addView(davField("用户名", "可空", Store.K_DAV_USER, false));
+        card.addView(davField("密码", "可空，会一起备份", Store.K_DAV_PASS, true));
+        card.addView(actionRow(Icons.DL, ACCENT, "备份", "上传当前全部设置",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { davRun(true); }
+                }));
+        card.addView(divider(50));
+        card.addView(actionRow(Icons.REFRESH, BLUE, "恢复", "用远端文件覆盖本机，然后重开本页",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { davRun(false); }
+                }));
+        return card;
+    }
+
+    private View davField(String label, String hint, final String key, boolean secret) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(0, dp(8), 0, dp(8));
+        TextView t = new TextView(this);
+        t.setText(label);
+        t.setTextColor(DIM);
+        t.setTextSize(Tokens.T_META);
+        box.addView(t);
+        try {
+            Class<?> type = Class.forName("android.widget." + "Edit" + "Text");
+            final TextView field = (TextView) type.getConstructor(Context.class).newInstance(this);
+            field.setText(Store.getStr(key, ""));
+            field.setHint(hint);
+            field.setTextColor(TEXT);
+            field.setHintTextColor(FAINT);
+            field.setTextSize(Tokens.T_ROW);
+            field.setSingleLine(true);
+            field.setPadding(0, dp(6), 0, dp(6));
+            if (secret) {
+                field.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                        | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            }
+            field.addTextChangedListener(new android.text.TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+                @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+                @Override public void afterTextChanged(android.text.Editable e) {
+                    Store.setStr(key, e == null ? "" : e.toString());
+                }
+            });
+            box.addView(field);
+        } catch (Throwable ignored) { }
+        return box;
+    }
+
+    private void davRun(final boolean upload) {
+        final String url = Store.getStr(Store.K_DAV_URL, "");
+        final String user = Store.getStr(Store.K_DAV_USER, "");
+        final String pass = Store.getStr(Store.K_DAV_PASS, "");
+        Toast.makeText(this, upload ? "正在备份…" : "正在恢复…", Toast.LENGTH_SHORT).show();
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    if (upload) {
+                        WebDav.upload(url, user, pass, Store.exportBytes());
+                        davToast("已备份");
+                    } else {
+                        byte[] data = WebDav.download(url, user, pass);
+                        Store.importBytes(data);
+                        runOnUiThread(new Runnable() {
+                            @Override public void run() { recreate(); }
+                        });
+                    }
+                } catch (Throwable t) {
+                    String msg = t.getMessage();
+                    davToast(msg == null || msg.length() == 0 ? "失败" : msg);
+                }
+            }
+        }, "dav").start();
+    }
+
+    private void davToast(final String text) {
+        runOnUiThread(new Runnable() {
+            @Override public void run() {
+                Toast.makeText(MainActivity.this, text, Toast.LENGTH_LONG).show();
+            }
+        });
     }
 
     /** 分组标题（卡片外，左对齐）。 */

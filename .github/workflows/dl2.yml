@@ -225,6 +225,12 @@ jobs:
           {
             echo "**墨存（com.aplm123.dl2）** —— 一个 APK 同时服务 TikTok、X 与 Google 相册。"
             echo ""
+            echo "本版（4.3.10）："
+            echo ""
+            echo "- **WebDAV 备份与恢复**"
+            echo "  · 设置页填写地址、用户名、密码。地址是目录时上传为 aplm-dl.properties"
+            echo "  · 备份上传当前全部设置；恢复覆盖本机后重开设置页"
+            echo ""
             echo "本版（4.3.9）："
             echo ""
             echo "- **消息过滤对齐 AyuGram 那一页**"

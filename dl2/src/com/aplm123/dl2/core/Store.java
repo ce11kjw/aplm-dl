@@ -107,6 +107,31 @@ public final class Store {
         save();
     }
 
+    /** 当前全部设置，含 WebDAV 账号。用于上传。 */
+    public static synchronized byte[] exportBytes() throws java.io.IOException {
+        refreshIfStale();
+        java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+        CACHE.store(bos, "aplm-dl");
+        return bos.toByteArray();
+    }
+
+    /** 用远端文件覆盖本机设置。内容不像配置就拒绝。 */
+    public static synchronized void importBytes(byte[] data) throws java.io.IOException {
+        if (data == null || data.length == 0 || data.length > 1024 * 1024) {
+            throw new java.io.IOException("文件为空或过大");
+        }
+        String text = new String(data, "ISO-8859-1");
+        if (text.contains("<html") || text.contains("<HTML")) {
+            throw new java.io.IOException("下到的是网页，不是配置");
+        }
+        java.util.Properties incoming = new java.util.Properties();
+        incoming.load(new java.io.ByteArrayInputStream(data));
+        if (incoming.isEmpty()) throw new java.io.IOException("配置是空的");
+        CACHE.clear();
+        CACHE.putAll(incoming);
+        save();
+    }
+
     private static volatile boolean diskWarned;
 
     /** 共享目录可能被系统清掉：落盘前确保存在，优先直接建，失败再 su 建 + 777。 */
@@ -191,4 +216,7 @@ public final class Store {
     public static final String K_AYU_MASK    = "ayu_mask";        // 遮罩，不直接藏
     public static final String K_AYU_WORDS    = "ayu_words";      // 通用规则，一行一条
     public static final String K_AYU_SILENT   = "ayu_silent";     // 静默规则，命中直接藏
+    public static final String K_DAV_URL     = "dav_url";
+    public static final String K_DAV_USER    = "dav_user";
+    public static final String K_DAV_PASS    = "dav_pass";
 }
