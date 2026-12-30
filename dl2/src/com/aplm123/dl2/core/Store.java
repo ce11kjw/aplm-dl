@@ -232,6 +232,8 @@ public final class Store {
     public static final String K_AYU_LIVE    = "ayu_live";        // 过滤直播
     public static final String K_AYU_WORDS    = "ayu_words";      // 通用规则，一行一条
     public static final String K_AYU_SILENT   = "ayu_silent";     // 静默规则，命中不写日志
+    public static final String K_LINK_SCRUB  = "link_scrub";     // 复制分享链接时去掉追踪参数
+    public static final String K_NAME_TPL    = "name_tpl";       // X 下载文件名，空着用默认
     public static final String K_DAV_URL     = "dav_url";
     public static final String K_DAV_USER    = "dav_user";
     public static final String K_DAV_PASS    = "dav_pass";

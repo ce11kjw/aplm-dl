@@ -3,6 +3,8 @@
 // DSL 一旦声明 versionCode/versionName 就会覆盖清单值，版本自增会静默失效。
 plugins {
     id("com.android.application") version "8.5.2"
+    id("org.jetbrains.kotlin.android") version "2.0.21"
+    id("org.jetbrains.kotlin.plugin.compose") version "2.0.21"
 }
 
 android {
@@ -12,6 +14,12 @@ android {
     defaultConfig {
         minSdk = 26
         targetSdk = 34
+        // Compose 超过 64K 方法。minSdk 26 由系统自己拆 dex，不必再写 MultiDexApplication。
+        multiDexEnabled = true
+    }
+
+    buildFeatures {
+        compose = true
     }
 
     sourceSets {
@@ -47,8 +55,8 @@ android {
     }
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_1_8
-        targetCompatibility = JavaVersion.VERSION_1_8
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
 
     lint {
@@ -56,9 +64,22 @@ android {
     }
 }
 
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
+
 dependencies {
     // Xposed API 只在编译期需要，不打包（运行期由框架提供）
     compileOnly(files("libs/xposed-api-82.jar"))
-    // 真 Material 3 组件
     implementation("com.google.android.material:material:1.12.0")
+    implementation("androidx.dynamicanimation:dynamicanimation:1.0.0")
+
+    val composeBom = platform("androidx.compose:compose-bom:2024.10.01")
+    implementation(composeBom)
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.animation:animation")
+    implementation("androidx.activity:activity-compose:1.9.3")
 }

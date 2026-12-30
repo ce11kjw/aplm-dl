@@ -18,6 +18,11 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.animation.DecelerateInterpolator;
+import android.view.animation.PathInterpolator;
+
+import androidx.dynamicanimation.animation.DynamicAnimation;
+import androidx.dynamicanimation.animation.SpringAnimation;
+import androidx.dynamicanimation.animation.SpringForce;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -34,6 +39,65 @@ public final class Widgets {
 
     /** 弹层 → 内容根，供关闭时播退场动画。 */
     private static final WeakHashMap<Dialog, View> SHEETS = new WeakHashMap<>();
+    /** 同一属性上一次弹簧，改目标前先停掉，避免两段抢。 */
+    private static final WeakHashMap<View, SpringAnimation> SPRING_X = new WeakHashMap<>();
+    private static final WeakHashMap<View, SpringAnimation> SPRING_SX = new WeakHashMap<>();
+    private static final WeakHashMap<View, SpringAnimation> SPRING_SY = new WeakHashMap<>();
+
+    /** 起步快、收尾长。对应贝塞尔 (0.16, 1, 0.3, 1)，不是匀速也不是回弹插值器。 */
+    public static PathInterpolator easeOut() {
+        return new PathInterpolator(0.16f, 1f, 0.3f, 1f);
+    }
+
+    /**
+     * 弹簧到位。damping 小于 1 会轻轻过一下再停，0.7 左右是开关那种回弹，0.85 几乎不超调。
+     */
+    public static void springTo(View v, DynamicAnimation.ViewProperty prop, float to,
+                                float damping, float stiffness) {
+        if (v == null || prop == null) return;
+        if (reducedMotion(v.getContext())) {
+            stopSpring(v);
+            snap(v, prop, to);
+            return;
+        }
+        WeakHashMap<View, SpringAnimation> bag = bag(prop);
+        if (bag == null) {
+            snap(v, prop, to);
+            return;
+        }
+        SpringAnimation prev = bag.remove(v);
+        if (prev != null) prev.cancel();
+        SpringAnimation anim = new SpringAnimation(v, prop, to);
+        anim.setSpring(new SpringForce(to)
+                .setDampingRatio(damping)
+                .setStiffness(stiffness));
+        bag.put(v, anim);
+        anim.start();
+    }
+
+    private static WeakHashMap<View, SpringAnimation> bag(DynamicAnimation.ViewProperty prop) {
+        if (prop == DynamicAnimation.TRANSLATION_X) return SPRING_X;
+        if (prop == DynamicAnimation.SCALE_X) return SPRING_SX;
+        if (prop == DynamicAnimation.SCALE_Y) return SPRING_SY;
+        return null;
+    }
+
+    /** 停掉这个 View 上还在跑的弹簧，避免和直接设值抢。 */
+    public static void stopSpring(View v) {
+        if (v == null) return;
+        SpringAnimation a = SPRING_X.remove(v);
+        if (a != null) a.cancel();
+        a = SPRING_SX.remove(v);
+        if (a != null) a.cancel();
+        a = SPRING_SY.remove(v);
+        if (a != null) a.cancel();
+    }
+
+    private static void snap(View v, DynamicAnimation.ViewProperty prop, float to) {
+        if (prop == DynamicAnimation.TRANSLATION_X) v.setTranslationX(to);
+        else if (prop == DynamicAnimation.SCALE_X) v.setScaleX(to);
+        else if (prop == DynamicAnimation.SCALE_Y) v.setScaleY(to);
+    }
 
     /** 把弹层内容登记进来，Widgets.dismiss 时才有东西可播退场。 */
     public static void bind(Dialog d, View box) {
@@ -126,6 +190,7 @@ public final class Widgets {
                 if (reducedMotion(view.getContext())) return false;
                 switch (e.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
+                        stopSpring(view);
                         view.animate().cancel();
                         view.animate().scaleX(scale).scaleY(scale)
                                 .setDuration(90)
@@ -134,9 +199,8 @@ public final class Widgets {
                     case MotionEvent.ACTION_UP:
                     case MotionEvent.ACTION_CANCEL:
                         view.animate().cancel();
-                        view.animate().scaleX(1f).scaleY(1f)
-                                .setDuration(160)
-                                .setInterpolator(new DecelerateInterpolator(1.6f)).start();
+                        springTo(view, DynamicAnimation.SCALE_X, 1f, 0.72f, 520f);
+                        springTo(view, DynamicAnimation.SCALE_Y, 1f, 0.72f, 520f);
                         break;
                     default:
                         break;
@@ -156,8 +220,8 @@ public final class Widgets {
         v.setTranslationY(dp(c, 10));
         v.animate().alpha(1f).translationY(0f)
                 .setStartDelay(delayMs)
-                .setDuration(200)
-                .setInterpolator(new DecelerateInterpolator(1.4f)).start();
+                .setDuration(220)
+                .setInterpolator(easeOut()).start();
     }
 
     /** 关闭弹层：先下滑淡出，再真正 dismiss。 */
@@ -170,13 +234,13 @@ public final class Widgets {
         }
         box.animate().cancel();
         box.animate().alpha(0f).translationY(dp(box.getContext(), 28))
-                .setDuration(150)
-                .setInterpolator(new DecelerateInterpolator()).start();
+                .setDuration(220)
+                .setInterpolator(easeOut()).start();
         new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
             @Override public void run() {
                 try { if (dlg.isShowing()) dlg.dismiss(); } catch (Throwable ignored) { }
             }
-        }, 150);
+        }, 220);
     }
 
     /** 底部弹层外壳：拖柄 + 内容，返回已显示的 Dialog。 */
@@ -237,7 +301,7 @@ public final class Widgets {
                 @Override public void run() {
                     box.animate().alpha(1f).translationY(0f)
                             .setDuration(Tokens.DUR_SHEET)
-                            .setInterpolator(new DecelerateInterpolator(1.5f)).start();
+                            .setInterpolator(easeOut()).start();
                 }
             });
         }

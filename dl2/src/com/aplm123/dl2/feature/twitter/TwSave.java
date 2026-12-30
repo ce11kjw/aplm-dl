@@ -9,6 +9,7 @@ import android.os.Build;
 import android.provider.MediaStore;
 
 import com.aplm123.dl2.core.L;
+import com.aplm123.dl2.core.Store;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -54,8 +55,21 @@ public final class TwSave {
         // "-" 是 TwDownload 里「还没取到」的占位值，别让它进文件名
         boolean bad = statusId == null || statusId.length() == 0 || "-".equals(statusId);
         String id = bad ? String.valueOf(System.currentTimeMillis()) : statusId;
-        String br = bitrate > 0 ? "_" + (bitrate / 1000) + "k" : "";
-        return "x_" + id + br + ".mp4";
+        String br = bitrate > 0 ? String.valueOf(bitrate / 1000) : "";
+        String tpl = "";
+        try { tpl = Store.getStr(Store.K_NAME_TPL, ""); } catch (Throwable ignored) { }
+        if (tpl == null) tpl = "";
+        tpl = tpl.trim();
+        String name;
+        if (tpl.length() == 0) {
+            name = "x_" + id + (br.length() == 0 ? "" : "_" + br + "k") + ".mp4";
+        } else {
+            String date = new java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US)
+                    .format(new java.util.Date());
+            name = tpl.replace("{id}", id).replace("{k}", br).replace("{date}", date);
+            if (!name.endsWith(".mp4") && !name.endsWith(".MP4")) name = name + ".mp4";
+        }
+        return name.replaceAll("[\\\\/:*?\\\"<>|\\s]+", "_");
     }
 
     /**

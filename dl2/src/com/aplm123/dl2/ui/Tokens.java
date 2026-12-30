@@ -1,10 +1,10 @@
 package com.aplm123.dl2.ui;
 
 /**
- * 设计 token。界面用近黑实底、1px 线和圆角 12。
+ * 设计 token。企业控制台：实底、1px 线、圆角 12，没有玻璃、粒子和悬浮按钮。
  * 强调色只出现在：开启的开关、主按钮、当前页、进度。
  * 图标格是中性的，不按功能轮换颜色。
- * 颜色只在这里定义。CARD_TOP / CARD_BOT 留给还没删掉的玻璃方法，新界面不要用。
+ * 颜色只在这里定义。CARD_TOP / CARD_BOT 不再画到界面上。
  */
 public final class Tokens {
 

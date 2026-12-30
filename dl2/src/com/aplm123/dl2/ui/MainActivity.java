@@ -1,6 +1,8 @@
 package com.aplm123.dl2.ui;
 
-import android.app.Activity;
+import androidx.activity.ComponentActivity;
+import androidx.compose.ui.platform.ComposeView;
+import androidx.dynamicanimation.animation.DynamicAnimation;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.pm.PackageInfo;
@@ -20,7 +22,6 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
-import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -36,12 +37,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 墨存 4.0 控制台界面（纯代码 View，无 XML、无第三方库）。
+ * 墨存控制台。页面内容仍是代码 View；数字滚轮用 Compose，按下和开关用弹簧。
  *
  * 视觉：近黑实底、1px 线、圆角 12。强调色只出现在开关、当前页和进度。
  * 底栏贴边但不悬浮，没有光晕，也没有一行一个颜色的图标。
  */
-public final class MainActivity extends Activity {
+public final class MainActivity extends ComponentActivity {
 
     // ─────────── 设计 token（值来自 Tokens，applyTheme 时拷进来）───────────
     private int BG = 0xff05070b;
@@ -116,6 +117,9 @@ public final class MainActivity extends Activity {
     private int currentTab;
 
     private ScrollView scroll;
+    /** 各页叠在同一块里，切换时才能交叉滑动，而不是上下把页面顶开。 */
+    private PageHost pageHost;
+    private int pageGen;
     private TextView logView;
     private TextView logSegTt, logSegX, logSegGp;
     private TextView updateVal;
@@ -124,11 +128,11 @@ public final class MainActivity extends Activity {
     private volatile boolean bridgeGot;
     private long bridgeSeq;
 
-    /** Hero 指标区。 */
-    private TextView heroBig, heroTotal, heroChip;
+    /** Hero 指标区。大数字走 Compose 滚轮。 */
+    private HeroDigits.Sink heroSink;
+    private TextView heroTotal, heroChip;
     private Art.Ring heroRing;
     private int heroShown = -1;
-    private android.animation.ValueAnimator heroAnim;
     private LinearLayout heroCardWrap;
     private boolean heroCompact, heroCardInit;
     private int heroFullH;
@@ -189,7 +193,7 @@ public final class MainActivity extends Activity {
 
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        int px = dp(18);
+        int px = dp(16);
         root.setPadding(px, statusBarHeight() + dp(Tokens.S3), px, navBarHeight() + dp(72));
         scroll.addView(root, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -215,7 +219,14 @@ public final class MainActivity extends Activity {
         logTab = new Tab(logPage, "日志", Icons.LOG);
         tabs.add(logTab);
         tabs.add(new Tab(setPage, "设置", Icons.SET));
-        for (Tab t : tabs) root.addView(t.page);
+        pageHost = new PageHost(this);
+        root.addView(pageHost, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        for (Tab t : tabs) {
+            t.page.setVisibility(View.GONE);
+            pageHost.addView(t.page, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
 
         outer.addView(scroll, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -356,17 +367,13 @@ public final class MainActivity extends Activity {
 
         LinearLayout numRow = new LinearLayout(this);
         numRow.setOrientation(LinearLayout.HORIZONTAL);
+        numRow.setGravity(Gravity.BOTTOM);
         numRow.setPadding(0, dp(6), 0, 0);
 
-        heroBig = new TextView(this);
-        heroBig.setText("--");
-        heroBig.setTextColor(TEXT);
-        heroBig.setTextSize(Tokens.T_HERO);
-        heroBig.setTypeface(Typeface.DEFAULT_BOLD);
-        heroBig.setLetterSpacing(-0.02f);
-        heroBig.setIncludeFontPadding(false);
-        heroBig.setFontFeatureSettings("tnum");
-        numRow.addView(heroBig);
+        ComposeView roll = new ComposeView(this);
+        heroSink = HeroDigits.attach(roll, TEXT, Tokens.T_HERO);
+        numRow.addView(roll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         heroTotal = new TextView(this);
         heroTotal.setText("/ 0");
@@ -442,7 +449,7 @@ public final class MainActivity extends Activity {
 
 
     private void updateHeader() {
-        if (heroBig == null) return;
+        if (heroSink == null) return;
         // 同一个开关键只计一次。TikTok 和 X 共用已读、输入、在线、过滤，不能各加一遍。
         java.util.LinkedHashMap<String, Boolean> tt = tiktokKeys();
         java.util.LinkedHashMap<String, Boolean> x = xKeys();
@@ -461,8 +468,7 @@ public final class MainActivity extends Activity {
             heroRing.setProgress(total == 0 ? 0f : (float) on / total, animate);
         }
         if (total == 0) {
-            if (heroAnim != null) { heroAnim.cancel(); heroAnim = null; }
-            heroBig.setText("--");
+            heroSink.set(-1, false);
             heroTotal.setText("/ 0");
             heroChip.setText("未检测到宿主");
             heroChip.setTextColor(FAINT);
@@ -508,29 +514,11 @@ public final class MainActivity extends Activity {
         return keys;
     }
 
-    /** 大数字滚动：闭式弹簧 ω22 / ζ0.84（取自 Stringers 数字滚轮），有超调但不跳字。 */
+    /** 大数字按位滚动。系统关掉动画时直接跳到目标。 */
     private void animateHeroNumber(final int to, boolean animate) {
-        if (heroBig == null) return;
-        if (heroAnim != null) { heroAnim.cancel(); heroAnim = null; }
-        int from;
-        try { from = Integer.parseInt(heroBig.getText().toString()); }
-        catch (Throwable t) { from = to; }
-        if (!animate || heroShown < 0 || from == to || Widgets.reducedMotion(this)) {
-            heroBig.setText(String.valueOf(to));
-            return;
-        }
-        final Spring sp = new Spring(from);
-        sp.aim(to, 0, 22, 0.84, 0);
-        heroAnim = Widgets.runSpring(sp, 620, new Widgets.SpringStep() {
-            @Override public void onStep(Spring st) {
-                heroBig.setText(String.valueOf(Math.round(st.x)));
-            }
-        }, new Runnable() {
-            @Override public void run() {
-                heroBig.setText(String.valueOf(to));
-                heroAnim = null;
-            }
-        });
+        if (heroSink == null) return;
+        boolean motion = animate && heroShown >= 0 && !Widgets.reducedMotion(this);
+        heroSink.set(to, motion);
     }
 
     // ─────────── 页面容器 ───────────
@@ -605,7 +593,7 @@ public final class MainActivity extends Activity {
                     float dx = ev.getX() - downX;
                     if (root != null) {
                         root.animate().translationX(0f).setDuration(170)
-                                .setInterpolator(new DecelerateInterpolator()).start();
+                                .setInterpolator(Widgets.easeOut()).start();
                     }
                     if (dx <= -dp(56)) stepTab(1);
                     else if (dx >= dp(56)) stepTab(-1);
@@ -721,24 +709,34 @@ public final class MainActivity extends Activity {
         float target = itemW * idx + itemW / 2f - dp(26);
         navInd.setVisibility(View.VISIBLE);
         if (animate && !Widgets.reducedMotion(this)) {
-            navInd.animate().cancel();
-            navInd.animate().translationX(target)
-                    .setDuration(230)
-                    .setInterpolator(new DecelerateInterpolator(1.6f)).start();
+            Widgets.springTo(navInd, DynamicAnimation.TRANSLATION_X, target, 0.82f, 420f);
         } else {
             navInd.animate().cancel();
+            Widgets.stopSpring(navInd);
             navInd.setTranslationX(target);
         }
     }
 
     private void showPage(int which) {
         if (which < 0 || which >= tabs.size()) return;
+        int prev = currentTab;
+        boolean wasPlaced = navPlaced;
         currentTab = which;
-        boolean anim = !Widgets.reducedMotion(this);
+        boolean anim = wasPlaced && prev != which && !Widgets.reducedMotion(this);
+        View incoming = tabs.get(which).page;
+        View outgoing = anim ? tabs.get(prev).page : null;
+        int dir = which >= prev ? 1 : -1;
+        float dx = dp(22);
+        final int gen = ++pageGen;
         for (int i = 0; i < tabs.size(); i++) {
             Tab t = tabs.get(i);
             boolean on = i == which;
-            t.page.setVisibility(on ? View.VISIBLE : View.GONE);
+            if (t.page != incoming && t.page != outgoing) {
+                t.page.animate().cancel();
+                t.page.setVisibility(View.GONE);
+                t.page.setAlpha(1f);
+                t.page.setTranslationX(0f);
+            }
             if (t.navIcon != null) {
                 t.navIcon.setColor(on ? ACCENT : FAINT);
                 t.navIcon.animate().cancel();
@@ -748,25 +746,46 @@ public final class MainActivity extends Activity {
             if (t.navLabel != null) {
                 t.navLabel.setTextColor(on ? ACCENT : FAINT);
                 t.navLabel.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+                t.navLabel.setSingleLine(true);
                 t.navLabel.setVisibility(View.VISIBLE);
             }
         }
+        incoming.animate().cancel();
+        incoming.setVisibility(View.VISIBLE);
+        pageHost.setLayoutChild(incoming);
+        if (anim) {
+            incoming.setAlpha(0f);
+            incoming.setTranslationX(dir * dx);
+            incoming.animate().alpha(1f).translationX(0f)
+                    .setDuration(320)
+                    .setInterpolator(Widgets.easeOut())
+                    .start();
+            if (outgoing != null && outgoing != incoming) {
+                outgoing.animate().cancel();
+                outgoing.setVisibility(View.VISIBLE);
+                outgoing.animate().alpha(0f).translationX(-dir * dx)
+                        .setDuration(260)
+                        .setInterpolator(Widgets.easeOut())
+                        .withEndAction(new Runnable() {
+                            @Override public void run() {
+                                if (gen != pageGen) return;
+                                outgoing.setVisibility(View.GONE);
+                                outgoing.setAlpha(1f);
+                                outgoing.setTranslationX(0f);
+                            }
+                        }).start();
+            }
+        } else {
+            incoming.setAlpha(1f);
+            incoming.setTranslationX(0f);
+        }
         scroll.scrollTo(0, 0);
         Store.setStr("ui_tab", String.valueOf(which));
-        boolean wasPlaced = navPlaced;
         placeIndicator(which, wasPlaced && anim);
         navPlaced = true;
 
-        View page = tabs.get(which).page;
+        View page = incoming;
         setHeroCollapsed(page == logPage || page == setPage, wasPlaced && anim);
-        if (page instanceof ViewGroup) {
-            ViewGroup pv = (ViewGroup) page;
-            for (int i = 0; i < pv.getChildCount(); i++) {
-                View ch = pv.getChildAt(i);
-                if (!anim || ch.getVisibility() != View.VISIBLE) continue;
-                Widgets.rise(ch, Math.min(i, 6) * 24);
-            }
-        }
         if (page == logPage) refreshLog();
     }
 
@@ -794,7 +813,7 @@ public final class MainActivity extends Activity {
         if (from <= 0) from = collapse ? heroFullH : 0;
         android.animation.ValueAnimator va = android.animation.ValueAnimator.ofInt(from, to);
         va.setDuration(220);
-        va.setInterpolator(new DecelerateInterpolator());
+        va.setInterpolator(Widgets.easeOut());
         va.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
             @Override public void onAnimationUpdate(android.animation.ValueAnimator a) {
                 int h = (Integer) a.getAnimatedValue();
@@ -1381,6 +1400,13 @@ public final class MainActivity extends Activity {
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { pickQuality(); }
                 }));
+        dlq.addView(divider(0));
+        dlq.addView(switchRow(Icons.LINK, ACCENT, "分享链接去追踪",
+                "TikTok 和 X 复制出去时去掉 utm、分享来源这些参数。域名和路径不动。",
+                Store.K_LINK_SCRUB, true));
+        dlq.addView(divider(0));
+        dlq.addView(davField("X 文件名", "空着就是 x_编号_码率k.mp4。可用 {id} {k} {date}",
+                Store.K_NAME_TPL, false));
         setPage.addView(dlq);
 
         setPage.addView(group("WebDAV"));
@@ -1482,7 +1508,8 @@ public final class MainActivity extends Activity {
             field.setHintTextColor(FAINT);
             field.setTextSize(Tokens.T_ROW);
             field.setSingleLine(true);
-            field.setPadding(0, dp(6), 0, dp(6));
+            field.setPadding(dp(12), dp(10), dp(12), dp(10));
+            field.setBackground(Widgets.roundStroke(SURFACE2, dp(8), Widgets.hair(this), LINE));
             if (secret) {
                 field.setInputType(android.text.InputType.TYPE_CLASS_TEXT
                         | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -1540,7 +1567,7 @@ public final class MainActivity extends Activity {
         t.setTextColor(DIM);
         t.setTextSize(Tokens.T_META);
         t.setTypeface(Tokens.medium());
-        t.setPadding(dp(2), dp(18), dp(2), dp(8));
+        t.setPadding(dp(2), dp(20), dp(2), dp(8));
         return t;
     }
 
@@ -2381,7 +2408,7 @@ public final class MainActivity extends Activity {
                     @Override public void run() {
                         sheet.animate().translationY(0f).alpha(1f)
                                 .setDuration(Tokens.DUR_SHEET)
-                                .setInterpolator(new DecelerateInterpolator(1.5f)).start();
+                                .setInterpolator(Widgets.easeOut()).start();
                     }
                 });
             }
@@ -2543,7 +2570,7 @@ public final class MainActivity extends Activity {
     private LinearLayout card() {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setPadding(dp(Tokens.S4), dp(Tokens.S4), dp(Tokens.S4), dp(Tokens.S4));
+        c.setPadding(dp(Tokens.S4), dp(4), dp(Tokens.S4), dp(4));
         c.setBackground(flatCard());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -2812,16 +2839,61 @@ public final class MainActivity extends Activity {
             thumb.animate().cancel();
             thumb.setScaleX(0.86f);
             thumb.setScaleY(0.86f);
-            thumb.animate().translationX(target).scaleX(1f).scaleY(1f)
-                    .setDuration(180)
-                    .setInterpolator(new DecelerateInterpolator(1.8f)).start();
+            Widgets.springTo(thumb, DynamicAnimation.TRANSLATION_X, target, 0.68f, 700f);
+            Widgets.springTo(thumb, DynamicAnimation.SCALE_X, 1f, 0.7f, 640f);
+            Widgets.springTo(thumb, DynamicAnimation.SCALE_Y, 1f, 0.7f, 640f);
         } else {
             thumb.animate().cancel();
+            Widgets.stopSpring(thumb);
             thumb.setTranslationX(target);
             thumb.setScaleX(1f);
             thumb.setScaleY(1f);
         }
         box.setContentDescription(label + " 开关，" + (on ? "已开启" : "已关闭"));
+    }
+
+    /**
+     * 页叠在一起，但高度只认当前页。
+     * 离开的那页还在画，不参加测量，滚动区域就不会被突然顶高。
+     */
+    private static final class PageHost extends FrameLayout {
+        private View layoutChild;
+
+        PageHost(Context c) {
+            super(c);
+            setClipChildren(true);
+        }
+
+        void setLayoutChild(View v) {
+            layoutChild = v;
+            requestLayout();
+        }
+
+        @Override protected void onMeasure(int ws, int hs) {
+            int width = MeasureSpec.getSize(ws);
+            int childW = MeasureSpec.makeMeasureSpec(Math.max(0, width), MeasureSpec.EXACTLY);
+            int childH = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+            int height = 0;
+            for (int i = 0; i < getChildCount(); i++) {
+                View ch = getChildAt(i);
+                if (ch.getVisibility() == GONE) continue;
+                ch.measure(childW, childH);
+                if (ch == layoutChild || layoutChild == null) height = ch.getMeasuredHeight();
+            }
+            if (layoutChild != null && layoutChild.getVisibility() != GONE) {
+                height = layoutChild.getMeasuredHeight();
+            }
+            setMeasuredDimension(width, height);
+        }
+
+        @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            int w = r - l;
+            for (int i = 0; i < getChildCount(); i++) {
+                View ch = getChildAt(i);
+                if (ch.getVisibility() == GONE) continue;
+                ch.layout(0, 0, w, ch.getMeasuredHeight());
+            }
+        }
     }
 
     private View space(int px) {

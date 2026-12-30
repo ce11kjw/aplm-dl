@@ -18,6 +18,7 @@ import com.aplm123.dl2.feature.DownloadProgress;
 import com.aplm123.dl2.feature.HostSaveRing;
 import com.aplm123.dl2.feature.ExtraAssets;
 import com.aplm123.dl2.feature.ImageWmSwap;
+import com.aplm123.dl2.feature.LinkScrub;
 import com.aplm123.dl2.feature.NetCapture;
 import com.aplm123.dl2.feature.PhotosSpoof;
 import com.aplm123.dl2.feature.PhotoViewer;
@@ -174,6 +175,7 @@ public final class MainHook implements IXposedHookLoadPackage, IXposedHookZygote
         }
 
         FeatureManager.register(new AyuTikTok());
+        FeatureManager.register(new LinkScrub());
 
         // ── 旁路记录干净地址（只记录，不改逻辑）──
         try { NetCapture.install(cl); } catch (Throwable t) { L.e(TAG, "NetCapture 初始化失败", t); }
@@ -199,6 +201,7 @@ public final class MainHook implements IXposedHookLoadPackage, IXposedHookZygote
             FeatureManager.register(new TwDownload());
         }
         FeatureManager.register(new AyuX());
+        FeatureManager.register(new LinkScrub());
     }
 
     /** Google 相册族：只有 Pixel XL 机型伪装一条。 */
